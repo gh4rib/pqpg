@@ -72,18 +72,9 @@ pqc-messenger/
 │   │   ├── hpqc-adapter.go       # Abstract Interface Adapter for Katzenpost HPQC
 │   │   ├── oqs-adapter.go        # Safe C-FFI Interface Adapter & Memory Manager for liboqs
 │   │   └── double-ratchet.go     # Stateless KDF math for the PFS Ratchet
-│   ├── hpqc/                     # Native Katzenpost engine (Code-based/NTRU Lattices)
-│   ├── hpq/                      # Scorched-Earth localized HPQ dependency
-│   ├── xx-network-crypto/        # Scorched-Earth localized upstream dependency
-│   ├── xx-network-primitives/    # Scorched-Earth localized upstream dependency
-│   ├── elixxir-crypto/           # Scorched-Earth localized upstream dependency
-│   ├── deoxysii/                 # CAESAR-Winning Misuse-Resistant AEAD (MRAE)
 │   ├── aesgcmsiv-noasm/          # RFC 8452 AES-GCM-SIV (Pure Go / Cross-Platform)
-│   ├── aesgcmsiv-asm/            # AES-SIV-CMAC (Deterministic Hardware Accelerated)
-│   ├── threefish/                # Tweakable Wide-Block Cipher Engine (256/512/1024)
-│   ├── skein/                    # UBI Chaining Mode Hashing & XOF Engine
-│   ├── blake3/                   # Native BLAKE3 Implementation
-│   ├── oqs/                      # Hardcoded Open Quantum Safe C-FFI Wrappers
+│   ├── falcon/                   # Thin wrapper over github.com/algorand/falcon
+│   ├── oqs/                      # Open Quantum Safe C-FFI bindings (links liboqs/oqs_static_env)
 │   ├── openpgp_pqc/              # draft-ietf-openpgp-pqc wrappers for ProtonMail/gopenpgp v3
 │   ├── identity/
 │   │   ├── keyring.go            # PKI management and disk I/O
@@ -96,7 +87,9 @@ pqc-messenger/
 │   └── packet/
 │       ├── stream.go             # Double Ratchet Sealed Sender Envelopes (Chunked)
 │       └── stateless.go          # One-Shot Payloads & Massive Entropy KEM Extraction
-├── go.mod
+├── liboqs/                       # liboqs 0.15.0 source tree
+│   └── oqs_static_env/           # Prebuilt static liboqs.a (linux/amd64) + headers
+├── go.mod                        # All third-party Go libraries (hpqc, lms-go, go-xmssmt, deoxysii, ...)
 └── go.sum
 
 ```
@@ -107,74 +100,75 @@ pqc-messenger/
 
 ### Prerequisites
 
-* **Go 1.25.10** or higher.
-* **CMake**, **Ninja**, and a **C Compiler** (`gcc`/`clang`) for building the static OQS subsystem.
-* Active internet connection to fetch Cloudflare `circl`, EPFL `kyber/v4`, ConsenSys `gnark`, and ProtonMail `gopenpgp`.
-* *(Note: `hpqc` and its upstream dependencies are hard-forked and strictly localized in the `internal/` directory to permanently protect against upstream GitLab/GitHub repository deletions and dependency poisoning).*
+* **Go 1.26.x** (the version in `go.mod`). Go 1.27 currently refuses to link the prebuilt SQIsign archive that `hpqc` ships ("disallowed LTO section .llvmbc"). If your installed Go is newer, prefix the build commands with `GOTOOLCHAIN=go1.26.2`; Go downloads that toolchain automatically.
+* A **C compiler** (`gcc` or `clang`), because CGO is required.
+* **CMake** and **Ninja**, only if you rebuild `liboqs` (Phase 1).
+* Network access once, for `go mod download`. All Go dependencies are pinned in `go.mod` and verified against `go.sum`.
 
-### Phase 1: Build the Static `liboqs` C-Engine
+### Phase 1 (optional): Rebuild the static `liboqs` archive
 
-To utilize FIPS 205 Stateful Signatures and experimental OQS KEMs without trapping users in shared-library (`.so`) dependency hell, PQPG explicitly requires compiling `liboqs` as a static archive (`.a`) with OpenSSL disabled. This guarantees maximum cross-platform binary portability.
+The repository already ships the liboqs 0.15.0 source in `liboqs/` and a prebuilt **linux/amd64** static archive in `liboqs/oqs_static_env/` (`lib/liboqs.a` and `include/oqs/`). The Go bindings in `internal/oqs` link that archive through repo-relative `${SRCDIR}` paths, so there is nothing to configure. On amd64 you can skip straight to Phase 2.
+
+Rebuild only to update liboqs, change its options, or target arm64. The archive is static (`.a`) with OpenSSL disabled, so the final binary has no `liboqs.so` or OpenSSL runtime dependency.
 
 ```bash
-cd pqpg
-# Clone the upstream Open Quantum Safe repository
-git clone -b main https://github.com/open-quantum-safe/liboqs.git
-cd liboqs
+cd pqpg/liboqs
+rm -rf build && mkdir build && cd build
 
-# Prepare the build directory
-mkdir build && cd build
-
-# Configure CMake for a Static Archive WITHOUT OpenSSL (AMD64)
+# AMD64: static archive WITHOUT OpenSSL, stateful LMS/XMSS signing enabled
 cmake -G Ninja \
   -DCMAKE_INSTALL_PREFIX=$(pwd)/../oqs_static_env \
   -DBUILD_SHARED_LIBS=OFF \
   -DOQS_USE_OPENSSL=OFF \
+  -DOQS_BUILD_ONLY_LIB=ON \
   -DOQS_ENABLE_SIG_STFL_LMS=ON \
   -DOQS_ENABLE_SIG_STFL_XMSS=ON \
   -DOQS_HAZARDOUS_EXPERIMENTAL_ENABLE_SIG_STFL_KEY_SIG_GEN=ON \
-  ..
-  
-# Configure CMake for a Static Archive WITHOUT OpenSSL (ARM64)
-cmake -G Ninja \
-  -DCMAKE_INSTALL_PREFIX=$(pwd)/../oqs_static_env \
-  -DBUILD_SHARED_LIBS=OFF \
-  -DOQS_USE_OPENSSL=OFF \
-  -DOQS_ENABLE_SIG_STFL_LMS=ON \
-  -DOQS_ENABLE_SIG_STFL_XMSS=ON \
-  -DOQS_HAZARDOUS_EXPERIMENTAL_ENABLE_SIG_STFL_KEY_SIG_GEN=ON \
-  -DCMAKE_TOOLCHAIN_FILE=../.CMake/toolchain_arm64.cmake \
   ..
 
-# Compile and output the static archive to the isolated environment folder
+# ARM64 (cross-compile): use this configure step instead of the one above
+# cmake -G Ninja \
+#   -DCMAKE_INSTALL_PREFIX=$(pwd)/../oqs_static_env \
+#   -DBUILD_SHARED_LIBS=OFF \
+#   -DOQS_USE_OPENSSL=OFF \
+#   -DOQS_BUILD_ONLY_LIB=ON \
+#   -DOQS_ENABLE_SIG_STFL_LMS=ON \
+#   -DOQS_ENABLE_SIG_STFL_XMSS=ON \
+#   -DOQS_HAZARDOUS_EXPERIMENTAL_ENABLE_SIG_STFL_KEY_SIG_GEN=ON \
+#   -DCMAKE_TOOLCHAIN_FILE=../.CMake/toolchain_arm64.cmake \
+#   ..
+
+# Compile and install the archive and headers into liboqs/oqs_static_env
 ninja
 ninja install
 cd ../..
-
 ```
+
+> **Note:** `ninja install` overwrites `liboqs/oqs_static_env/`. An arm64 build replaces the committed amd64 archive, so do not commit it. To go back to amd64, run `git checkout -- liboqs/oqs_static_env`.
 
 ### Phase 2: Build the PQPG Executable
 
-Once the `oqs_static_env` is successfully built, go to the `internal/oqs` and change the `cgo LDFLAGS` and `cgo CFLAGS` to the corresponding `liboqs.a` library path inside `cfuncs.go` and `oqs.go`.
-
 ```bash
+cd pqpg
+
 # Fetch the pinned Go dependencies once (verified against go.sum)
 go mod download
 
-# ARM64
+# AMD64
+CGO_ENABLED=1 \
+GOOS=linux \
+GOARCH=amd64 \
+go build -trimpath -o pqpg-linux-amd64 ./cmd/messenger
+
+# ARM64 (needs the arm64 liboqs archive from Phase 1 and a cross compiler)
 CGO_ENABLED=1 \
 CC=aarch64-linux-gnu-gcc \
 GOOS=linux \
 GOARCH=arm64 \
-go build -compiler=gc -o pqpg-linux-arm64 ./cmd/messenger
-
-#AMD64
-CGO_ENABLED=1 \
-GOOS=linux \
-GOARCH=amd64 \
-go build -compiler=gc -o pqpg-linux-amd64 ./cmd/messenger
-
+go build -trimpath -o pqpg-linux-arm64 ./cmd/messenger
 ```
+
+Run it with `./pqpg-linux-amd64`.
 
 ---
 

@@ -4,8 +4,8 @@
 package oqs
 
 /*
-#cgo CFLAGS: -I/home/daud/Documents/PQC/pqpg-cloudflare-circl/liboqs/oqs_static_env/include
-#cgo LDFLAGS: /home/daud/Documents/PQC/pqpg-cloudflare-circl/liboqs/oqs_static_env/lib/liboqs.a -lm
+#cgo CFLAGS: -I${SRCDIR}/../../liboqs/oqs_static_env/include
+#cgo LDFLAGS: ${SRCDIR}/../../liboqs/oqs_static_env/lib/liboqs.a -lm
 #include <oqs/oqs.h>
 typedef void (*rand_algorithm_ptr)(uint8_t*, size_t);
 void randAlgorithmPtr_cgo(uint8_t*, size_t);
