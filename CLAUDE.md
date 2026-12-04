@@ -1,0 +1,123 @@
+# CLAUDE.md — PQPG (Post-Quantum Privacy Guard)
+
+Guidance for Claude Code working in this repository. Read this fully before making changes.
+
+## What this project is
+
+PQPG is a Go CLI (`./cmd/messenger`) for hybrid post-quantum file encryption, messaging (Double Ratchet, sealed sender), vaults, detached and stateful signatures (LMS/XMSS), steganography and time-lock puzzles. It routes crypto through three engines behind one registry:
+
+- **CIRCL** (pure Go) is the default engine.
+- **hpqc** (Katzenpost, CGO/asm) handles names prefixed `Hpqc-`. It comes from the `github.com/katzenpost/hpqc` module.
+- **liboqs** (static C-FFI, linux/amd64 only) handles names prefixed `Oqs-`.
+- **gopenpgp v3** provides OpenPGP v6 interop in `internal/openpgp-pqc`.
+
+This is a security tool. Correctness and safety come before features, speed and clever abstractions.
+
+## Repository layout
+
+```
+cmd/messenger/        CLI, menu and handlers (~4k lines; UI only, no crypto logic here)
+internal/crypto/      Registry, KEM/DSA/symmetric adapters, hybrid combiners, Double Ratchet, Wipe()
+internal/identity/    Keyring, protected keys, sessions, anti-rollback
+internal/packet/      Wire formats: stateless, stream, vault, detached, stego, timelock
+internal/phantom/     RAM workspace on /dev/shm
+internal/oqs/         liboqs CGO bindings
+internal/aesgcmsiv-noasm/  Pure-stdlib AES-GCM-SIV (RFC 8452), no upstream module
+internal/falcon/      Thin wrapper over github.com/algorand/falcon
+liboqs/               liboqs source tree + oqs_static_env/ (prebuilt static lib + headers)
+```
+
+**Our code** is everything under `cmd/` and `internal/`.
+**Third-party code** comes in only through `go.mod`: hpqc (`github.com/katzenpost/hpqc`), LMS (`github.com/trailofbits/lms-go`), XMSS (`github.com/bwesterb/go-xmssmt`), Serpent/Camellia/Skein (`github.com/aead/*`), Threefish (`github.com/schultz-is/go-threefish`), AES-SIV-CMAC (`github.com/secure-io/siv-go`), Deoxys-II (`github.com/oasisprotocol/deoxysii`), BLAKE3 (`github.com/zeebo/blake3`). Never copy a library into `internal/`. If a dependency needs a patch, use a `replace` directive pointing at a fork and record the reason in the commit body. `liboqs/` is the one in-tree C dependency.
+
+## Toolchain
+
+- Go version from `go.mod` (currently 1.26.x). CGO is required (`CGO_ENABLED=1`). Go 1.27 refuses to link sqisign's `.a` ("disallowed LTO section .llvmbc"), so build with `GOTOOLCHAIN=go1.26.2` until upstream ships a non-LTO archive.
+- gcc or clang, CMake and Ninja are needed only to rebuild liboqs.
+- The network is filtered. Go and Git traffic goes through a local proxy, so export `HTTPS_PROXY`/`HTTP_PROXY` before `go mod download`, `go get` or `govulncheck`. There is no `vendor/`: dependencies live in the module cache and `go.sum` pins them. Run `go mod download` once, then builds work offline. (`go mod vendor` cannot be used: it drops sqisign's prebuilt `libsqisign_ffi.a`.)
+
+## Build
+
+`internal/oqs` links the prebuilt liboqs 0.15.0 archive in `liboqs/oqs_static_env/` (linux/amd64, committed) through `${SRCDIR}/../../liboqs/oqs_static_env` in its `#cgo` directives. Never put absolute paths in `#cgo` directives.
+
+```bash
+# Full build (amd64, all engines). Add GOTOOLCHAIN=go1.26.2 if the local Go is 1.27+
+CGO_ENABLED=1 GOOS=linux GOARCH=amd64 go build -trimpath -o pqpg-linux-amd64 ./cmd/messenger
+
+# Rebuild static liboqs (only to update it or target arm64). Keep these flags: without the
+# STFL options, LMS/XMSS signing disappears from liboqs.
+cmake -S liboqs -B liboqs/build -GNinja -DCMAKE_INSTALL_PREFIX=$PWD/liboqs/oqs_static_env \
+      -DBUILD_SHARED_LIBS=OFF -DOQS_USE_OPENSSL=OFF -DOQS_BUILD_ONLY_LIB=ON \
+      -DOQS_ENABLE_SIG_STFL_LMS=ON -DOQS_ENABLE_SIG_STFL_XMSS=ON \
+      -DOQS_HAZARDOUS_EXPERIMENTAL_ENABLE_SIG_STFL_KEY_SIG_GEN=ON \
+  && ninja -C liboqs/build install
+```
+
+An arm64 liboqs build (`-DCMAKE_TOOLCHAIN_FILE=liboqs/.CMake/toolchain_arm64.cmake`) overwrites the committed amd64 archive. Never commit it.
+
+## Test and check
+
+Run these after every change, and before saying a task is done:
+
+```bash
+go vet ./cmd/... ./internal/crypto/... ./internal/identity/... ./internal/packet/... ./internal/phantom/...
+go test -race ./internal/crypto/... ./internal/identity/... ./internal/packet/...
+staticcheck ./cmd/... ./internal/crypto/... ./internal/identity/... ./internal/packet/...
+gosec -exclude-dir=liboqs ./...
+govulncheck ./...
+```
+
+Dependencies are tested upstream. After a dependency bump, also run its own tests (`go test -mod=mod <module>/...`), because hpqc alone has ~240 tests and they are slow.
+
+**Coverage gap:** `internal/crypto`, `internal/identity`, `internal/packet`, `internal/phantom` and `internal/oqs` have **zero tests**. Before changing any of them, add tests that capture the current behaviour, then make the change.
+
+## Hard rules (security)
+
+1. **Never roll your own primitives.** Use maintained libraries: stdlib `crypto/*` (incl. `crypto/mlkem`), `filippo.io/*`, CIRCL, `golang.org/x/crypto`. Adding a new algorithm or suite needs my explicit approval.
+2. **Never ignore errors from randomness or crypto calls.** `_, _ = rand.Read(...)` is a bug. Prefer `crypto/rand.Read` and fail closed. Check the `ok` result of `x25519.Shared` / `x448.Shared`, which signals a low-order point / all-zero secret.
+3. **Never log, print, `%v`-format or put in error messages any key material, shared secrets, plaintext, passphrases or ratchet state.**
+4. **Compare secrets in constant time** with `crypto/subtle` or `hmac.Equal`. Never `bytes.Equal` on MACs, tags or secrets.
+5. **Fail closed.** Verify before decrypting or using data. A failed decryption or signature check must not change persistent state.
+6. **Stateful signatures (LMS/XMSS): reserve, then sign.** Increment the counter and persist it with fsync to disk *before* the signature is produced or released. Never sign twice with the same index, even after a crash.
+7. **Hybrid combiners must bind everything.** KEM combiner = KDF(label || ss_ecc || ss_pq || ct_ecc || ct_pq || pk_ecc || pk_pq). Prefer X-Wing for ML-KEM-768+X25519. Hybrid signatures must sign a domain-separated message so neither half can be stripped or reused alone.
+8. **Use domain separation** (a distinct label/context string) for every KDF, hash and signature context.
+9. **Wire formats are versioned.** Any change to a packet, vault or keyring format bumps the version byte and keeps a decode path for the old version, or comes with a documented migration.
+10. **Memory hygiene claims must be true.** Go's GC copies memory, and `/dev/shm` can be swapped out. Use `Wipe()` on a best-effort basis, use `mlock`/memguard where it matters, and never claim "zero trace" in code comments or docs. The phantom workspace must refuse to run rather than fall back silently to a disk temp dir.
+11. **CGO boundary:** copy C buffers into Go memory, then `OQS_MEM_cleanse` the C side. Check every length before calling C. Never pass Go pointers that C keeps after the call returns.
+
+## Dependency policy
+
+- Upgrades go one module (or one tightly coupled group) per commit. Then run `go mod tidy`, the full checks, and note the reason in the commit body.
+- Prefer final-standard implementations: stdlib `crypto/mlkem`, ML-DSA and SLH-DSA (FIPS 203/204/205) over pre-standard Kyber/Dilithium/SPHINCS+ names. Keep the old names only as decode-only aliases.
+- Flag pseudo-versions (`v0.0.0-...`), unmaintained modules (e.g. `github.com/pkg/errors`, `aead/cmac`, `agl/gcmsiv`, `mitchellh/go-homedir`) and anything from `git.xx.network` / `gitlab.com/elixxir` as candidates for removal or replacement.
+- Do not add a dependency for something the stdlib already does.
+
+## Code style
+
+- Standard `gofmt` / `goimports`, wrapped errors (`fmt.Errorf("...: %w", err)`), no `panic` in library code.
+- `cmd/messenger` contains UI and orchestration only. Crypto decisions live in `internal/crypto`, formats in `internal/packet`.
+- Keep READMEs and comments factual. No marketing language ("mathematically absolute", "unbreakable", "zero-trace").
+- **Keep README.md in sync.** Update `README.md` in the same change whenever you alter anything it documents: build or liboqs steps, prerequisites (Go version, toolchains), the Architecture Layout tree, dependencies (`go.mod`), supported suites, or CLI menus and workflows. Before finishing, check that every README command you touched still works as written.
+- Every exported function in `internal/crypto` and `internal/packet` gets a doc comment stating its security assumptions.
+
+## Workflow for Claude Code
+
+- **Plan first** for anything touching `internal/crypto`, `internal/identity`, `internal/packet` or wire formats. Show the plan, the files affected and the test strategy, then wait for my OK.
+- One concern per branch (`fix/...`, `deps/...`, `refactor/...`). Small commits with clear messages.
+- Add tests in the same change: known-answer tests (KATs) for primitives, round-trip and tamper tests for formats, and `go test -fuzz` targets for every parser and decrypt path.
+- Do not delete suites, formats or files without asking. Deprecate first.
+- If a request conflicts with the hard rules above, stop and tell me instead of working around them.
+
+## Known issues / backlog (priority order)
+
+1. Done 2026-12-04: the `#cgo` paths in `internal/oqs` are `${SRCDIR}`-relative. Still open: put liboqs behind a build tag (e.g. `nooqs`) so pure-Go builds work, and check the `-L/usr/lib/x86_64-linux-gnu -lcrypto` flags that `github.com/katzenpost/sphincsplus/ref` adds.
+2. 21 ignored `rand.Read` errors across `internal/crypto`, `internal/identity` and `internal/packet`.
+3. `hybrid-kem.go`: the combiner has no domain label, does not bind the recipient public keys, and ignores the `x25519/x448.Shared` low-order result. Migrate to X-Wing where possible, and keep a versioned decode path for the old format.
+4. LMS/XMSS: verify the reserve-then-sign order and crash safety (fsync of counter and canary before releasing the signature).
+5. `internal/phantom`: refuse to run when `/dev/shm` is missing instead of falling back to the OS temp dir. Review its permissions and cleanup on signals.
+6. Add the first tests for `internal/crypto` (registry, hybrid KEM/DSA, symmetric adapters, Double Ratchet) and fuzz targets for `internal/packet`.
+7. Shrink the 120/240-suite matrix to a small vetted default set (ML-KEM-768/1024 + X25519, ML-DSA-65/87 + Ed25519, SLH-DSA). Move experimental suites behind an `experimental` flag or build tag.
+8. Replace pre-standard Kyber/Dilithium usages with FIPS 203/204 implementations.
+9. Done 2026-12-04: the hand-copied forks under `internal/` were replaced with pinned modules. Next, decide whether to upgrade the pinned versions (`go-xmssmt` v1.5.2 → v1.6.x, hpqc v0.0.84 → latest) one at a time. `AES-256-SIV-CMAC` (`secure-io/siv-go` amd64 asm) segfaults on a 17-byte plaintext: fix it or drop the suite.
+10. Add CI (GitHub Actions): build, vet, staticcheck, race tests, govulncheck, gosec.
+11. Tone down README claims to match what the code actually guarantees.
