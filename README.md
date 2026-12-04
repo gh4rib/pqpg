@@ -158,19 +158,21 @@ cd ../..
 Once the `oqs_static_env` is successfully built, go to the `internal/oqs` and change the `cgo LDFLAGS` and `cgo CFLAGS` to the corresponding `liboqs.a` library path inside `cfuncs.go` and `oqs.go`.
 
 ```bash
+# Fetch the pinned Go dependencies once (verified against go.sum)
+go mod download
 
 # ARM64
 CGO_ENABLED=1 \
 CC=aarch64-linux-gnu-gcc \
 GOOS=linux \
 GOARCH=arm64 \
-go build -mod=vendor -compiler=gc -o pqpg-linux-arm64 ./cmd/messenger
+go build -compiler=gc -o pqpg-linux-arm64 ./cmd/messenger
 
 #AMD64
 CGO_ENABLED=1 \
 GOOS=linux \
 GOARCH=amd64 \
-go build -mod=vendor  -compiler=gc  -o pqpg-linux-amd64 ./cmd/messenger
+go build -compiler=gc -o pqpg-linux-amd64 ./cmd/messenger
 
 ```
 
