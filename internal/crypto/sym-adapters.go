@@ -12,16 +12,16 @@ import (
 	"golang.org/x/crypto/sha3"
 
 	// Misuse-Resistant Packages
-	sivAsm "github.com/gh4rib/pqpg/internal/aesgcmsiv-asm"
 	sivNoAsm "github.com/gh4rib/pqpg/internal/aesgcmsiv-noasm"
-	"github.com/gh4rib/pqpg/internal/deoxysii"
+	"github.com/oasisprotocol/deoxysii"
+	sivAsm "github.com/secure-io/siv-go"
 
 	// Custom EtM Targets
-	"github.com/gh4rib/pqpg/internal/camellia"
-	"github.com/gh4rib/pqpg/internal/serpent"
+	"github.com/aead/camellia"
+	"github.com/aead/serpent"
 
 	// The Skein Wide-Block Engine
-	"github.com/gh4rib/pqpg/internal/threefish"
+	"github.com/schultz-is/go-threefish"
 
 	// NIST LWC Winner
 	"github.com/cloudflare/circl/cipher/ascon"
