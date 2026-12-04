@@ -21,6 +21,7 @@ require (
 	github.com/nightlyone/lockfile v1.0.0
 	github.com/stretchr/testify v1.11.1
 	github.com/templexxx/xorsimd v0.4.4
+	github.com/trailofbits/lms-go v0.0.0-20250218220503-d2f2806cebf9
 	github.com/zeebo/assert v1.3.1
 	github.com/zeebo/blake3 v0.2.4
 	github.com/zeebo/pcg v1.0.1

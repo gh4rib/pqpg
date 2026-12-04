@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/gh4rib/pqpg/internal/lms/common"
-	"github.com/gh4rib/pqpg/internal/lms/lms"
+	"github.com/trailofbits/lms-go/lms/common"
+	"github.com/trailofbits/lms-go/lms/lms"
 )
 
 type lmsAdapter struct {
@@ -22,7 +22,7 @@ func (a *lmsAdapter) parseParams() (common.LmsAlgorithmType, common.LmsOtsAlgori
 		return nil, nil, fmt.Errorf("invalid LMS dynamic string: %s", a.algName)
 	}
 
-	var lmsType common.LmsTypecode
+	var lmsType common.LmsAlgorithmType
 	switch parts[1] {
 	case "H5":
 		lmsType = common.LMS_SHA256_M32_H5
@@ -39,7 +39,7 @@ func (a *lmsAdapter) parseParams() (common.LmsAlgorithmType, common.LmsOtsAlgori
 		return nil, nil, fmt.Errorf("unsupported LMS tree height: %s", parts[1])
 	}
 
-	var otsType common.LmotsTypecode
+	var otsType common.LmsOtsAlgorithmType
 	switch parts[2] {
 	case "W1":
 		otsType = common.LMOTS_SHA256_N32_W1
