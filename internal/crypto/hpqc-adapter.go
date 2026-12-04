@@ -3,10 +3,10 @@ package crypto
 import (
 	"fmt"
 
-	"github.com/gh4rib/pqpg/internal/hpqc/kem"
-	kemschemes "github.com/gh4rib/pqpg/internal/hpqc/kem/schemes"
-	"github.com/gh4rib/pqpg/internal/hpqc/sign"
-	signschemes "github.com/gh4rib/pqpg/internal/hpqc/sign/schemes"
+	"github.com/katzenpost/hpqc/kem"
+	kemschemes "github.com/katzenpost/hpqc/kem/schemes"
+	"github.com/katzenpost/hpqc/sign"
+	signschemes "github.com/katzenpost/hpqc/sign/schemes"
 )
 
 // =========================================================================
