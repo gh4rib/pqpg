@@ -7,7 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/gh4rib/pqpg/internal/xmssmt"
+	"github.com/bwesterb/go-xmssmt"
 )
 
 type xmssAdapter struct {
