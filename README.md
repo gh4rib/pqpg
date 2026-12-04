@@ -100,7 +100,7 @@ pqc-messenger/
 
 ### Prerequisites
 
-* **Go 1.26.x** (the version in `go.mod`). Go 1.27 currently refuses to link the prebuilt SQIsign archive that `hpqc` ships ("disallowed LTO section .llvmbc"). If your installed Go is newer, prefix the build commands with `GOTOOLCHAIN=go1.26.2`; Go downloads that toolchain automatically.
+* **Go 1.26.x** (the version in `go.mod`).
 * A **C compiler** (`gcc` or `clang`), because CGO is required.
 * **CMake** and **Ninja**, only if you rebuild `liboqs` (Phase 1).
 * Network access once, for `go mod download`. All Go dependencies are pinned in `go.mod` and verified against `go.sum`.
