@@ -8,11 +8,11 @@ import (
 	"github.com/cloudflare/circl/xof/k12"
 	"golang.org/x/crypto/sha3"
 
-	"github.com/gh4rib/pqpg/internal/blake3"
+	"github.com/zeebo/blake3"
 	// SKEIN NATIVE IMPORTS (Separated by Block Size)
-	"github.com/gh4rib/pqpg/internal/skein"
-	"github.com/gh4rib/pqpg/internal/skein/skein1024"
-	"github.com/gh4rib/pqpg/internal/skein/skein256"
+	"github.com/aead/skein"
+	"github.com/aead/skein/skein1024"
+	"github.com/aead/skein/skein256"
 )
 
 // ---------------------------------------------------------

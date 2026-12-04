@@ -6,6 +6,7 @@ require (
 	github.com/ProtonMail/gopenpgp/v3 v3.4.1-proton
 	github.com/aead/camellia v0.0.0-20160715082721-02c306d3605b
 	github.com/aead/serpent v0.0.0-20160714141033-fba169763ea6
+	github.com/aead/skein v0.0.0-20160722084837-9365ae6e95d2
 	github.com/algorand/falcon v0.1.0
 	github.com/bwesterb/go-xmssmt v1.5.2
 	github.com/cloudflare/circl v1.6.3
@@ -16,14 +17,11 @@ require (
 	github.com/go-audio/wav v1.1.0
 	github.com/katzenpost/hpqc v0.0.84
 	github.com/klauspost/compress v1.18.6
-	github.com/klauspost/cpuid/v2 v2.0.12
 	github.com/oasisprotocol/deoxysii v0.0.0-20220228165953-2091330c22b7
 	github.com/schultz-is/go-threefish v1.0.2
 	github.com/secure-io/siv-go v0.0.0-20180922214919-5ff40651e2c4
 	github.com/trailofbits/lms-go v0.0.0-20250218220503-d2f2806cebf9
-	github.com/zeebo/assert v1.3.1
 	github.com/zeebo/blake3 v0.2.4
-	github.com/zeebo/pcg v1.0.1
 	go.dedis.ch/kyber/v4 v4.0.2
 	go.etcd.io/bbolt v1.4.3
 	golang.org/x/crypto v0.53.0
@@ -55,6 +53,7 @@ require (
 	github.com/katzenpost/sntrup4591761 v0.0.0-20231024131303-8755eb1986b8 // indirect
 	github.com/katzenpost/sphincsplus v0.0.2 // indirect
 	github.com/katzenpost/sqisign/bindings/go v0.0.0-20260520215053-47e926d8264d // indirect
+	github.com/klauspost/cpuid/v2 v2.0.12 // indirect
 	github.com/mattn/go-colorable v0.1.15 // indirect
 	github.com/mattn/go-isatty v0.0.22 // indirect
 	github.com/mattn/go-pointer v0.0.1 // indirect
@@ -67,6 +66,7 @@ require (
 	github.com/templexxx/cpu v0.1.1 // indirect
 	github.com/templexxx/xorsimd v0.4.4 // indirect
 	github.com/x448/float16 v0.8.4 // indirect
+	github.com/zeebo/assert v1.3.1 // indirect
 	go.dedis.ch/fixbuf v1.0.3 // indirect
 	golang.org/x/sync v0.21.0 // indirect
 	golang.org/x/sys v0.46.0 // indirect
