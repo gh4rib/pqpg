@@ -78,8 +78,8 @@ github.com/pascaldekloe/name v0.0.0-20180628100202-0fd16699aae1/go.mod h1:eD5Jxq
 github.com/pmezard/go-difflib v1.0.0/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=
 github.com/pmezard/go-difflib v1.0.1-0.20181226105442-5d4384ee4fb2 h1:Jamvg5psRIccs7FGNTlIRMkT8wgtp5eCXdBlqhYGL6U=
 github.com/pmezard/go-difflib v1.0.1-0.20181226105442-5d4384ee4fb2/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=
-github.com/schultz-is/go-threefish v1.0.2 h1:P2CBeHmBGbzRYq+F5ps8GTaysJ9ez/CEzLf4sqgw9UA=
-github.com/schultz-is/go-threefish v1.0.2/go.mod h1:g78BAI+YZmmEUe6BE5GNxpBxKFOR3C1bTTubvIppE68=
+github.com/schultz-is/go-threefish v1.2.0 h1:CpDM3kQ1VE1tAzbOD59mcoMHf9M+ZeNwcZUjVYNoyxE=
+github.com/schultz-is/go-threefish v1.2.0/go.mod h1:iMPlPmJDXk3UJIzKYJc9I66xAbPDJ0KTTJkJWKfccFc=
 github.com/secure-io/siv-go v0.0.0-20180922214919-5ff40651e2c4 h1:zOjq+1/uLzn/Xo40stbvjIY/yehG0+mfmlsiEmc0xmQ=
 github.com/secure-io/siv-go v0.0.0-20180922214919-5ff40651e2c4/go.mod h1:aI+8yClBW+1uovkHw6HM01YXnYB8vohtB9C83wzx34E=
 github.com/shurlinet/go-hqc v0.1.1 h1:p0ZSHW+Spulp0pBnuyYTjgqmqm0CkILZWyOEZeKRXl0=
