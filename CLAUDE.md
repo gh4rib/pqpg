@@ -32,16 +32,16 @@ liboqs/               liboqs source tree + oqs_static_env/ (prebuilt static lib 
 
 ## Toolchain
 
-- Go version from `go.mod` (currently 1.26.x). CGO is required (`CGO_ENABLED=1`). Go 1.27 refuses to link sqisign's `.a` ("disallowed LTO section .llvmbc"), so build with `GOTOOLCHAIN=go1.26.2` until upstream ships a non-LTO archive.
+- Go 1.26.2 or newer (the minimum in `go.mod`); tested with 1.26.2 and 1.27.4. CGO is required (`CGO_ENABLED=1`).
 - gcc or clang, CMake and Ninja are needed only to rebuild liboqs.
-- The network is filtered. Go and Git traffic goes through a local proxy, so export `HTTPS_PROXY`/`HTTP_PROXY` before `go mod download`, `go get` or `govulncheck`. There is no `vendor/`: dependencies live in the module cache and `go.sum` pins them. Run `go mod download` once, then builds work offline. (`go mod vendor` cannot be used: it drops sqisign's prebuilt `libsqisign_ffi.a`.)
+- The network is filtered. Go and Git traffic goes through a local proxy, so export `HTTPS_PROXY`/`HTTP_PROXY` before `go mod download`, `go get` or `govulncheck`. There is no `vendor/`: dependencies live in the module cache and `go.sum` pins them. Run `go mod download` once, then builds work offline. (Do not reintroduce `go mod vendor` without checking that every cgo dependency's prebuilt archives survive it.)
 
 ## Build
 
 `internal/oqs` links the prebuilt liboqs 0.15.0 archive in `liboqs/oqs_static_env/` (linux/amd64, committed) through `${SRCDIR}/../../liboqs/oqs_static_env` in its `#cgo` directives. Never put absolute paths in `#cgo` directives.
 
 ```bash
-# Full build (amd64, all engines). Add GOTOOLCHAIN=go1.26.2 if the local Go is 1.27+
+# Full build (amd64, all engines)
 CGO_ENABLED=1 GOOS=linux GOARCH=amd64 go build -trimpath -o pqpg-linux-amd64 ./cmd/messenger
 
 # Rebuild static liboqs (only to update it or target arm64). Keep these flags: without the

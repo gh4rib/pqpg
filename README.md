@@ -92,7 +92,7 @@ pqc-messenger/
 
 ### Prerequisites
 
-* **Go 1.26.x** (the version in `go.mod`).
+* **Go 1.26.2 or newer** (the minimum in `go.mod`). Builds are tested with Go 1.26.2 and Go 1.27.4.
 * A **C compiler** (`gcc` or `clang`), because CGO is required.
 * **CMake** and **Ninja**, only if you rebuild `liboqs` (Phase 1).
 * Network access once, for `go mod download`. All Go dependencies are pinned in `go.mod` and verified against `go.sum`.

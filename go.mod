@@ -13,7 +13,7 @@ require (
 	github.com/go-audio/aiff v1.1.0
 	github.com/go-audio/audio v1.0.0
 	github.com/go-audio/wav v1.1.0
-	github.com/katzenpost/hpqc v0.0.84
+	github.com/katzenpost/hpqc v0.0.96
 	github.com/klauspost/compress v1.18.6
 	github.com/oasisprotocol/deoxysii v0.0.0-20220228165953-2091330c22b7
 	github.com/schultz-is/go-threefish v1.0.2
@@ -29,7 +29,7 @@ require (
 require github.com/ProtonMail/go-crypto v1.4.1-proton // indirect
 
 require (
-	codeberg.org/vula/highctidh v1.0.2025051200 // indirect
+	codeberg.org/vula/highctidh v1.0.2026101300 // indirect
 	filippo.io/edwards25519 v1.2.0 // indirect
 	filippo.io/mldsa v0.0.0-20260215214346-43d0283efc3e // indirect
 	filippo.io/mlkem768 v0.0.0-20260214141301-2e7bebc7d88d // indirect
@@ -46,7 +46,6 @@ require (
 	github.com/katzenpost/falcon v0.1.0 // indirect
 	github.com/katzenpost/sntrup4591761 v0.0.0-20231024131303-8755eb1986b8 // indirect
 	github.com/katzenpost/sphincsplus v0.0.2 // indirect
-	github.com/katzenpost/sqisign/bindings/go v0.0.0-20260520215053-47e926d8264d // indirect
 	github.com/klauspost/cpuid/v2 v2.0.12 // indirect
 	github.com/mattn/go-pointer v0.0.1 // indirect
 	github.com/nightlyone/lockfile v1.0.0 // indirect
