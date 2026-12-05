@@ -69,7 +69,7 @@ govulncheck ./...
 
 Dependencies are tested upstream. After a dependency bump, also run its own tests (`go test -mod=mod <module>/...`), because hpqc alone has ~240 tests and they are slow.
 
-**Coverage gap:** `internal/crypto`, `internal/identity`, `internal/packet`, `internal/phantom` and `internal/oqs` have **zero tests**. Before changing any of them, add tests that capture the current behaviour, then make the change.
+**Coverage gap:** `internal/crypto` has only key-reuse tests (`keyreuse_test.go`); `internal/identity`, `internal/packet`, `internal/phantom` and `internal/oqs` have **zero tests**. Before changing any of them, add tests that capture the current behaviour, then make the change.
 
 ## Hard rules (security)
 
@@ -119,6 +119,6 @@ Dependencies are tested upstream. After a dependency bump, also run its own test
 7. Shrink the 120/240-suite matrix to a small vetted default set (ML-KEM-768/1024 + X25519, ML-DSA-65/87 + Ed25519, SLH-DSA). Move experimental suites behind an `experimental` flag or build tag.
 8. Replace pre-standard Kyber/Dilithium usages with FIPS 203/204 implementations.
 9. Done 2026-12-04: the hand-copied forks under `internal/` were replaced with pinned modules. Done 2026-12-05: hpqc v0.0.96, circl v1.6.5, liboqs + liboqs-go 0.16.0, all verified wire-compatible with the previous versions (every profile suite, both directions). Still open: `go-xmssmt` v1.5.2 → v1.6.x. `AES-256-SIV-CMAC` (`secure-io/siv-go` amd64 asm) segfaults on a 17-byte plaintext: fix it or drop the suite.
-10. `internal/crypto/oqs-adapters.go` passes the caller's private key slice to liboqs-go's `Init`, and `Clean()` then zeroes that slice in place. After one `Decapsulate` or `Sign`, the caller's in-memory private key is all zeros, so any second use in the same process fails (a wrong shared secret or an invalid signature, with no error). Copy the key before `Init`, and add a test that reuses one key twice.
+10. Done 2026-12-05: `oqs-adapters.go` passes a copy of the private key to liboqs-go's `Init`, so `Clean()` no longer zeroes the caller's key (this had zeroed ratchet ephemeral keys and persisted them via `SaveState`). Covered by `internal/crypto/keyreuse_test.go`.
 11. Add CI (GitHub Actions): build, vet, staticcheck, race tests, govulncheck, gosec.
 12. Tone down README claims to match what the code actually guarantees.

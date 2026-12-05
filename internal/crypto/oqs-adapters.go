@@ -1,6 +1,7 @@
 package crypto
 
 import (
+	"bytes"
 	"fmt"
 
 	"github.com/gh4rib/pqpg/internal/oqs"
@@ -58,9 +59,13 @@ func (a *oqsKEMAdapter) Encapsulate(pubKeyBytes []byte) ([]byte, []byte, error) 
 	return ct, ss, nil
 }
 
+// Decapsulate recovers the shared secret for ctBytes. liboqs-go's Init keeps
+// a reference to the secret key it is given and Clean() cleanses that buffer
+// in place, so Init gets a private copy: the caller's privKeyBytes is left
+// unchanged and stays usable, and Clean() wipes only the copy.
 func (a *oqsKEMAdapter) Decapsulate(ctBytes, privKeyBytes []byte) ([]byte, error) {
 	kem := &oqs.KeyEncapsulation{}
-	if err := kem.Init(a.algName, privKeyBytes); err != nil {
+	if err := kem.Init(a.algName, bytes.Clone(privKeyBytes)); err != nil {
 		return nil, err
 	}
 	defer kem.Clean()
@@ -118,9 +123,11 @@ func (a *oqsDSAAdapter) GenerateKeyPair() ([]byte, []byte, error) {
 	return pubKey, safePrivKey, nil
 }
 
+// Sign signs message with privKeyBytes. As in Decapsulate, Init gets a copy
+// of the key so that Clean() wipes the copy, not the caller's key.
 func (a *oqsDSAAdapter) Sign(privKeyBytes, message []byte) ([]byte, error) {
 	sig := &oqs.Signature{}
-	if err := sig.Init(a.algName, privKeyBytes); err != nil {
+	if err := sig.Init(a.algName, bytes.Clone(privKeyBytes)); err != nil {
 		return nil, err
 	}
 	defer sig.Clean()
