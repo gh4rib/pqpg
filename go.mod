@@ -3,7 +3,7 @@ module github.com/gh4rib/pqpg
 go 1.26.2
 
 require (
-	github.com/ProtonMail/gopenpgp/v3 v3.4.1-proton
+	github.com/ProtonMail/gopenpgp/v3 v3.5.2
 	github.com/aead/camellia v0.0.0-20160715082721-02c306d3605b
 	github.com/aead/serpent v0.0.0-20160714141033-fba169763ea6
 	github.com/aead/skein v0.0.0-20160722084837-9365ae6e95d2
@@ -26,7 +26,7 @@ require (
 	golang.org/x/image v0.48.0
 )
 
-require github.com/ProtonMail/go-crypto v1.4.1-proton // indirect
+require github.com/ProtonMail/go-crypto v1.5.2 // indirect
 
 require (
 	codeberg.org/vula/highctidh v1.0.2026101300 // indirect
@@ -53,7 +53,6 @@ require (
 	github.com/spaolacci/murmur3 v1.1.0 // indirect
 	github.com/zeebo/assert v1.3.1 // indirect
 	go.dedis.ch/fixbuf v1.0.3 // indirect
-	golang.org/x/crypto/openpgp v0.1.0-deprecated // indirect
 	golang.org/x/sync v0.21.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
 )
