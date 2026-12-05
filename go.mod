@@ -8,7 +8,7 @@ require (
 	github.com/aead/serpent v0.0.0-20160714141033-fba169763ea6
 	github.com/aead/skein v0.0.0-20160722084837-9365ae6e95d2
 	github.com/algorand/falcon v0.2.0
-	github.com/bwesterb/go-xmssmt v1.5.2
+	github.com/bwesterb/go-xmssmt v1.6.2
 	github.com/cloudflare/circl v1.6.5
 	github.com/go-audio/aiff v1.1.0
 	github.com/go-audio/audio v1.0.0
@@ -35,12 +35,11 @@ require (
 	filippo.io/mlkem768 v0.0.0-20260214141301-2e7bebc7d88d // indirect
 	github.com/aead/cmac v0.0.0-20160719120800-7af84192f0b1 // indirect
 	github.com/bwesterb/byteswriter v1.0.0 // indirect
+	github.com/bwesterb/go-and v0.4.1 // indirect
 	github.com/cespare/xxhash v1.1.0 // indirect
 	github.com/davecgh/go-spew v1.1.2-0.20180830191138-d8f796af33cc // indirect
 	github.com/edsrzf/mmap-go v1.2.0 // indirect
 	github.com/go-audio/riff v1.0.0 // indirect
-	github.com/hashicorp/errwrap v1.1.0 // indirect
-	github.com/hashicorp/go-multierror v1.1.1 // indirect
 	github.com/katzenpost/chacha20 v0.0.1 // indirect
 	github.com/katzenpost/circl v1.3.8-0.20260413165442-e2d217fd59f5 // indirect
 	github.com/katzenpost/falcon v0.1.0 // indirect
@@ -52,8 +51,6 @@ require (
 	github.com/pmezard/go-difflib v1.0.1-0.20181226105442-5d4384ee4fb2 // indirect
 	github.com/shurlinet/go-hqc v0.1.1 // indirect
 	github.com/spaolacci/murmur3 v1.1.0 // indirect
-	github.com/templexxx/cpu v0.1.1 // indirect
-	github.com/templexxx/xorsimd v0.4.4 // indirect
 	github.com/zeebo/assert v1.3.1 // indirect
 	go.dedis.ch/fixbuf v1.0.3 // indirect
 	golang.org/x/crypto/openpgp v0.1.0-deprecated // indirect
