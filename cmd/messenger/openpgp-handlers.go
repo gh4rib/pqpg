@@ -153,8 +153,9 @@ func handlePGPCleartextVerify(reader *bufio.Reader, engine *openpgp_pqc.OpenPGPE
 	fmt.Println("Paste the Cleartext Signed Message (End with an empty line or CTRL+D):")
 	var msg string
 	for {
-		line := readInput(reader)
-		if line == "" {
+		// Ctrl+D ends the paste here; it does not exit PQPG.
+		line, ok := readLine(reader)
+		if !ok || line == "" {
 			break
 		}
 		msg += line + "\n"

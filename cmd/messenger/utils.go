@@ -14,18 +14,33 @@ import (
 // Core UI Helpers
 // ---------------------------------------------------------------------
 
-//func readInput(reader *bufio.Reader) string {
-//	input, _ := reader.ReadString('\n')
-//	return strings.TrimSpace(input)
-//}
+// errInputClosed is the panic value readInput uses when stdin is closed
+// (Ctrl+D on an empty line, or the end of piped input). main recovers it and
+// exits. Unwinding with a panic, unlike os.Exit, runs every deferred
+// workspace.Destroy() on the way out, so phantom workspaces are still wiped.
+type errInputClosed struct{}
 
-// readInput reads a line from the terminal and returns a cleaned string
-func readInput(reader *bufio.Reader) string {
+// readLine reads one line and returns it trimmed. ok is false only when the
+// input ended before any text was read; a final line without a trailing
+// newline is still returned.
+func readLine(reader *bufio.Reader) (line string, ok bool) {
 	input, err := reader.ReadString('\n')
-	if err != nil {
-		return ""
+	if err != nil && input == "" {
+		return "", false
 	}
-	return strings.TrimSpace(input)
+	return strings.TrimSpace(input), true
+}
+
+// readInput reads a line from the terminal and returns a cleaned string.
+// If stdin is closed it aborts the current operation and exits PQPG (see
+// errInputClosed) instead of returning "" forever, which made every menu
+// loop spin.
+func readInput(reader *bufio.Reader) string {
+	line, ok := readLine(reader)
+	if !ok {
+		panic(errInputClosed{})
+	}
+	return line
 }
 
 // selectContact gracefully handles the Address Book UX, allowing fallback to manual path entry.
