@@ -23,7 +23,7 @@ require (
 	go.dedis.ch/kyber/v4 v4.0.2
 	go.etcd.io/bbolt v1.4.3
 	golang.org/x/crypto v0.54.0
-	golang.org/x/image v0.42.0
+	golang.org/x/image v0.48.0
 )
 
 require github.com/ProtonMail/go-crypto v1.4.1-proton // indirect
@@ -57,5 +57,5 @@ require (
 	github.com/zeebo/assert v1.3.1 // indirect
 	go.dedis.ch/fixbuf v1.0.3 // indirect
 	golang.org/x/sync v0.21.0 // indirect
-	golang.org/x/sys v0.47.0 // indirect
+	golang.org/x/sys v0.50.0 // indirect
 )
