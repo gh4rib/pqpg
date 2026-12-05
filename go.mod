@@ -14,7 +14,7 @@ require (
 	github.com/go-audio/audio v1.0.0
 	github.com/go-audio/wav v1.1.0
 	github.com/katzenpost/hpqc v0.0.96
-	github.com/klauspost/compress v1.18.6
+	github.com/klauspost/compress v1.20.5
 	github.com/oasisprotocol/deoxysii v0.0.0-20220228165953-2091330c22b7
 	github.com/schultz-is/go-threefish v1.0.2
 	github.com/secure-io/siv-go v0.0.0-20180922214919-5ff40651e2c4
