@@ -21,7 +21,7 @@ require (
 	github.com/trailofbits/lms-go v0.0.0-20250218220503-d2f2806cebf9
 	github.com/zeebo/blake3 v0.2.4
 	go.dedis.ch/kyber/v4 v4.0.2
-	go.etcd.io/bbolt v1.4.3
+	go.etcd.io/bbolt v1.5.0
 	golang.org/x/crypto v0.60.0
 	golang.org/x/image v0.48.0
 )
