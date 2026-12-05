@@ -94,10 +94,10 @@ func handleOQSIdentityGeneration(reader *bufio.Reader) {
 	fmt.Println("  10) Kyber / MQOM2 Cat5   [Hybrid-Oqs-Kyber1024+X448          | Hybrid-Oqs-mqom2_cat5_gf16_fast_r5+Ed448| AES-256-GCM    | SHA3-512]")
 	fmt.Println("  11) Frodo / CROSS RSDPG  [Hybrid-Oqs-FrodoKEM-1344-SHAKE+X448| Hybrid-Oqs-cross-rsdpg-256-fast+Ed448 | XAES-256-GCM      | Skein-1024]")
 
-	fmt.Println("\n --- 3. ADVANCED CODE-BASED (BIKE & CLASSIC MCELIECE) ---")
-	fmt.Println("  12) BIKE L1 / ML-DSA L1  [Hybrid-Oqs-BIKE-L1+X25519          | Hybrid-Oqs-ML-DSA-44+Ed25519          | AES-256-GCM       | SHAKE128]")
-	fmt.Println("  13) BIKE L5 / ML-DSA L5  [Hybrid-Oqs-BIKE-L5+X448            | Hybrid-Oqs-ML-DSA-87+Ed448            | Deoxys-II-256-128 | SHA3-512]")
-	fmt.Println("  14) BIKE L5 / MAYO-5     [Hybrid-Oqs-BIKE-L5+X448            | Hybrid-Oqs-MAYO-5+Ed448               | ChaCha20-Poly1305 | BLAKE3-512]")
+	fmt.Println("\n --- 3. ADVANCED CODE-BASED (HQC & CLASSIC MCELIECE) ---")
+	fmt.Println("  12) HQC-1 / ML-DSA L1    [Hybrid-Oqs-HQC-1+X25519          | Hybrid-Oqs-ML-DSA-44+Ed25519          | AES-256-GCM       | SHAKE128]")
+	fmt.Println("  13) HQC-5 / ML-DSA L5    [Hybrid-Oqs-HQC-5+X448            | Hybrid-Oqs-ML-DSA-87+Ed448            | Deoxys-II-256-128 | SHA3-512]")
+	fmt.Println("  14) HQC-5 / MAYO-5       [Hybrid-Oqs-HQC-5+X448            | Hybrid-Oqs-MAYO-5+Ed448               | ChaCha20-Poly1305 | BLAKE3-512]")
 	fmt.Println("  15) McEliece / Falcon Pad[Hybrid-Oqs-Classic-McEliece-8192128f+X448 | Hybrid-Oqs-Falcon-padded-1024+Ed448| XAES-256-GCM | KangarooTwelve]")
 	fmt.Println("  16) McEliece / SNOVA     [Hybrid-Oqs-Classic-McEliece-6688128+X448  | Hybrid-Oqs-SNOVA_56_25_2+Ed448 | AES-256-GCM-SIV   | SHA3-512]")
 	fmt.Println("  17) McEliece / CROSS     [Hybrid-Oqs-Classic-McEliece-8192128+X448  | Hybrid-Oqs-cross-rsdp-256-fast+Ed448| Camellia-256-EtM| Skein-512]")
@@ -106,25 +106,25 @@ func handleOQSIdentityGeneration(reader *bufio.Reader) {
 	fmt.Println("  18) NTRU HPS / ML-DSA    [Hybrid-Oqs-NTRU-HPS-4096-1229+X448 | Hybrid-Oqs-ML-DSA-87+Ed448            | Serpent-256-EtM   | SHA3-512]")
 	fmt.Println("  19) NTRU HRSS / MAYO     [Hybrid-Oqs-NTRU-HRSS-1373+X448     | Hybrid-Oqs-MAYO-5+Ed448               | XChaCha20-Poly1305| BLAKE3-512]")
 	fmt.Println("  20) SNTRUP / OV-V        [Hybrid-Oqs-sntrup761+X25519        | Hybrid-Oqs-OV-V-pkc+Ed25519           | AES-256-GCM       | KangarooTwelve]")
-	fmt.Println("  21) eFrodo / MQOM2       [Hybrid-Oqs-eFrodoKEM-1344-SHAKE+X448| Hybrid-Oqs-mqom2_cat5_gf16_short_r5+Ed448| XAES-256-GCM | SHA3-512]")
+	fmt.Println("  21) Frodo / MQOM2       [Hybrid-Oqs-FrodoKEM-1344-SHAKE+X448| Hybrid-Oqs-mqom2_cat5_gf16_short_r5+Ed448| XAES-256-GCM | SHA3-512]")
 	fmt.Println("  22) Frodo AES / CROSS    [Hybrid-Oqs-FrodoKEM-1344-AES+X448  | Hybrid-Oqs-cross-rsdpg-256-small+Ed448| Deoxys-II-256-128 | Skein-1024]")
 
 	fmt.Println("\n --- 5. EXTREME PRE-HASHED SPHINCS+ (HARDENED RELEASE ENGINEERING) ---")
 	fmt.Println("  23) ML-KEM / SLH Pre-SHA2[Hybrid-Oqs-ML-KEM-1024+X448        | Hybrid-Oqs-SLH_DSA_SHA2_256_PREHASH_SHA2_256F+Ed448| AES-256-GCM | SHA3-512]")
-	fmt.Println("  24) BIKE / SLH Pre-SHAKE [Hybrid-Oqs-BIKE-L5+X448            | Hybrid-Oqs-SLH_DSA_SHAKE_256_PREHASH_SHAKE_256S+Ed448| XAES-256-GCM | BLAKE3-512]")
+	fmt.Println("  24) HQC / SLH Pre-SHAKE  [Hybrid-Oqs-HQC-5+X448            | Hybrid-Oqs-SLH_DSA_SHAKE_256_PREHASH_SHAKE_256S+Ed448| XAES-256-GCM | BLAKE3-512]")
 	fmt.Println("  25) McEliece / SLH SHA3  [Hybrid-Oqs-Classic-McEliece-8192128+X448| Hybrid-Oqs-SLH_DSA_SHA3_512_PREHASH_SHA2_256F+Ed448| ChaCha20 | Skein-1024]")
 	fmt.Println("  26) NTRU / SLH 512-256   [Hybrid-Oqs-NTRU-HPS-4096-1229+X448 | Hybrid-Oqs-SLH_DSA_SHA2_512_256_PREHASH_SHAKE_256F+Ed448| Deoxys| SHA3-512]")
 
 	fmt.Println("\n --- 6. THE WIDE-BLOCK FORTRESS ARCHITECTURES (THREEFISH 512/1024) ---")
-	fmt.Println("  27) BIKE / MAYO Threefish[Hybrid-Oqs-BIKE-L5+X448            | Hybrid-Oqs-MAYO-5+Ed448               | Threefish-1024-EtM| SHA3-512]")
+	fmt.Println("  27) HQC / MAYO Threefish [Hybrid-Oqs-HQC-5+X448            | Hybrid-Oqs-MAYO-5+Ed448               | Threefish-1024-EtM| SHA3-512]")
 	fmt.Println("  28) McEliece / CROSS TF  [Hybrid-Oqs-Classic-McEliece-8192128+X448| Hybrid-Oqs-cross-rsdpg-256-fast+Ed448| Threefish-1024-EtM| Skein-1024]")
-	fmt.Println("  29) eFrodo / SNOVA TF    [Hybrid-Oqs-eFrodoKEM-1344-SHAKE+X448| Hybrid-Oqs-SNOVA_60_10_4+Ed448        | Threefish-1024-EtM| BLAKE3-512]")
+	fmt.Println("  29) Frodo / SNOVA TF    [Hybrid-Oqs-FrodoKEM-1344-SHAKE+X448| Hybrid-Oqs-SNOVA_60_10_4+Ed448        | Threefish-1024-EtM| BLAKE3-512]")
 	fmt.Println("  30) ML-KEM / OV-V TF     [Hybrid-Oqs-ML-KEM-1024+X448        | Hybrid-Oqs-OV-V-pkc-skc+Ed448         | Threefish-512-EtM | KangarooTwelve]")
 
 	fmt.Println("\n --- 7. EXHAUSTIVE CROSS-FAMILY SCATTER (MULTIVARIATE, MPC, & PRE-HASHED) ---")
-	fmt.Println("  31) BIKE / SNOVA 24    [Hybrid-Oqs-BIKE-L1+X25519                   | Hybrid-Oqs-SNOVA_24_5_4+Ed25519                | Ascon-128a         | SHAKE256]")
-	fmt.Println("  32) BIKE / SNOVA 37    [Hybrid-Oqs-BIKE-L3+X25519                   | Hybrid-Oqs-SNOVA_37_17_2+Ed25519               | Ascon-128          | SHA3-384]")
-	fmt.Println("  33) BIKE / SNOVA 49    [Hybrid-Oqs-BIKE-L5+X448                     | Hybrid-Oqs-SNOVA_49_11_3+Ed448                 | Ascon-80pq         | SHA3-512]")
+	fmt.Println("  31) HQC / SNOVA 24     [Hybrid-Oqs-HQC-1+X25519                   | Hybrid-Oqs-SNOVA_24_5_4+Ed25519                | Ascon-128a         | SHAKE256]")
+	fmt.Println("  32) HQC / SNOVA 37     [Hybrid-Oqs-HQC-3+X25519                   | Hybrid-Oqs-SNOVA_37_17_2+Ed25519               | Ascon-128          | SHA3-384]")
+	fmt.Println("  33) HQC / SNOVA 49     [Hybrid-Oqs-HQC-5+X448                     | Hybrid-Oqs-SNOVA_49_11_3+Ed448                 | Ascon-80pq         | SHA3-512]")
 	fmt.Println("  34) McEliece / RSDP 128[Hybrid-Oqs-Classic-McEliece-348864+X25519  | Hybrid-Oqs-cross-rsdp-128-fast+Ed25519         | Serpent-256-EtM    | BLAKE3-512]")
 	fmt.Println("  35) McEliece / RSDP 192[Hybrid-Oqs-Classic-McEliece-460896+X448    | Hybrid-Oqs-cross-rsdp-192-small+Ed448          | Camellia-256-EtM   | KangarooTwelve]")
 	fmt.Println("  36) McEliece / RSDP 256[Hybrid-Oqs-Classic-McEliece-6688128+X448   | Hybrid-Oqs-cross-rsdp-256-balanced+Ed448       | Deoxys-II-256-128  | Skein-512]")
@@ -150,14 +150,14 @@ func handleOQSIdentityGeneration(reader *bufio.Reader) {
 	fmt.Println("  54) Frodo976 / SLH S   [Hybrid-Oqs-FrodoKEM-976-SHAKE+X448          | Hybrid-Oqs-SLH_DSA_PURE_SHAKE_192S+Ed448       | Deoxys-II-256-128  | KangarooTwelve]")
 	fmt.Println("  55) Frodo1344 / SLH F  [Hybrid-Oqs-FrodoKEM-1344-AES+X448           | Hybrid-Oqs-SLH_DSA_PURE_SHA2_256F+Ed448        | Camellia-256-EtM   | Skein-512]")
 	fmt.Println("  56) Frodo1344 / SLH S  [Hybrid-Oqs-FrodoKEM-1344-SHAKE+X448         | Hybrid-Oqs-SLH_DSA_PURE_SHAKE_256S+Ed448       | Serpent-256-EtM    | BLAKE3-512]")
-	fmt.Println("  57) eFrodo640 / SLH Pre[Hybrid-Oqs-eFrodoKEM-640-AES+X25519         | Hybrid-Oqs-SLH_DSA_SHA2_224_PREHASH_SHA2_128S+Ed25519| XAES-256-GCM| SHA3-256]")
-	fmt.Println("  58) eFrodo640 / SLH Pre[Hybrid-Oqs-eFrodoKEM-640-SHAKE+X448         | Hybrid-Oqs-SLH_DSA_SHA2_256_PREHASH_SHAKE_128F+Ed448| XChaCha20-P1305| SHA3-512]")
-	fmt.Println("  59) eFrodo976 / SLH Pre[Hybrid-Oqs-eFrodoKEM-976-AES+X448           | Hybrid-Oqs-SLH_DSA_SHA2_384_PREHASH_SHA2_192S+Ed448| Threefish-512-EtM| Skein-1024]")
-	fmt.Println("  60) eFrodo976 / SLH Pre[Hybrid-Oqs-eFrodoKEM-976-SHAKE+X448         | Hybrid-Oqs-SLH_DSA_SHA2_512_PREHASH_SHAKE_192F+Ed448| Threefish-1024-EtM| BLAKE3-512]")
+	fmt.Println("  57) Frodo640 / SLH Pre [Hybrid-Oqs-FrodoKEM-640-AES+X25519         | Hybrid-Oqs-SLH_DSA_SHA2_224_PREHASH_SHA2_128S+Ed25519| XAES-256-GCM| SHA3-256]")
+	fmt.Println("  58) Frodo640 / SLH Pre [Hybrid-Oqs-FrodoKEM-640-SHAKE+X448         | Hybrid-Oqs-SLH_DSA_SHA2_256_PREHASH_SHAKE_128F+Ed448| XChaCha20-P1305| SHA3-512]")
+	fmt.Println("  59) Frodo976 / SLH Pre [Hybrid-Oqs-FrodoKEM-976-AES+X448           | Hybrid-Oqs-SLH_DSA_SHA2_384_PREHASH_SHA2_192S+Ed448| Threefish-512-EtM| Skein-1024]")
+	fmt.Println("  60) Frodo976 / SLH Pre [Hybrid-Oqs-FrodoKEM-976-SHAKE+X448         | Hybrid-Oqs-SLH_DSA_SHA2_512_PREHASH_SHAKE_192F+Ed448| Threefish-1024-EtM| BLAKE3-512]")
 
-	fmt.Println("  61) eFrodo1344 / SLH   [Hybrid-Oqs-eFrodoKEM-1344-AES+X448          | Hybrid-Oqs-SLH_DSA_SHA3_256_PREHASH_SHA2_256S+Ed448| AES-256-GCM    | KangarooTwelve]")
-	fmt.Println("  62) eFrodo1344 / SLH   [Hybrid-Oqs-eFrodoKEM-1344-SHAKE+X448        | Hybrid-Oqs-SLH_DSA_SHAKE_256_PREHASH_SHAKE_256F+Ed448| ChaCha20-P1305 | SHA3-512]")
-	fmt.Println("  63) BIKE L5 / SLH Pre  [Hybrid-Oqs-BIKE-L5+X448                     | Hybrid-Oqs-SLH_DSA_SHA2_512_256_PREHASH_SHA2_256S+Ed448| Deoxys-II| Skein-512]")
+	fmt.Println("  61) Frodo1344 / SLH   [Hybrid-Oqs-FrodoKEM-1344-AES+X448          | Hybrid-Oqs-SLH_DSA_SHA3_256_PREHASH_SHA2_256S+Ed448| AES-256-GCM    | KangarooTwelve]")
+	fmt.Println("  62) Frodo1344 / SLH   [Hybrid-Oqs-FrodoKEM-1344-SHAKE+X448        | Hybrid-Oqs-SLH_DSA_SHAKE_256_PREHASH_SHAKE_256F+Ed448| ChaCha20-P1305 | SHA3-512]")
+	fmt.Println("  63) HQC-5 / SLH Pre    [Hybrid-Oqs-HQC-5+X448                     | Hybrid-Oqs-SLH_DSA_SHA2_512_256_PREHASH_SHA2_256S+Ed448| Deoxys-II| Skein-512]")
 	fmt.Println("  64) McEliece / SLH Pre [Hybrid-Oqs-Classic-McEliece-8192128f+X448   | Hybrid-Oqs-SLH_DSA_SHA3_512_PREHASH_SHAKE_256S+Ed448| Serpent-256 | BLAKE3-512]")
 	fmt.Println("  65) MLKEM1024 / MAYO-5 [Hybrid-Oqs-ML-KEM-1024+X448                 | Hybrid-Oqs-MAYO-5+Ed448                        | XAES-256-GCM       | SHA3-512]")
 	fmt.Println("  66) MLKEM1024 / OV-V   [Hybrid-Oqs-ML-KEM-1024+X448                 | Hybrid-Oqs-OV-V-pkc-skc+Ed448                  | XChaCha20-Poly1305 | KangarooTwelve]")
@@ -174,11 +174,11 @@ func handleOQSIdentityGeneration(reader *bufio.Reader) {
 	fmt.Println("  76) Frodo1344 / RSDP   [Hybrid-Oqs-FrodoKEM-1344-SHAKE+X448         | Hybrid-Oqs-cross-rsdp-256-balanced+Ed448       | Camellia-256-EtM   | Skein-1024]")
 	fmt.Println("  77) Frodo1344 / SNOVA  [Hybrid-Oqs-FrodoKEM-1344-SHAKE+X448         | Hybrid-Oqs-SNOVA_60_10_4+Ed448                 | XChaCha20-Poly1305 | SHA3-512]")
 	fmt.Println("  78) Frodo1344 / MQOM 5 [Hybrid-Oqs-FrodoKEM-1344-SHAKE+X448         | Hybrid-Oqs-mqom2_cat5_gf16_fast_r5+Ed448       | Threefish-512-EtM  | KangarooTwelve]")
-	fmt.Println("  79) BIKE L5 / OV-V     [Hybrid-Oqs-BIKE-L5+X448                     | Hybrid-Oqs-OV-V-pkc-skc+Ed448                  | AES-256-GCM-SIV    | BLAKE3-512]")
-	fmt.Println("  80) BIKE L5 / RSDP 256 [Hybrid-Oqs-BIKE-L5+X448                     | Hybrid-Oqs-cross-rsdp-256-fast+Ed448           | Deoxys-II-256-128  | SHA3-512]")
+	fmt.Println("  79) HQC-5 / OV-V       [Hybrid-Oqs-HQC-5+X448                     | Hybrid-Oqs-OV-V-pkc-skc+Ed448                  | AES-256-GCM-SIV    | BLAKE3-512]")
+	fmt.Println("  80) HQC-5 / RSDP 256   [Hybrid-Oqs-HQC-5+X448                     | Hybrid-Oqs-cross-rsdp-256-fast+Ed448           | Deoxys-II-256-128  | SHA3-512]")
 
-	fmt.Println("  81) BIKE L5 / SNOVA 56 [Hybrid-Oqs-BIKE-L5+X448                     | Hybrid-Oqs-SNOVA_56_25_2+Ed448                 | Serpent-256-EtM    | Skein-512]")
-	fmt.Println("  82) BIKE L5 / MQOM 5   [Hybrid-Oqs-BIKE-L5+X448                     | Hybrid-Oqs-mqom2_cat5_gf16_short_r3+Ed448      | XAES-256-GCM       | KangarooTwelve]")
+	fmt.Println("  81) HQC-5 / SNOVA 56   [Hybrid-Oqs-HQC-5+X448                     | Hybrid-Oqs-SNOVA_56_25_2+Ed448                 | Serpent-256-EtM    | Skein-512]")
+	fmt.Println("  82) HQC-5 / MQOM 5     [Hybrid-Oqs-HQC-5+X448                     | Hybrid-Oqs-mqom2_cat5_gf16_short_r3+Ed448      | XAES-256-GCM       | KangarooTwelve]")
 	fmt.Println("  83) McElieceFast/ MAYO5[Hybrid-Oqs-Classic-McEliece-8192128f+X448   | Hybrid-Oqs-MAYO-5+Ed448                        | Camellia-256-EtM   | BLAKE3-512]")
 	fmt.Println("  84) McElieceFast/ OV-V [Hybrid-Oqs-Classic-McEliece-8192128f+X448   | Hybrid-Oqs-OV-V-pkc-skc+Ed448                  | Threefish-1024-EtM | SHA3-512]")
 	fmt.Println("  85) McElieceFast/ RSDPG[Hybrid-Oqs-Classic-McEliece-8192128f+X448   | Hybrid-Oqs-cross-rsdpg-256-balanced+Ed448      | AES-256-GCM        | Skein-1024]")
@@ -190,11 +190,11 @@ func handleOQSIdentityGeneration(reader *bufio.Reader) {
 
 	fmt.Println("  91) NTRU4096 / SNOVA 49[Hybrid-Oqs-NTRU-HPS-4096-1229+X448          | Hybrid-Oqs-SNOVA_49_11_3+Ed448                 | XAES-256-GCM       | Skein-512]")
 	fmt.Println("  92) NTRU4096 / MQOM 5  [Hybrid-Oqs-NTRU-HPS-4096-1229+X448          | Hybrid-Oqs-mqom2_cat5_gf16_short_r5+Ed448      | Camellia-256-EtM   | SHA3-512]")
-	fmt.Println("  93) eFrodo1344/ MAYO-5 [Hybrid-Oqs-eFrodoKEM-1344-SHAKE+X448        | Hybrid-Oqs-MAYO-5+Ed448                        | ChaCha20-Poly1305  | KangarooTwelve]")
-	fmt.Println("  94) eFrodo1344/ OV-V   [Hybrid-Oqs-eFrodoKEM-1344-SHAKE+X448        | Hybrid-Oqs-OV-V-pkc-skc+Ed448                  | Deoxys-II-256-128  | BLAKE3-512]")
-	fmt.Println("  95) eFrodo1344/ RSDP   [Hybrid-Oqs-eFrodoKEM-1344-SHAKE+X448        | Hybrid-Oqs-cross-rsdp-256-fast+Ed448           | Threefish-1024-EtM | SHA3-512]")
-	fmt.Println("  96) eFrodo1344/ SNOVA  [Hybrid-Oqs-eFrodoKEM-1344-SHAKE+X448        | Hybrid-Oqs-SNOVA_60_10_4+Ed448                 | AES-256-GCM        | Skein-1024]")
-	fmt.Println("  97) eFrodo1344/ MQOM   [Hybrid-Oqs-eFrodoKEM-1344-SHAKE+X448        | Hybrid-Oqs-mqom2_cat5_gf16_fast_r5+Ed448       | XChaCha20-Poly1305 | SHA3-512]")
+	fmt.Println("  93) Frodo1344/ MAYO-5 [Hybrid-Oqs-FrodoKEM-1344-SHAKE+X448        | Hybrid-Oqs-MAYO-5+Ed448                        | ChaCha20-Poly1305  | KangarooTwelve]")
+	fmt.Println("  94) Frodo1344/ OV-V   [Hybrid-Oqs-FrodoKEM-1344-SHAKE+X448        | Hybrid-Oqs-OV-V-pkc-skc+Ed448                  | Deoxys-II-256-128  | BLAKE3-512]")
+	fmt.Println("  95) Frodo1344/ RSDP   [Hybrid-Oqs-FrodoKEM-1344-SHAKE+X448        | Hybrid-Oqs-cross-rsdp-256-fast+Ed448           | Threefish-1024-EtM | SHA3-512]")
+	fmt.Println("  96) Frodo1344/ SNOVA  [Hybrid-Oqs-FrodoKEM-1344-SHAKE+X448        | Hybrid-Oqs-SNOVA_60_10_4+Ed448                 | AES-256-GCM        | Skein-1024]")
+	fmt.Println("  97) Frodo1344/ MQOM   [Hybrid-Oqs-FrodoKEM-1344-SHAKE+X448        | Hybrid-Oqs-mqom2_cat5_gf16_fast_r5+Ed448       | XChaCha20-Poly1305 | SHA3-512]")
 	fmt.Println("  98) SNTRUP / MAYO-5    [Hybrid-Oqs-sntrup761+X448                   | Hybrid-Oqs-MAYO-5+Ed448                        | AES-256-GCM-SIV    | BLAKE3-512]")
 	fmt.Println("  99) SNTRUP / OV-V      [Hybrid-Oqs-sntrup761+X448                   | Hybrid-Oqs-OV-V-pkc-skc+Ed448                  | Camellia-256-EtM   | KangarooTwelve]")
 	fmt.Println(" 100) SNTRUP / RSDPG 256 [Hybrid-Oqs-sntrup761+X448                   | Hybrid-Oqs-cross-rsdpg-256-fast+Ed448          | XAES-256-GCM       | SHA3-512]")
@@ -202,26 +202,29 @@ func handleOQSIdentityGeneration(reader *bufio.Reader) {
 	fmt.Println(" 101) SNTRUP / SNOVA 56  [Hybrid-Oqs-sntrup761+X448                   | Hybrid-Oqs-SNOVA_56_25_2+Ed448                 | Serpent-256-EtM    | Skein-512]")
 	fmt.Println(" 102) SNTRUP / MQOM 5    [Hybrid-Oqs-sntrup761+X448                   | Hybrid-Oqs-mqom2_cat5_gf16_short_r5+Ed448      | Threefish-1024-EtM | BLAKE3-512]")
 	fmt.Println(" 103) MLKEM1024 / MAYO-3 [Hybrid-Oqs-ML-KEM-1024+X448                 | Hybrid-Oqs-MAYO-3+Ed448                        | Deoxys-II-256-128  | SHA3-512]")
-	fmt.Println(" 104) BIKE L5 / RSDP 192 [Hybrid-Oqs-BIKE-L5+X448                     | Hybrid-Oqs-cross-rsdp-192-balanced+Ed448       | AES-256-GCM        | KangarooTwelve]")
+	fmt.Println(" 104) HQC-5 / RSDP 192   [Hybrid-Oqs-HQC-5+X448                     | Hybrid-Oqs-cross-rsdp-192-balanced+Ed448       | AES-256-GCM        | KangarooTwelve]")
 	fmt.Println(" 105) McElieceFast/ SNOVA[Hybrid-Oqs-Classic-McEliece-8192128f+X448   | Hybrid-Oqs-SNOVA_24_5_5+Ed448                  | XChaCha20-Poly1305 | BLAKE3-512]")
 	fmt.Println(" 106) NTRU4096 / MQOM 3  [Hybrid-Oqs-NTRU-HPS-4096-1229+X448          | Hybrid-Oqs-mqom2_cat3_gf16_fast_r5+Ed448       | Camellia-256-EtM   | Skein-1024]")
 	fmt.Println(" 107) Frodo1344 / OV-Ip  [Hybrid-Oqs-FrodoKEM-1344-SHAKE+X448         | Hybrid-Oqs-OV-Ip-pkc-skc+Ed448                 | Threefish-512-EtM  | SHA3-512]")
-	fmt.Println(" 108) eFrodo1344/ RSDP   [Hybrid-Oqs-eFrodoKEM-1344-SHAKE+X448        | Hybrid-Oqs-cross-rsdp-256-small+Ed448          | XAES-256-GCM       | BLAKE3-512]")
+	fmt.Println(" 108) Frodo1344/ RSDP   [Hybrid-Oqs-FrodoKEM-1344-SHAKE+X448        | Hybrid-Oqs-cross-rsdp-256-small+Ed448          | XAES-256-GCM       | BLAKE3-512]")
 	fmt.Println(" 109) Kyber1024 / SNOVA37[Hybrid-Oqs-Kyber1024+X448                   | Hybrid-Oqs-SNOVA_37_8_4+Ed448                  | Serpent-256-EtM    | KangarooTwelve]")
 	fmt.Println(" 110) SNTRUP / MAYO-2    [Hybrid-Oqs-sntrup761+X448                   | Hybrid-Oqs-MAYO-2+Ed448                        | AES-256-GCM-SIV    | Skein-512]")
 
 	fmt.Println(" 111) MLKEM768 / RSDPG   [Hybrid-Oqs-ML-KEM-768+X25519                | Hybrid-Oqs-cross-rsdpg-128-fast+Ed25519        | Deoxys-II-256-128  | SHA3-512]")
-	fmt.Println(" 112) BIKE L3 / SNOVA 24 [Hybrid-Oqs-BIKE-L3+X25519                   | Hybrid-Oqs-SNOVA_24_5_4_SHAKE_esk+Ed25519      | AES-256-GCM        | BLAKE3-512]")
+	fmt.Println(" 112) HQC-3 / SNOVA 24   [Hybrid-Oqs-HQC-3+X25519                   | Hybrid-Oqs-SNOVA_24_5_4_SHAKE_esk+Ed25519      | AES-256-GCM        | BLAKE3-512]")
 	fmt.Println(" 113) McEliece3488/ OV-Is[Hybrid-Oqs-Classic-McEliece-348864f+X25519  | Hybrid-Oqs-OV-Is-pkc-skc+Ed25519               | XChaCha20-Poly1305 | KangarooTwelve]")
 	fmt.Println(" 114) NTRU2048 / MQOM 1  [Hybrid-Oqs-NTRU-HPS-2048-677+X25519         | Hybrid-Oqs-mqom2_cat1_gf16_fast_r5+Ed25519     | Camellia-256-EtM   | SHA3-512]")
 	fmt.Println(" 115) Frodo640 / MAYO-1  [Hybrid-Oqs-FrodoKEM-640-SHAKE+X25519        | Hybrid-Oqs-MAYO-1+Ed25519                      | Threefish-512-EtM  | Skein-1024]")
-	fmt.Println(" 116) eFrodo640 / RSDP   [Hybrid-Oqs-eFrodoKEM-640-SHAKE+X25519       | Hybrid-Oqs-cross-rsdp-128-small+Ed25519        | XAES-256-GCM       | BLAKE3-512]")
+	fmt.Println(" 116) Frodo640 / RSDP   [Hybrid-Oqs-FrodoKEM-640-SHAKE+X25519       | Hybrid-Oqs-cross-rsdp-128-small+Ed25519        | XAES-256-GCM       | BLAKE3-512]")
 	fmt.Println(" 117) Kyber512 / SNOVA 29[Hybrid-Oqs-Kyber512+X25519                  | Hybrid-Oqs-SNOVA_29_6_5+Ed25519                | Serpent-256-EtM    | SHA3-256]")
 	fmt.Println(" 118) SNTRUP / OV-Ip     [Hybrid-Oqs-sntrup761+X25519                 | Hybrid-Oqs-OV-Ip-pkc+Ed25519                   | Deoxys-II-256-128  | KangarooTwelve]")
 	fmt.Println(" 119) MLKEM1024 / RSDP256[Hybrid-Oqs-ML-KEM-1024+X448                 | Hybrid-Oqs-cross-rsdp-256-fast+Ed448           | Threefish-1024-EtM | Skein-512]")
 	fmt.Println(" 120) McEliece8192/ MAYO [Hybrid-Oqs-Classic-McEliece-8192128+X448    | Hybrid-Oqs-MAYO-5+Ed448                        | AES-256-GCM-SIV    | SHA3-512]")
+	fmt.Println(" 121) MLKEM1024 / MQOM 5 [Hybrid-Oqs-ML-KEM-1024+X448                 | Hybrid-Oqs-mqom2_cat5_gf16_fast_r3+Ed448       | AES-256-GCM        | SHA3-512]")
 	fmt.Println("=========================================================================================")
-	fmt.Print("Choice [1-120]: ")
+	fmt.Println(" Identity KEM keys are long-lived and receive many ciphertexts, so profiles use salted")
+	fmt.Println(" FrodoKEM, not eFrodoKEM. BIKE (IND-CPA only in liboqs) was replaced by HQC (IND-CCA2).")
+	fmt.Print("Choice [1-121]: ")
 
 	profChoice := readInput(reader)
 
@@ -253,13 +256,13 @@ func handleOQSIdentityGeneration(reader *bufio.Reader) {
 	case "11":
 		kem, dsa, aead, xof = "Hybrid-Oqs-FrodoKEM-1344-SHAKE+X448", "Hybrid-Oqs-cross-rsdpg-256-fast+Ed448", "XAES-256-GCM", "Skein-1024"
 
-	// --- 3. ADVANCED CODE-BASED (BIKE & CLASSIC MCELIECE) ---
+	// --- 3. ADVANCED CODE-BASED (HQC & CLASSIC MCELIECE) ---
 	case "12":
-		kem, dsa, aead, xof = "Hybrid-Oqs-BIKE-L1+X25519", "Hybrid-Oqs-ML-DSA-44+Ed25519", "AES-256-GCM", "SHAKE128"
+		kem, dsa, aead, xof = "Hybrid-Oqs-HQC-1+X25519", "Hybrid-Oqs-ML-DSA-44+Ed25519", "AES-256-GCM", "SHAKE128"
 	case "13":
-		kem, dsa, aead, xof = "Hybrid-Oqs-BIKE-L5+X448", "Hybrid-Oqs-ML-DSA-87+Ed448", "Deoxys-II-256-128", "SHA3-512"
+		kem, dsa, aead, xof = "Hybrid-Oqs-HQC-5+X448", "Hybrid-Oqs-ML-DSA-87+Ed448", "Deoxys-II-256-128", "SHA3-512"
 	case "14":
-		kem, dsa, aead, xof = "Hybrid-Oqs-BIKE-L5+X448", "Hybrid-Oqs-MAYO-5+Ed448", "ChaCha20-Poly1305", "BLAKE3-512"
+		kem, dsa, aead, xof = "Hybrid-Oqs-HQC-5+X448", "Hybrid-Oqs-MAYO-5+Ed448", "ChaCha20-Poly1305", "BLAKE3-512"
 	case "15":
 		kem, dsa, aead, xof = "Hybrid-Oqs-Classic-McEliece-8192128f+X448", "Hybrid-Oqs-Falcon-padded-1024+Ed448", "XAES-256-GCM", "KangarooTwelve"
 	case "16":
@@ -275,7 +278,7 @@ func handleOQSIdentityGeneration(reader *bufio.Reader) {
 	case "20":
 		kem, dsa, aead, xof = "Hybrid-Oqs-sntrup761+X25519", "Hybrid-Oqs-OV-V-pkc+Ed25519", "AES-256-GCM", "KangarooTwelve"
 	case "21":
-		kem, dsa, aead, xof = "Hybrid-Oqs-eFrodoKEM-1344-SHAKE+X448", "Hybrid-Oqs-mqom2_cat5_gf16_short_r5+Ed448", "XAES-256-GCM", "SHA3-512"
+		kem, dsa, aead, xof = "Hybrid-Oqs-FrodoKEM-1344-SHAKE+X448", "Hybrid-Oqs-mqom2_cat5_gf16_short_r5+Ed448", "XAES-256-GCM", "SHA3-512"
 	case "22":
 		kem, dsa, aead, xof = "Hybrid-Oqs-FrodoKEM-1344-AES+X448", "Hybrid-Oqs-cross-rsdpg-256-small+Ed448", "Deoxys-II-256-128", "Skein-1024"
 
@@ -283,7 +286,7 @@ func handleOQSIdentityGeneration(reader *bufio.Reader) {
 	case "23":
 		kem, dsa, aead, xof = "Hybrid-Oqs-ML-KEM-1024+X448", "Hybrid-Oqs-SLH_DSA_SHA2_256_PREHASH_SHA2_256F+Ed448", "AES-256-GCM", "SHA3-512"
 	case "24":
-		kem, dsa, aead, xof = "Hybrid-Oqs-BIKE-L5+X448", "Hybrid-Oqs-SLH_DSA_SHAKE_256_PREHASH_SHAKE_256S+Ed448", "XAES-256-GCM", "BLAKE3-512"
+		kem, dsa, aead, xof = "Hybrid-Oqs-HQC-5+X448", "Hybrid-Oqs-SLH_DSA_SHAKE_256_PREHASH_SHAKE_256S+Ed448", "XAES-256-GCM", "BLAKE3-512"
 	case "25":
 		kem, dsa, aead, xof = "Hybrid-Oqs-Classic-McEliece-8192128+X448", "Hybrid-Oqs-SLH_DSA_SHA3_512_PREHASH_SHA2_256F+Ed448", "ChaCha20-Poly1305", "Skein-1024"
 	case "26":
@@ -291,21 +294,21 @@ func handleOQSIdentityGeneration(reader *bufio.Reader) {
 
 	// --- 6. THE WIDE-BLOCK FORTRESS ARCHITECTURES (THREEFISH 512/1024) ---
 	case "27":
-		kem, dsa, aead, xof = "Hybrid-Oqs-BIKE-L5+X448", "Hybrid-Oqs-MAYO-5+Ed448", "Threefish-1024-EtM", "SHA3-512"
+		kem, dsa, aead, xof = "Hybrid-Oqs-HQC-5+X448", "Hybrid-Oqs-MAYO-5+Ed448", "Threefish-1024-EtM", "SHA3-512"
 	case "28":
 		kem, dsa, aead, xof = "Hybrid-Oqs-Classic-McEliece-8192128+X448", "Hybrid-Oqs-cross-rsdpg-256-fast+Ed448", "Threefish-1024-EtM", "Skein-1024"
 	case "29":
-		kem, dsa, aead, xof = "Hybrid-Oqs-eFrodoKEM-1344-SHAKE+X448", "Hybrid-Oqs-SNOVA_60_10_4+Ed448", "Threefish-1024-EtM", "BLAKE3-512"
+		kem, dsa, aead, xof = "Hybrid-Oqs-FrodoKEM-1344-SHAKE+X448", "Hybrid-Oqs-SNOVA_60_10_4+Ed448", "Threefish-1024-EtM", "BLAKE3-512"
 	case "30":
 		kem, dsa, aead, xof = "Hybrid-Oqs-ML-KEM-1024+X448", "Hybrid-Oqs-OV-V-pkc-skc+Ed448", "Threefish-512-EtM", "KangarooTwelve"
 
 	// --- 7. EXHAUSTIVE CROSS-FAMILY SCATTER (SUITES 31 - 120) ---
 	case "31":
-		kem, dsa, aead, xof = "Hybrid-Oqs-BIKE-L1+X25519", "Hybrid-Oqs-SNOVA_24_5_4+Ed25519", "Ascon-128a", "SHAKE256"
+		kem, dsa, aead, xof = "Hybrid-Oqs-HQC-1+X25519", "Hybrid-Oqs-SNOVA_24_5_4+Ed25519", "Ascon-128a", "SHAKE256"
 	case "32":
-		kem, dsa, aead, xof = "Hybrid-Oqs-BIKE-L3+X25519", "Hybrid-Oqs-SNOVA_37_17_2+Ed25519", "Ascon-128", "SHA3-384"
+		kem, dsa, aead, xof = "Hybrid-Oqs-HQC-3+X25519", "Hybrid-Oqs-SNOVA_37_17_2+Ed25519", "Ascon-128", "SHA3-384"
 	case "33":
-		kem, dsa, aead, xof = "Hybrid-Oqs-BIKE-L5+X448", "Hybrid-Oqs-SNOVA_49_11_3+Ed448", "Ascon-80pq", "SHA3-512"
+		kem, dsa, aead, xof = "Hybrid-Oqs-HQC-5+X448", "Hybrid-Oqs-SNOVA_49_11_3+Ed448", "Ascon-80pq", "SHA3-512"
 	case "34":
 		kem, dsa, aead, xof = "Hybrid-Oqs-Classic-McEliece-348864+X25519", "Hybrid-Oqs-cross-rsdp-128-fast+Ed25519", "Serpent-256-EtM", "BLAKE3-512"
 	case "35":
@@ -354,20 +357,20 @@ func handleOQSIdentityGeneration(reader *bufio.Reader) {
 	case "56":
 		kem, dsa, aead, xof = "Hybrid-Oqs-FrodoKEM-1344-SHAKE+X448", "Hybrid-Oqs-SLH_DSA_PURE_SHAKE_256S+Ed448", "Serpent-256-EtM", "BLAKE3-512"
 	case "57":
-		kem, dsa, aead, xof = "Hybrid-Oqs-eFrodoKEM-640-AES+X25519", "Hybrid-Oqs-SLH_DSA_SHA2_224_PREHASH_SHA2_128S+Ed25519", "XAES-256-GCM", "SHA3-256"
+		kem, dsa, aead, xof = "Hybrid-Oqs-FrodoKEM-640-AES+X25519", "Hybrid-Oqs-SLH_DSA_SHA2_224_PREHASH_SHA2_128S+Ed25519", "XAES-256-GCM", "SHA3-256"
 	case "58":
-		kem, dsa, aead, xof = "Hybrid-Oqs-eFrodoKEM-640-SHAKE+X448", "Hybrid-Oqs-SLH_DSA_SHA2_256_PREHASH_SHAKE_128F+Ed448", "XChaCha20-Poly1305", "SHA3-512"
+		kem, dsa, aead, xof = "Hybrid-Oqs-FrodoKEM-640-SHAKE+X448", "Hybrid-Oqs-SLH_DSA_SHA2_256_PREHASH_SHAKE_128F+Ed448", "XChaCha20-Poly1305", "SHA3-512"
 	case "59":
-		kem, dsa, aead, xof = "Hybrid-Oqs-eFrodoKEM-976-AES+X448", "Hybrid-Oqs-SLH_DSA_SHA2_384_PREHASH_SHA2_192S+Ed448", "Threefish-512-EtM", "Skein-1024"
+		kem, dsa, aead, xof = "Hybrid-Oqs-FrodoKEM-976-AES+X448", "Hybrid-Oqs-SLH_DSA_SHA2_384_PREHASH_SHA2_192S+Ed448", "Threefish-512-EtM", "Skein-1024"
 	case "60":
-		kem, dsa, aead, xof = "Hybrid-Oqs-eFrodoKEM-976-SHAKE+X448", "Hybrid-Oqs-SLH_DSA_SHA2_512_PREHASH_SHAKE_192F+Ed448", "Threefish-1024-EtM", "BLAKE3-512"
+		kem, dsa, aead, xof = "Hybrid-Oqs-FrodoKEM-976-SHAKE+X448", "Hybrid-Oqs-SLH_DSA_SHA2_512_PREHASH_SHAKE_192F+Ed448", "Threefish-1024-EtM", "BLAKE3-512"
 
 	case "61":
-		kem, dsa, aead, xof = "Hybrid-Oqs-eFrodoKEM-1344-AES+X448", "Hybrid-Oqs-SLH_DSA_SHA3_256_PREHASH_SHA2_256S+Ed448", "AES-256-GCM", "KangarooTwelve"
+		kem, dsa, aead, xof = "Hybrid-Oqs-FrodoKEM-1344-AES+X448", "Hybrid-Oqs-SLH_DSA_SHA3_256_PREHASH_SHA2_256S+Ed448", "AES-256-GCM", "KangarooTwelve"
 	case "62":
-		kem, dsa, aead, xof = "Hybrid-Oqs-eFrodoKEM-1344-SHAKE+X448", "Hybrid-Oqs-SLH_DSA_SHAKE_256_PREHASH_SHAKE_256F+Ed448", "ChaCha20-Poly1305", "SHA3-512"
+		kem, dsa, aead, xof = "Hybrid-Oqs-FrodoKEM-1344-SHAKE+X448", "Hybrid-Oqs-SLH_DSA_SHAKE_256_PREHASH_SHAKE_256F+Ed448", "ChaCha20-Poly1305", "SHA3-512"
 	case "63":
-		kem, dsa, aead, xof = "Hybrid-Oqs-BIKE-L5+X448", "Hybrid-Oqs-SLH_DSA_SHA2_512_256_PREHASH_SHA2_256S+Ed448", "Deoxys-II-256-128", "Skein-512"
+		kem, dsa, aead, xof = "Hybrid-Oqs-HQC-5+X448", "Hybrid-Oqs-SLH_DSA_SHA2_512_256_PREHASH_SHA2_256S+Ed448", "Deoxys-II-256-128", "Skein-512"
 	case "64":
 		kem, dsa, aead, xof = "Hybrid-Oqs-Classic-McEliece-8192128f+X448", "Hybrid-Oqs-SLH_DSA_SHA3_512_PREHASH_SHAKE_256S+Ed448", "Serpent-256-EtM", "BLAKE3-512"
 	case "65":
@@ -400,14 +403,14 @@ func handleOQSIdentityGeneration(reader *bufio.Reader) {
 	case "78":
 		kem, dsa, aead, xof = "Hybrid-Oqs-FrodoKEM-1344-SHAKE+X448", "Hybrid-Oqs-mqom2_cat5_gf16_fast_r5+Ed448", "Threefish-512-EtM", "KangarooTwelve"
 	case "79":
-		kem, dsa, aead, xof = "Hybrid-Oqs-BIKE-L5+X448", "Hybrid-Oqs-OV-V-pkc-skc+Ed448", "AES-256-GCM-SIV", "BLAKE3-512"
+		kem, dsa, aead, xof = "Hybrid-Oqs-HQC-5+X448", "Hybrid-Oqs-OV-V-pkc-skc+Ed448", "AES-256-GCM-SIV", "BLAKE3-512"
 	case "80":
-		kem, dsa, aead, xof = "Hybrid-Oqs-BIKE-L5+X448", "Hybrid-Oqs-cross-rsdp-256-fast+Ed448", "Deoxys-II-256-128", "SHA3-512"
+		kem, dsa, aead, xof = "Hybrid-Oqs-HQC-5+X448", "Hybrid-Oqs-cross-rsdp-256-fast+Ed448", "Deoxys-II-256-128", "SHA3-512"
 
 	case "81":
-		kem, dsa, aead, xof = "Hybrid-Oqs-BIKE-L5+X448", "Hybrid-Oqs-SNOVA_56_25_2+Ed448", "Serpent-256-EtM", "Skein-512"
+		kem, dsa, aead, xof = "Hybrid-Oqs-HQC-5+X448", "Hybrid-Oqs-SNOVA_56_25_2+Ed448", "Serpent-256-EtM", "Skein-512"
 	case "82":
-		kem, dsa, aead, xof = "Hybrid-Oqs-BIKE-L5+X448", "Hybrid-Oqs-mqom2_cat5_gf16_short_r3+Ed448", "XAES-256-GCM", "KangarooTwelve"
+		kem, dsa, aead, xof = "Hybrid-Oqs-HQC-5+X448", "Hybrid-Oqs-mqom2_cat5_gf16_short_r3+Ed448", "XAES-256-GCM", "KangarooTwelve"
 	case "83":
 		kem, dsa, aead, xof = "Hybrid-Oqs-Classic-McEliece-8192128f+X448", "Hybrid-Oqs-MAYO-5+Ed448", "Camellia-256-EtM", "BLAKE3-512"
 	case "84":
@@ -430,15 +433,15 @@ func handleOQSIdentityGeneration(reader *bufio.Reader) {
 	case "92":
 		kem, dsa, aead, xof = "Hybrid-Oqs-NTRU-HPS-4096-1229+X448", "Hybrid-Oqs-mqom2_cat5_gf16_short_r5+Ed448", "Camellia-256-EtM", "SHA3-512"
 	case "93":
-		kem, dsa, aead, xof = "Hybrid-Oqs-eFrodoKEM-1344-SHAKE+X448", "Hybrid-Oqs-MAYO-5+Ed448", "ChaCha20-Poly1305", "KangarooTwelve"
+		kem, dsa, aead, xof = "Hybrid-Oqs-FrodoKEM-1344-SHAKE+X448", "Hybrid-Oqs-MAYO-5+Ed448", "ChaCha20-Poly1305", "KangarooTwelve"
 	case "94":
-		kem, dsa, aead, xof = "Hybrid-Oqs-eFrodoKEM-1344-SHAKE+X448", "Hybrid-Oqs-OV-V-pkc-skc+Ed448", "Deoxys-II-256-128", "BLAKE3-512"
+		kem, dsa, aead, xof = "Hybrid-Oqs-FrodoKEM-1344-SHAKE+X448", "Hybrid-Oqs-OV-V-pkc-skc+Ed448", "Deoxys-II-256-128", "BLAKE3-512"
 	case "95":
-		kem, dsa, aead, xof = "Hybrid-Oqs-eFrodoKEM-1344-SHAKE+X448", "Hybrid-Oqs-cross-rsdp-256-fast+Ed448", "Threefish-1024-EtM", "SHA3-512"
+		kem, dsa, aead, xof = "Hybrid-Oqs-FrodoKEM-1344-SHAKE+X448", "Hybrid-Oqs-cross-rsdp-256-fast+Ed448", "Threefish-1024-EtM", "SHA3-512"
 	case "96":
-		kem, dsa, aead, xof = "Hybrid-Oqs-eFrodoKEM-1344-SHAKE+X448", "Hybrid-Oqs-SNOVA_60_10_4+Ed448", "AES-256-GCM", "Skein-1024"
+		kem, dsa, aead, xof = "Hybrid-Oqs-FrodoKEM-1344-SHAKE+X448", "Hybrid-Oqs-SNOVA_60_10_4+Ed448", "AES-256-GCM", "Skein-1024"
 	case "97":
-		kem, dsa, aead, xof = "Hybrid-Oqs-eFrodoKEM-1344-SHAKE+X448", "Hybrid-Oqs-mqom2_cat5_gf16_fast_r5+Ed448", "XChaCha20-Poly1305", "SHA3-512"
+		kem, dsa, aead, xof = "Hybrid-Oqs-FrodoKEM-1344-SHAKE+X448", "Hybrid-Oqs-mqom2_cat5_gf16_fast_r5+Ed448", "XChaCha20-Poly1305", "SHA3-512"
 	case "98":
 		kem, dsa, aead, xof = "Hybrid-Oqs-sntrup761+X448", "Hybrid-Oqs-MAYO-5+Ed448", "AES-256-GCM-SIV", "BLAKE3-512"
 	case "99":
@@ -453,7 +456,7 @@ func handleOQSIdentityGeneration(reader *bufio.Reader) {
 	case "103":
 		kem, dsa, aead, xof = "Hybrid-Oqs-ML-KEM-1024+X448", "Hybrid-Oqs-MAYO-3+Ed448", "Deoxys-II-256-128", "SHA3-512"
 	case "104":
-		kem, dsa, aead, xof = "Hybrid-Oqs-BIKE-L5+X448", "Hybrid-Oqs-cross-rsdp-192-balanced+Ed448", "AES-256-GCM", "KangarooTwelve"
+		kem, dsa, aead, xof = "Hybrid-Oqs-HQC-5+X448", "Hybrid-Oqs-cross-rsdp-192-balanced+Ed448", "AES-256-GCM", "KangarooTwelve"
 	case "105":
 		kem, dsa, aead, xof = "Hybrid-Oqs-Classic-McEliece-8192128f+X448", "Hybrid-Oqs-SNOVA_24_5_5+Ed448", "XChaCha20-Poly1305", "BLAKE3-512"
 	case "106":
@@ -461,7 +464,7 @@ func handleOQSIdentityGeneration(reader *bufio.Reader) {
 	case "107":
 		kem, dsa, aead, xof = "Hybrid-Oqs-FrodoKEM-1344-SHAKE+X448", "Hybrid-Oqs-OV-Ip-pkc-skc+Ed448", "Threefish-512-EtM", "SHA3-512"
 	case "108":
-		kem, dsa, aead, xof = "Hybrid-Oqs-eFrodoKEM-1344-SHAKE+X448", "Hybrid-Oqs-cross-rsdp-256-small+Ed448", "XAES-256-GCM", "BLAKE3-512"
+		kem, dsa, aead, xof = "Hybrid-Oqs-FrodoKEM-1344-SHAKE+X448", "Hybrid-Oqs-cross-rsdp-256-small+Ed448", "XAES-256-GCM", "BLAKE3-512"
 	case "109":
 		kem, dsa, aead, xof = "Hybrid-Oqs-Kyber1024+X448", "Hybrid-Oqs-SNOVA_37_8_4+Ed448", "Serpent-256-EtM", "KangarooTwelve"
 	case "110":
@@ -470,7 +473,7 @@ func handleOQSIdentityGeneration(reader *bufio.Reader) {
 	case "111":
 		kem, dsa, aead, xof = "Hybrid-Oqs-ML-KEM-768+X25519", "Hybrid-Oqs-cross-rsdpg-128-fast+Ed25519", "Deoxys-II-256-128", "SHA3-512"
 	case "112":
-		kem, dsa, aead, xof = "Hybrid-Oqs-BIKE-L3+X25519", "Hybrid-Oqs-SNOVA_24_5_4_SHAKE_esk+Ed25519", "AES-256-GCM", "BLAKE3-512"
+		kem, dsa, aead, xof = "Hybrid-Oqs-HQC-3+X25519", "Hybrid-Oqs-SNOVA_24_5_4_SHAKE_esk+Ed25519", "AES-256-GCM", "BLAKE3-512"
 	case "113":
 		kem, dsa, aead, xof = "Hybrid-Oqs-Classic-McEliece-348864f+X25519", "Hybrid-Oqs-OV-Is-pkc-skc+Ed25519", "XChaCha20-Poly1305", "KangarooTwelve"
 	case "114":
@@ -478,7 +481,7 @@ func handleOQSIdentityGeneration(reader *bufio.Reader) {
 	case "115":
 		kem, dsa, aead, xof = "Hybrid-Oqs-FrodoKEM-640-SHAKE+X25519", "Hybrid-Oqs-MAYO-1+Ed25519", "Threefish-512-EtM", "Skein-1024"
 	case "116":
-		kem, dsa, aead, xof = "Hybrid-Oqs-eFrodoKEM-640-SHAKE+X25519", "Hybrid-Oqs-cross-rsdp-128-small+Ed25519", "XAES-256-GCM", "BLAKE3-512"
+		kem, dsa, aead, xof = "Hybrid-Oqs-FrodoKEM-640-SHAKE+X25519", "Hybrid-Oqs-cross-rsdp-128-small+Ed25519", "XAES-256-GCM", "BLAKE3-512"
 	case "117":
 		kem, dsa, aead, xof = "Hybrid-Oqs-Kyber512+X25519", "Hybrid-Oqs-SNOVA_29_6_5+Ed25519", "Serpent-256-EtM", "SHA3-256"
 	case "118":
@@ -487,6 +490,8 @@ func handleOQSIdentityGeneration(reader *bufio.Reader) {
 		kem, dsa, aead, xof = "Hybrid-Oqs-ML-KEM-1024+X448", "Hybrid-Oqs-cross-rsdp-256-fast+Ed448", "Threefish-1024-EtM", "Skein-512"
 	case "120":
 		kem, dsa, aead, xof = "Hybrid-Oqs-Classic-McEliece-8192128+X448", "Hybrid-Oqs-MAYO-5+Ed448", "AES-256-GCM-SIV", "SHA3-512"
+	case "121":
+		kem, dsa, aead, xof = "Hybrid-Oqs-ML-KEM-1024+X448", "Hybrid-Oqs-mqom2_cat5_gf16_fast_r3+Ed448", "AES-256-GCM", "SHA3-512"
 
 	default:
 		fmt.Println("[-] Invalid choice. Aborting.")

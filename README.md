@@ -37,11 +37,11 @@ PQPG manages Perfect Forward Secrecy and Post-Compromise Security using a highly
 
 | Category | Supported Algorithms |
 | --- | --- |
-| **KEM (Key Encapsulation)** | `ML-KEM-768/1024`, `Kyber768/1024`, `FrodoKEM-640`, `HQC-128/192/256` (hpqc), `HQC-1/3/5` (liboqs, 2025 spec), `mceliece348864` -> `mceliece8192128f`, `sntrup761`, `BIKE`, `CROSS`, `SNOVA` |
-| **DSA (Stateless Signatures)** | `ML-DSA-65/87`, `Dilithium2/3/5`, `SLH-DSA` (Pure & Pre-hashed), `Falcon-padded-512/1024`, `MAYO`, `OV`, `MQOM2` |
+| **KEM (Key Encapsulation)** | `ML-KEM-768/1024`, `Kyber768/1024`, `FrodoKEM-640/976/1344` (salted; `eFrodoKEM` decode-only), `HQC-128/192/256` (hpqc), `HQC-1/3/5` (liboqs, 2025 spec), `mceliece348864` -> `mceliece8192128f`, `sntrup761`, `NTRU-HPS/HRSS`. `BIKE` keys still decrypt, but new identities cannot use it (liboqs claims only IND-CPA) |
+| **DSA (Stateless Signatures)** | `ML-DSA-65/87`, `Dilithium2/3/5`, `SLH-DSA` (Pure & Pre-hashed), `Falcon-padded-512/1024`, `MAYO`, `OV`, `SNOVA`, `CROSS`, `MQOM2` (incl. level-5 `cat5_gf16_fast_r3/r5`, `cat5_gf16_short_r3/r5`) |
 | **Stateful DSA (FIPS 205)** | `LMS_H5` -> `LMS_H25`, `XMSS`, `XMSSMT` (Via natively linked `liboqs`) |
 | **Dynamic Combiner Hybrids** | Engine dynamically pairs any lattice, code-based, hash-based, or multivariate algorithm with `X25519`, `X448`, `Ed25519`, or `Ed448` via SHA3-512 blenders |
-| **AEAD (Symmetric Ciphers)** | `AES-256-GCM`, `ChaCha20-Poly1305`, `XAES-256-GCM`, `XChaCha20-Poly1305`, `AES-256-GCM-SIV`, `Deoxys-II-256-128`, `Ascon-128/128a/80pq`, `Threefish-256/512/1024-EtM`, `Camellia-256-EtM`, `Serpent-256-EtM` |
+| **AEAD (Symmetric Ciphers)** | `AES-256-GCM`, `ChaCha20-Poly1305`, `XAES-256-GCM`, `XChaCha20-Poly1305`, `AES-256-GCM-SIV`, `AES-256-SIV-CMAC`, `Deoxys-II-256-128`, `Ascon-128/128a/80pq`, `Threefish-256/512/1024-EtM`, `Camellia-256-EtM`, `Serpent-256-EtM` |
 | **XOF / Hashing** | `SHAKE128/256`, `SHA3-256/384/512`, `SHA-512`, `KangarooTwelve`, `Skein-256/512/1024`, `BLAKE3-512` |
 
 ---
@@ -58,7 +58,7 @@ pqc-messenger/
 │       ├── archive.go            # On-the-fly Directory Tarball & Compression Engine
 │       ├── openpgp-handlers.go   # CLI orchestration for the isolated OpenPGP v6 compartment
 │       ├── identity-handlers.go  # Orchestrates the Core HPQC Hybrid UI Selection
-│       ├── oqs-handlers.go       # Orchestrates the liboqs 120-suite Hybrid UI Selection
+│       ├── oqs-handlers.go       # Orchestrates the liboqs 121-suite Hybrid UI Selection
 │       └── *-handlers.go
 ├── internal/
 │   ├── crypto/
@@ -179,7 +179,7 @@ Depending on whether you boot into the **Core Engine** or the **OQS Extension En
 
 #### 1. Establish an Identity (PKI Setup)
 
-Generate a cryptographic profile. The **Core Engine** offers a 120-suite selection built on CIRCL and HPQC logic, while the **OQS Engine** unlocks an exclusive 120-suite hardware-accelerated profiler featuring experimental algorithms like MAYO, OV, SNOVA, MQOM2, and CROSS.
+Generate a cryptographic profile. The **Core Engine** offers a 120-suite selection built on CIRCL and HPQC logic, while the **OQS Engine** offers a 121-suite profiler featuring experimental algorithms like MAYO, OV, SNOVA, MQOM2, CROSS and HQC. OQS identity profiles use salted FrodoKEM rather than eFrodoKEM, because an identity KEM key is long-lived and receives many ciphertexts.
 
 #### 2. Asynchronous Messaging (Double Ratchet)
 

@@ -64,6 +64,10 @@ func printKEMs(reader *bufio.Reader) {
   - Profile: Unlike Kyber, Frodo avoids the "algebraic structure" of ideal lattices. 
     It is considered extremely conservative and immune to specialized ring-based algebraic 
     attacks. The trade-off is massive key and ciphertext sizes (approx. 10–20 KB).
+  - Variants (liboqs 0.16.0): salted FrodoKEM is meant for keys that receive many
+    ciphertexts; eFrodoKEM ("ephemeral") is meant for keys used for only a few
+    encapsulations. PQPG identity keys are long-lived, so the profiles use salted
+    FrodoKEM. eFrodoKEM keys created earlier still decrypt.
 
 * SNTRUP (NTRU Prime):
   - Standard: De facto standard in OpenSSH 9.0+ (via sntrup761x25519).
@@ -83,17 +87,21 @@ func printKEMs(reader *bufio.Reader) {
     resulting ciphertexts are incredibly tiny (under 250 bytes).
 
 * HQC (Hamming Quasi-Cyclic):
-  - Standard: NIST PQC Round 4 Finalist.
+  - Standard: Selected by NIST in March 2025; FIPS 207 is still a draft, so key and
+    ciphertext sizes may change. PQPG uses the 2025-08-22 specification (HQC-1/3/5 in
+    liboqs, HQC-128/192/256 in hpqc), which claims IND-CCA2 security.
   - Origin: French INRIA team.
   - Mathematics: Relies on the hardness of the Syndrome Decoding problem over Quasi-Cyclic codes.
-  - Profile: A modern code-based alternative that shrinks McEliece's megabyte-sized public 
+  - Profile: A modern code-based alternative that shrinks McEliece's megabyte-sized public
     keys down to manageable kilobytes, while retaining a rigorous security reduction.
 
 * BIKE (Bit Flipping Key Encapsulation):
-  - Standard: NIST PQC Round 4 Finalist.
+  - Standard: NIST PQC Round 4 candidate; not selected (NIST chose HQC).
   - Mathematics: Quasi-Cyclic Moderate Density Parity-Check (QC-MDPC) codes.
-  - Profile: Intel-backed algorithm optimized for hardware acceleration and ephemeral 
-    key exchanges, offering an excellent alternative to lattice-based math.
+  - Status in PQPG: liboqs 0.16.0 claims only IND-CPA security for BIKE, which is not
+    safe for long-lived keys that decrypt many ciphertexts. New identities cannot use
+    BIKE; the former BIKE profiles now use HQC at the same level. BIKE keys created
+    earlier still decrypt.
 
 [ CLASSICAL ELLIPTIC CURVES ]
 * X25519 & X448:

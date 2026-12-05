@@ -107,7 +107,7 @@ func showOQSMenu(reader *bufio.Reader) {
 		fmt.Println("             PQPG: Open-Quantum Safe ENGINE (liboqs 0.16.0)                ")
 		fmt.Println("==================================================================================================")
 		fmt.Println("\n --- PKI & IDENTITY MANAGEMENT ---")
-		fmt.Println("  1) Establish an Identity (120-Suite OQS Hybrid Profiler)")
+		fmt.Println("  1) Establish an Identity (121-Suite OQS Hybrid Profiler)")
 		fmt.Println("  2) View Local Keyring")
 
 		fmt.Println("\n --- ASYNCHRONOUS MESSAGING (DOUBLE RATCHET) ---")
