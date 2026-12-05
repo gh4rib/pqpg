@@ -7,6 +7,7 @@ import (
 	"crypto/subtle"
 	"encoding/binary"
 	"fmt"
+	"unsafe"
 
 	"golang.org/x/crypto/chacha20poly1305"
 	"golang.org/x/crypto/sha3"
@@ -111,20 +112,57 @@ func (a *aesSIVCMACAdapter) Name() string   { return "AES-256-SIV-CMAC" }
 func (a *aesSIVCMACAdapter) KeySize() int   { return 64 }
 func (a *aesSIVCMACAdapter) NonceSize() int { return 16 }
 
+// aligned16Copy returns a copy of b whose first byte sits on a 16-byte
+// boundary.
+//
+// siv-go's amd64 CTR routine (aesCMacXORKeyStream) reads its source with
+// legacy-SSE PXOR memory operands, which fault on addresses that are not
+// 16-byte aligned. Go only guarantees 8-byte alignment for some allocation
+// size classes (a 17-byte plaintext lands in the 24-byte class), so passing
+// an arbitrary slice crashed the process with SIGSEGV. The routine advances
+// its source pointer in 16-byte steps, so aligning the start keeps every load
+// aligned. The output bytes are unchanged.
+//
+// The buffer escapes to the heap (it is passed through cipher.AEAD), and Go's
+// heap allocator does not move objects, so the alignment holds for the call.
+func aligned16Copy(b []byte) []byte {
+	buf := make([]byte, len(b)+15)
+	// #nosec G103 -- the address is only read to compute an alignment offset.
+	off := int((16 - uintptr(unsafe.Pointer(unsafe.SliceData(buf)))%16) % 16)
+	out := buf[off : off+len(b) : off+len(b)]
+	copy(out, b)
+	return out
+}
+
+// Seal encrypts with AES-SIV-CMAC (RFC 5297, 512-bit key) using the
+// components S2V(ad, nonce, plaintext). SIV is deterministic: the same key,
+// nonce, ad and plaintext always produce the same ciphertext. The plaintext
+// is copied into an aligned buffer first; see aligned16Copy.
 func (a *aesSIVCMACAdapter) Seal(key, nonce, plaintext, ad []byte) ([]byte, error) {
 	aessiv, err := sivAsm.NewCMAC(key)
 	if err != nil {
 		return nil, err
 	}
-	return aessiv.Seal(nil, nonce, plaintext, ad), nil
+	src := aligned16Copy(plaintext)
+	defer Wipe(src)
+	return aessiv.Seal(nil, nonce, src, ad), nil
 }
 
+// Open verifies and decrypts an AES-SIV-CMAC ciphertext. siv-go decrypts
+// ciphertext[16:] in place of its source, so the whole ciphertext is copied
+// into an aligned buffer (16 + a multiple of 16 keeps the body aligned).
+// On a tag mismatch siv-go zeroes its output buffer; Open then returns nil
+// with the error so callers never receive a plaintext-shaped buffer.
 func (a *aesSIVCMACAdapter) Open(key, nonce, ciphertext, ad []byte) ([]byte, error) {
 	aessiv, err := sivAsm.NewCMAC(key)
 	if err != nil {
 		return nil, err
 	}
-	return aessiv.Open(nil, nonce, ciphertext, ad)
+	pt, err := aessiv.Open(nil, nonce, aligned16Copy(ciphertext), ad)
+	if err != nil {
+		return nil, err
+	}
+	return pt, nil
 }
 
 // --- CAESAR WINNER: DEOXYS-II (MISUSE-RESISTANT) ---
