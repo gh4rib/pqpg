@@ -1,6 +1,6 @@
 module github.com/gh4rib/pqpg
 
-go 1.26.2
+go 1.27.4
 
 require (
 	github.com/ProtonMail/gopenpgp/v3 v3.5.2
@@ -26,13 +26,12 @@ require (
 	golang.org/x/image v0.48.0
 )
 
-require github.com/ProtonMail/go-crypto v1.5.2 // indirect
-
 require (
 	codeberg.org/vula/highctidh v1.0.2026101300 // indirect
 	filippo.io/edwards25519 v1.2.0 // indirect
 	filippo.io/mldsa v0.0.0-20260215214346-43d0283efc3e // indirect
 	filippo.io/mlkem768 v0.0.0-20260214141301-2e7bebc7d88d // indirect
+	github.com/ProtonMail/go-crypto v1.5.2 // indirect
 	github.com/aead/cmac v0.0.0-20160719120800-7af84192f0b1 // indirect
 	github.com/bwesterb/byteswriter v1.0.0 // indirect
 	github.com/bwesterb/go-and v0.4.1 // indirect

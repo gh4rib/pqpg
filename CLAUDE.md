@@ -32,7 +32,7 @@ liboqs/               liboqs source tree + oqs_static_env/ (prebuilt static lib 
 
 ## Toolchain
 
-- Go 1.26.2 or newer (the minimum in `go.mod`); tested with 1.26.2 and 1.27.4. CGO is required (`CGO_ENABLED=1`).
+- Go 1.27.4 or newer (the minimum in `go.mod`). CGO is required (`CGO_ENABLED=1`).
 - gcc or clang, CMake and Ninja are needed only to rebuild liboqs.
 - The network is filtered. Go and Git traffic goes through a local proxy, so export `HTTPS_PROXY`/`HTTP_PROXY` before `go mod download`, `go get` or `govulncheck`. There is no `vendor/`: dependencies live in the module cache and `go.sum` pins them. Run `go mod download` once, then builds work offline. (Do not reintroduce `go mod vendor` without checking that every cgo dependency's prebuilt archives survive it.)
 
@@ -118,7 +118,7 @@ Dependencies are tested upstream. After a dependency bump, also run its own test
 6. Add the first tests for `internal/crypto` (registry, hybrid KEM/DSA, symmetric adapters, Double Ratchet) and fuzz targets for `internal/packet`.
 7. Shrink the 120/240-suite matrix to a small vetted default set (ML-KEM-768/1024 + X25519, ML-DSA-65/87 + Ed25519, SLH-DSA). Move experimental suites behind an `experimental` flag or build tag.
 8. Replace pre-standard Kyber/Dilithium usages with FIPS 203/204 implementations.
-9. Done 2026-12-04: the hand-copied forks under `internal/` were replaced with pinned modules. Done 2026-12-05: hpqc v0.0.96, circl v1.6.5, liboqs + liboqs-go 0.16.0, all verified wire-compatible with the previous versions (every profile suite, both directions). Still open: `go-xmssmt` v1.5.2 → v1.6.x. Done 2026-12-05: the `AES-256-SIV-CMAC` segfault is fixed in our adapter: siv-go's amd64 asm uses legacy-SSE `PXOR` memory operands that fault on inputs not aligned to 16 bytes, so the adapter passes a 16-byte-aligned copy (output unchanged, pinned by `TestAESSIVCMACKnownAnswers`). siv-go and its `aead/cmac` dependency are unmaintained: still candidates for replacement.
+9. Done 2026-12-04: the hand-copied forks under `internal/` were replaced with pinned modules. Done 2026-12-05: hpqc v0.0.96, circl v1.6.5, liboqs + liboqs-go 0.16.0, all verified wire-compatible with the previous versions (every profile suite, both directions). Done 2026-12-05: go-xmssmt v1.6.2 (loads v1.5.2 keys, index keeps advancing), x/crypto v0.60.0, x/image v0.48.0, klauspost/compress v1.20.5, threefish v1.2.0, algorand/falcon v0.2.0, gopenpgp v3.5.2, bbolt v1.5.0, `go 1.27.4`. The `AES-256-SIV-CMAC` segfault is fixed in our adapter: siv-go's amd64 asm uses legacy-SSE `PXOR` memory operands that fault on inputs not aligned to 16 bytes, so the adapter passes a 16-byte-aligned copy (output unchanged, pinned by `TestAESSIVCMACKnownAnswers`). siv-go and its `aead/cmac` dependency are unmaintained: still candidates for replacement.
 10. Done 2026-12-05: `oqs-adapters.go` passes a copy of the private key to liboqs-go's `Init`, so `Clean()` no longer zeroes the caller's key (this had zeroed ratchet ephemeral keys and persisted them via `SaveState`). Covered by `internal/crypto/keyreuse_test.go`.
 11. Add CI (GitHub Actions): build, vet, staticcheck, race tests, govulncheck, gosec.
 12. Tone down README claims to match what the code actually guarantees.
