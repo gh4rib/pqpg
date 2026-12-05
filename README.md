@@ -2,7 +2,7 @@
 
 By utilizing Cloudflare's `circl` library, the **Open Quantum Safe (`liboqs`) C-FFI engine**, Katzenpost's **`hpqc` (Hybrid Post-Quantum Cryptography) engine**, and EPFL's `kyber` abstract algebra engine, PQPG implements the latest FIPS 203, 204, and 205 post-quantum standards alongside an exhaustive, mathematically absolute composite hybrid architecture. It guarantees absolute data confidentiality and metadata anonymity against both traditional and quantum adversaries.
 
-PQPG operates as an **Secured/Signed with Perfect Forward Secrecy(PFS) Privacy Guard (Double Ratchet)**, a **One-Shot Stateless Privacy Guard (No PFS)**, a **Personal Post-Quantum Vault**, a **Trustless Distributed Vault (Feldman VSS)**, a **Zero-Knowledge Time-Lock Engine**, a **Zero-Knowledge Data Notary (Proof of Breach)**, and an **Interoperable OpenPGP Node**, allowing users to wrap local files, directories, and networks inside an impenetrable quantum-resistant armor.
+PQPG operates as an **Secured/Signed with Perfect Forward Secrecy(PFS) Privacy Guard (Double Ratchet)**, a **One-Shot Stateless Privacy Guard (No PFS)**, a **Personal Post-Quantum Vault**, a **Trustless Distributed Vault (Feldman VSS)**, and an **Interoperable OpenPGP Node**, allowing users to wrap local files, directories, and networks inside an impenetrable quantum-resistant armor.
 
 ---
 
@@ -17,8 +17,6 @@ PQPG operates as an **Secured/Signed with Perfect Forward Secrecy(PFS) Privacy G
 * **Misuse-Resistant & Extended-Nonce AEADs:** The Ratchet, Stateless, and Vault architectures natively integrate CAESAR-winning **Deoxys-II**, RFC 8452 **AES-GCM-SIV**, and extended 24-byte nonce stream ciphers (**XChaCha20**, **XAES-GCM**). This mathematically eliminates the risk of nonce-reuse attacks, state-desynchronization leakage, and birthday-bound collisions on massive payloads.
 * **Isolated OpenPGP v6 Compatibility Engine:** Natively implements `draft-ietf-openpgp-pqc` utilizing strict composite algorithms (e.g., Kyber768 + X25519, ML-DSA-65 + Ed25519). Features a completely air-gapped architectural compartment to ensure standard Web of Trust interoperability without polluting the bespoke Double Ratchet ecosystem.
 * **Stateful Post-Quantum Root Identities (LMS/XMSS):** Fully supports FIPS 205 Hash-Based Signatures for highly secure, failsafe software release engineering, powered natively by a statically linked Open Quantum Safe (`liboqs`) C library.
-* **Zero-Knowledge Data Notary (Proof of Breach):** Proves possession of massive datasets (e.g., leaked or compromised data) without revealing a single byte of the file itself. Employs a native **Groth16 zk-SNARK** over the **BN254** elliptic curve using a custom **MiMC Merkle Tree** pipeline.
-* **Zero-Knowledge Time-Lock Puzzles (VDF):** Encapsulates files inside an RSA-4096 Hidden Order Group. Uses a native Fiat-Shamir Zero-Knowledge Proof (Sigma Protocol) to mathematically guarantee puzzle validity, forcing sequential CPU delays (Dead Man's Switch) without exposing solvers to forged puzzles.
 * **Trustless Distributed Vaults:** Implements Feldman’s Verifiable Secret Sharing (VSS) over the Ed25519 scalar field. Generates M-of-N Shamir shares bound to ECC commitments, mathematically proving share validity and preventing malicious dealers from destroying vaults.
 * **Cryptographic Memory Hygiene & Rainbow Table Immunity:** Secures local keyrings using dynamic Argon2id salt rotation to neutralize pre-computed Rainbow Tables. Guarantees that all highly sensitive private key byte-slices (and C-FFI allocated buffers) are explicitly shredded from RAM immediately after cryptographic operations conclude.
 * **Perfect Forward Secrecy (PFS):** Implements a Post-Quantum Double Ratchet. The state machine seamlessly handles out-of-order packets, dropping "dangling" keys after a strict 1000-message boundary to prevent RAM/State Exhaustion attacks.
@@ -45,7 +43,6 @@ PQPG manages Perfect Forward Secrecy and Post-Compromise Security using a highly
 | **Dynamic Combiner Hybrids** | Engine dynamically pairs any lattice, code-based, hash-based, or multivariate algorithm with `X25519`, `X448`, `Ed25519`, or `Ed448` via SHA3-512 blenders |
 | **AEAD (Symmetric Ciphers)** | `AES-256-GCM`, `ChaCha20-Poly1305`, `XAES-256-GCM`, `XChaCha20-Poly1305`, `AES-256-GCM-SIV`, `Deoxys-II-256-128`, `Ascon-128/128a/80pq`, `Threefish-256/512/1024-EtM`, `Camellia-256-EtM`, `Serpent-256-EtM` |
 | **XOF / Hashing** | `SHAKE128/256`, `SHA3-256/384/512`, `SHA-512`, `KangarooTwelve`, `Skein-256/512/1024`, `BLAKE3-512` |
-| **Zero-Knowledge Primitives** | `Groth16` (zk-SNARK), `BN254` Pairing-Friendly Curve, `MiMC` (Sponge-Hash) |
 
 ---
 
@@ -59,7 +56,6 @@ pqc-messenger/
 │   └── messenger/
 │       ├── main.go               # Top-level Subsystem Routing (Core, OQS, OpenPGP)
 │       ├── archive.go            # On-the-fly Directory Tarball & Compression Engine
-│       ├── notary-handlers.go    # CLI orchestration for ZK Data Notary (Prove/Verify)
 │       ├── openpgp-handlers.go   # CLI orchestration for the isolated OpenPGP v6 compartment
 │       ├── identity-handlers.go  # Orchestrates the Core HPQC Hybrid UI Selection
 │       ├── oqs-handlers.go       # Orchestrates the liboqs 120-suite Hybrid UI Selection
@@ -80,10 +76,6 @@ pqc-messenger/
 │   │   ├── keyring.go            # PKI management and disk I/O
 │   │   ├── rollback.go           # Hardware-safe atomic AES-GCM Canary state guard
 │   │   └── session.go            # AES-GCM Encrypted BoltDB (Blind Indexes & Anti-Replay)
-│   ├── vdf/
-│   │   └── rsa_vdf.go            # Native RSA Subgroup math & Fiat-Shamir ZKP
-│   ├── zkp/
-│   │   └── engine.go             # Groth16 Setup, Prove, and Verify mathematical interface
 │   └── packet/
 │       ├── stream.go             # Double Ratchet Sealed Sender Envelopes (Chunked)
 │       └── stateless.go          # One-Shot Payloads & Massive Entropy KEM Extraction
@@ -176,7 +168,7 @@ Run it with `./pqpg-linux-amd64`.
 
 Launch the interactive engine by running `./pqpg` in your terminal. You will be prompted to select one of three routing modules:
 
-* **Option 1: Core Crypto Engine:** The native, pure-Go/Assembly ecosystem containing the advanced Zero-Knowledge interfaces (Multi-platform).
+* **Option 1: Core Crypto Engine:** The native, pure-Go/Assembly ecosystem, including the M-of-N Shared Vault (Multi-platform).
 * **Option 2: OQS Extension Engine:** The hardware-accelerated `liboqs` C-FFI pipeline exclusively driving messaging, vaults, and detached signatures (Restricted to Linux/AMD64).
 * **Option 3: OpenPGP PQC Engine:** The interoperable `draft-ietf-openpgp-pqc` v6 compatibility node.
 
@@ -210,19 +202,11 @@ Generate an ultra-secure `.lms_sig` or `.xmss_sig` file specifically designed fo
 
 ### Advanced Capabilities (Exclusive to Core Engine)
 
-The following computational features rely on the `gnark` and `kyber` abstract algebra engines and are accessible strictly through the **Option 1: Core Crypto Engine** menu.
+The following feature relies on the `kyber` abstract algebra engine and is accessible strictly through the **Option 1: Core Crypto Engine** menu.
 
 #### 7. M-of-N Shared Vault (Feldman VSS Threshold)
 
 Distribute a vault across multiple stakeholders. The engine plots a secret polynomial over the Ed25519 scalar field and outputs `N` shares. Upon restoration, the engine mathematically proves share authenticity before executing Lagrange interpolation to restore the data.
-
-#### 8. Zero-Knowledge Time-Lock Puzzles (Dead Man's Switch)
-
-Lock a file or directory inside an RSA-4096 Verifiable Delay Function (VDF). The engine generates a sequential CPU puzzle and a native Fiat-Shamir Zero-Knowledge Proof, outputting a `.timelock` artifact. Unlocking a puzzle forces un-parallelizable sequential CPU operations to derive the AES decryption key.
-
-#### 9. Zero-Knowledge Data Notary (Proof of Breach)
-
-Act as a Prover and generate a zk-SNARK proving possession of a targeted leak file or database. The engine processes the local file chunk-by-chunk inside a field-compliant MiMC Merkle tree and exports a standalone `.zkp` proof envelope. Auditors can verify the proof by checking the R1CS constraints against a SHA3-256 Verifying Key fingerprint.
 
 ---
 
@@ -238,10 +222,7 @@ This library contains highly optimized, native CGO/Assembly Golang implementatio
 The C-FFI pipeline providing hardware-accelerated Stateful Hash-Based Signatures (LMS/XMSS) and experimental MPC-in-the-head/Multivariate algorithms by statically linking `liboqs`, the premier C library for prototyping quantum-resistant cryptography.
 
 **EPFL Advanced Cryptography Group (Kyber)**
-Threshold cryptography and Feldman VSS operations rely on the `go.dedis.ch/kyber` abstract algebra suite, providing the vital Elliptic Curve scalar math required for Zero-Knowledge and verifiable group commitments.
-
-**ConsenSys gnark**
-The zero-knowledge SNARK ecosystem, circuit compilation, and R1CS Groth16 proving/verifying mechanisms are powered entirely by the high-performance `gnark` framework.
+Threshold cryptography and Feldman VSS operations rely on the `go.dedis.ch/kyber` abstract algebra suite, providing the vital Elliptic Curve scalar math required for verifiable group commitments.
 
 **Oasis Protocol & Deoxys-II**
 The CAESAR competition-winning Deoxys-II algorithm is powered by the highly audited implementations developed for the Oasis network core, bringing Misuse-Resistant Authenticated Encryption (MRAE) to PQPG.

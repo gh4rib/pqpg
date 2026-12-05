@@ -48,14 +48,6 @@ func showCoreMenu(reader *bufio.Reader) {
 		fmt.Println(" 17) Sign Release Artifact (Stateful LMS/XMSS)")
 		fmt.Println(" 18) Verify Release Artifact (Stateful LMS/XMSS)")
 
-		fmt.Println("\n --- Verifiable Delay Function (RSA - Not PQ Safe!) ---")
-		fmt.Println(" 19) Seal a File in a Time-Lock Puzzle (Dead Man's Switch)")
-		fmt.Println(" 20) Verify & Solve a Time-Lock Puzzle")
-
-		fmt.Println("\n --- Zero-Knowledge Proof of Breach (Data Notary) ---")
-		fmt.Println(" 21) Generate a Zero-Knowledge Proof of Data (Data Notary)")
-		fmt.Println(" 22) Verify a Zero-Knowledge Proof of Data")
-
 		fmt.Println("\n --- SYSTEM ---")
 		fmt.Println(" 99) Exit")
 		fmt.Println("===========================================================================")
@@ -100,14 +92,6 @@ func showCoreMenu(reader *bufio.Reader) {
 			handleStatefulDetachedSign(reader)
 		case "18":
 			handleStatefulDetachedVerify(reader)
-		case "19":
-			handleTimeLockSeal(reader)
-		case "20":
-			handleTimeLockOpen(reader)
-		case "21":
-			handleDataNotaryProve(reader)
-		case "22":
-			handleDataNotaryVerify(reader)
 		case "99":
 			fmt.Println("[*] Returning to the engine chooser menu.")
 			return

@@ -4,7 +4,7 @@ Guidance for Claude Code working in this repository. Read this fully before maki
 
 ## What this project is
 
-PQPG is a Go CLI (`./cmd/messenger`) for hybrid post-quantum file encryption, messaging (Double Ratchet, sealed sender), vaults, detached and stateful signatures (LMS/XMSS), steganography and time-lock puzzles. It routes crypto through three engines behind one registry:
+PQPG is a Go CLI (`./cmd/messenger`) for hybrid post-quantum file encryption, messaging (Double Ratchet, sealed sender), vaults, detached and stateful signatures (LMS/XMSS) and steganography. It routes crypto through three engines behind one registry:
 
 - **CIRCL** (pure Go) is the default engine.
 - **hpqc** (Katzenpost, CGO/asm) handles names prefixed `Hpqc-`. It comes from the `github.com/katzenpost/hpqc` module.
@@ -19,7 +19,7 @@ This is a security tool. Correctness and safety come before features, speed and 
 cmd/messenger/        CLI, menu and handlers (~4k lines; UI only, no crypto logic here)
 internal/crypto/      Registry, KEM/DSA/symmetric adapters, hybrid combiners, Double Ratchet, Wipe()
 internal/identity/    Keyring, protected keys, sessions, anti-rollback
-internal/packet/      Wire formats: stateless, stream, vault, detached, stego, timelock
+internal/packet/      Wire formats: stateless, stream, vault, detached, stego
 internal/phantom/     RAM workspace on /dev/shm
 internal/oqs/         liboqs CGO bindings
 internal/aesgcmsiv-noasm/  Pure-stdlib AES-GCM-SIV (RFC 8452), no upstream module
