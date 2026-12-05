@@ -7,7 +7,7 @@ require (
 	github.com/aead/camellia v0.0.0-20160715082721-02c306d3605b
 	github.com/aead/serpent v0.0.0-20160714141033-fba169763ea6
 	github.com/aead/skein v0.0.0-20160722084837-9365ae6e95d2
-	github.com/algorand/falcon v0.1.0
+	github.com/algorand/falcon v0.2.0
 	github.com/bwesterb/go-xmssmt v1.5.2
 	github.com/cloudflare/circl v1.6.5
 	github.com/go-audio/aiff v1.1.0
