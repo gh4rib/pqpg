@@ -9,7 +9,7 @@ require (
 	github.com/aead/skein v0.0.0-20160722084837-9365ae6e95d2
 	github.com/algorand/falcon v0.1.0
 	github.com/bwesterb/go-xmssmt v1.5.2
-	github.com/cloudflare/circl v1.6.3
+	github.com/cloudflare/circl v1.6.5
 	github.com/go-audio/aiff v1.1.0
 	github.com/go-audio/audio v1.0.0
 	github.com/go-audio/wav v1.1.0
@@ -22,7 +22,7 @@ require (
 	github.com/zeebo/blake3 v0.2.4
 	go.dedis.ch/kyber/v4 v4.0.2
 	go.etcd.io/bbolt v1.4.3
-	golang.org/x/crypto v0.53.0
+	golang.org/x/crypto v0.54.0
 	golang.org/x/image v0.42.0
 )
 
@@ -58,5 +58,5 @@ require (
 	github.com/zeebo/assert v1.3.1 // indirect
 	go.dedis.ch/fixbuf v1.0.3 // indirect
 	golang.org/x/sync v0.21.0 // indirect
-	golang.org/x/sys v0.46.0 // indirect
+	golang.org/x/sys v0.47.0 // indirect
 )
