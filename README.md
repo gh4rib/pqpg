@@ -37,7 +37,7 @@ PQPG manages Perfect Forward Secrecy and Post-Compromise Security using a highly
 
 | Category | Supported Algorithms |
 | --- | --- |
-| **KEM (Key Encapsulation)** | `ML-KEM-768/1024`, `Kyber768/1024`, `FrodoKEM-640`, `HQC-128/192/256`, `mceliece348864` -> `mceliece8192128f`, `sntrup761`, `BIKE`, `CROSS`, `SNOVA` |
+| **KEM (Key Encapsulation)** | `ML-KEM-768/1024`, `Kyber768/1024`, `FrodoKEM-640`, `HQC-128/192/256` (hpqc), `HQC-1/3/5` (liboqs, 2025 spec), `mceliece348864` -> `mceliece8192128f`, `sntrup761`, `BIKE`, `CROSS`, `SNOVA` |
 | **DSA (Stateless Signatures)** | `ML-DSA-65/87`, `Dilithium2/3/5`, `SLH-DSA` (Pure & Pre-hashed), `Falcon-padded-512/1024`, `MAYO`, `OV`, `MQOM2` |
 | **Stateful DSA (FIPS 205)** | `LMS_H5` -> `LMS_H25`, `XMSS`, `XMSSMT` (Via natively linked `liboqs`) |
 | **Dynamic Combiner Hybrids** | Engine dynamically pairs any lattice, code-based, hash-based, or multivariate algorithm with `X25519`, `X448`, `Ed25519`, or `Ed448` via SHA3-512 blenders |
@@ -79,7 +79,7 @@ pqc-messenger/
 │   └── packet/
 │       ├── stream.go             # Double Ratchet Sealed Sender Envelopes (Chunked)
 │       └── stateless.go          # One-Shot Payloads & Massive Entropy KEM Extraction
-├── liboqs/                       # liboqs 0.15.0 source tree
+├── liboqs/                       # liboqs 0.16.0 source tree
 │   └── oqs_static_env/           # Prebuilt static liboqs.a (linux/amd64) + headers
 ├── go.mod                        # All third-party Go libraries (hpqc, lms-go, go-xmssmt, deoxysii, ...)
 └── go.sum
@@ -99,13 +99,14 @@ pqc-messenger/
 
 ### Phase 1 (optional): Rebuild the static `liboqs` archive
 
-The repository already ships the liboqs 0.15.0 source in `liboqs/` and a prebuilt **linux/amd64** static archive in `liboqs/oqs_static_env/` (`lib/liboqs.a` and `include/oqs/`). The Go bindings in `internal/oqs` link that archive through repo-relative `${SRCDIR}` paths, so there is nothing to configure. On amd64 you can skip straight to Phase 2.
+The repository already ships the liboqs 0.16.0 source in `liboqs/` and a prebuilt **linux/amd64** static archive in `liboqs/oqs_static_env/` (`lib/liboqs.a` and `include/oqs/`). The Go bindings in `internal/oqs` link that archive through repo-relative `${SRCDIR}` paths, so there is nothing to configure. On amd64 you can skip straight to Phase 2.
 
 Rebuild only to update liboqs, change its options, or target arm64. The archive is static (`.a`) with OpenSSL disabled, so the final binary has no `liboqs.so` or OpenSSL runtime dependency.
 
 ```bash
 cd pqpg/liboqs
-rm -rf build && mkdir build && cd build
+# Clear old build output and the old install, so no stale headers remain
+rm -rf build oqs_static_env && mkdir build && cd build
 
 # AMD64: static archive WITHOUT OpenSSL, stateful LMS/XMSS signing enabled
 cmake -G Ninja \

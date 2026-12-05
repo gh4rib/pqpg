@@ -104,7 +104,7 @@ func showCoreMenu(reader *bufio.Reader) {
 func showOQSMenu(reader *bufio.Reader) {
 	for {
 		fmt.Println("\n================================================================================================")
-		fmt.Println("             PQPG: Open-Quantum Safe ENGINE (liboqs main branch - 0.15.0)                ")
+		fmt.Println("             PQPG: Open-Quantum Safe ENGINE (liboqs 0.16.0)                ")
 		fmt.Println("==================================================================================================")
 		fmt.Println("\n --- PKI & IDENTITY MANAGEMENT ---")
 		fmt.Println("  1) Establish an Identity (120-Suite OQS Hybrid Profiler)")

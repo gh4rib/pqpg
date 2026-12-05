@@ -21,14 +21,14 @@ internal/crypto/      Registry, KEM/DSA/symmetric adapters, hybrid combiners, Do
 internal/identity/    Keyring, protected keys, sessions, anti-rollback
 internal/packet/      Wire formats: stateless, stream, vault, detached, stego
 internal/phantom/     RAM workspace on /dev/shm
-internal/oqs/         liboqs CGO bindings
+internal/oqs/         liboqs CGO bindings: liboqs-go v0.16.0 `oqs` package (keep its version equal to liboqs/)
 internal/aesgcmsiv-noasm/  Pure-stdlib AES-GCM-SIV (RFC 8452), no upstream module
 internal/falcon/      Thin wrapper over github.com/algorand/falcon
 liboqs/               liboqs source tree + oqs_static_env/ (prebuilt static lib + headers)
 ```
 
 **Our code** is everything under `cmd/` and `internal/`.
-**Third-party code** comes in only through `go.mod`: hpqc (`github.com/katzenpost/hpqc`), LMS (`github.com/trailofbits/lms-go`), XMSS (`github.com/bwesterb/go-xmssmt`), Serpent/Camellia/Skein (`github.com/aead/*`), Threefish (`github.com/schultz-is/go-threefish`), AES-SIV-CMAC (`github.com/secure-io/siv-go`), Deoxys-II (`github.com/oasisprotocol/deoxysii`), BLAKE3 (`github.com/zeebo/blake3`). Never copy a library into `internal/`. If a dependency needs a patch, use a `replace` directive pointing at a fork and record the reason in the commit body. `liboqs/` is the one in-tree C dependency.
+**Third-party code** comes in only through `go.mod`: hpqc (`github.com/katzenpost/hpqc`), LMS (`github.com/trailofbits/lms-go`), XMSS (`github.com/bwesterb/go-xmssmt`), Serpent/Camellia/Skein (`github.com/aead/*`), Threefish (`github.com/schultz-is/go-threefish`), AES-SIV-CMAC (`github.com/secure-io/siv-go`), Deoxys-II (`github.com/oasisprotocol/deoxysii`), BLAKE3 (`github.com/zeebo/blake3`). Never copy a library into `internal/`. If a dependency needs a patch, use a `replace` directive pointing at a fork and record the reason in the commit body. `liboqs/` is the one in-tree C dependency, and `internal/oqs` is the one copied Go package: it is liboqs-go's `oqs` package with exactly three local changes (the `//go:build linux && (amd64 || arm64)` tag, no import comment, and our `${SRCDIR}` `#cgo` flags in place of `pkg-config: liboqs-go`). To update it, copy the new upstream files and re-apply only those three changes.
 
 ## Toolchain
 
@@ -38,7 +38,7 @@ liboqs/               liboqs source tree + oqs_static_env/ (prebuilt static lib 
 
 ## Build
 
-`internal/oqs` links the prebuilt liboqs 0.15.0 archive in `liboqs/oqs_static_env/` (linux/amd64, committed) through `${SRCDIR}/../../liboqs/oqs_static_env` in its `#cgo` directives. Never put absolute paths in `#cgo` directives.
+`internal/oqs` links the prebuilt liboqs 0.16.0 archive in `liboqs/oqs_static_env/` (linux/amd64, committed) through `${SRCDIR}/../../liboqs/oqs_static_env` in its `#cgo` directives. Never put absolute paths in `#cgo` directives.
 
 ```bash
 # Full build (amd64, all engines)
@@ -118,6 +118,7 @@ Dependencies are tested upstream. After a dependency bump, also run its own test
 6. Add the first tests for `internal/crypto` (registry, hybrid KEM/DSA, symmetric adapters, Double Ratchet) and fuzz targets for `internal/packet`.
 7. Shrink the 120/240-suite matrix to a small vetted default set (ML-KEM-768/1024 + X25519, ML-DSA-65/87 + Ed25519, SLH-DSA). Move experimental suites behind an `experimental` flag or build tag.
 8. Replace pre-standard Kyber/Dilithium usages with FIPS 203/204 implementations.
-9. Done 2026-12-04: the hand-copied forks under `internal/` were replaced with pinned modules. Next, decide whether to upgrade the pinned versions (`go-xmssmt` v1.5.2 → v1.6.x, hpqc v0.0.84 → latest) one at a time. `AES-256-SIV-CMAC` (`secure-io/siv-go` amd64 asm) segfaults on a 17-byte plaintext: fix it or drop the suite.
-10. Add CI (GitHub Actions): build, vet, staticcheck, race tests, govulncheck, gosec.
-11. Tone down README claims to match what the code actually guarantees.
+9. Done 2026-12-04: the hand-copied forks under `internal/` were replaced with pinned modules. Done 2026-12-05: hpqc v0.0.96, circl v1.6.5, liboqs + liboqs-go 0.16.0, all verified wire-compatible with the previous versions (every profile suite, both directions). Still open: `go-xmssmt` v1.5.2 → v1.6.x. `AES-256-SIV-CMAC` (`secure-io/siv-go` amd64 asm) segfaults on a 17-byte plaintext: fix it or drop the suite.
+10. `internal/crypto/oqs-adapters.go` passes the caller's private key slice to liboqs-go's `Init`, and `Clean()` then zeroes that slice in place. After one `Decapsulate` or `Sign`, the caller's in-memory private key is all zeros, so any second use in the same process fails (a wrong shared secret or an invalid signature, with no error). Copy the key before `Init`, and add a test that reuses one key twice.
+11. Add CI (GitHub Actions): build, vet, staticcheck, race tests, govulncheck, gosec.
+12. Tone down README claims to match what the code actually guarantees.
