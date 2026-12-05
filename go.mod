@@ -22,7 +22,7 @@ require (
 	github.com/zeebo/blake3 v0.2.4
 	go.dedis.ch/kyber/v4 v4.0.2
 	go.etcd.io/bbolt v1.4.3
-	golang.org/x/crypto v0.54.0
+	golang.org/x/crypto v0.60.0
 	golang.org/x/image v0.48.0
 )
 
@@ -56,6 +56,7 @@ require (
 	github.com/templexxx/xorsimd v0.4.4 // indirect
 	github.com/zeebo/assert v1.3.1 // indirect
 	go.dedis.ch/fixbuf v1.0.3 // indirect
+	golang.org/x/crypto/openpgp v0.1.0-deprecated // indirect
 	golang.org/x/sync v0.21.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
 )
