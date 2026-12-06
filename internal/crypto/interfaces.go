@@ -37,9 +37,18 @@ type AEAD interface {
 	Open(key, nonce, ciphertext, additionalData []byte) ([]byte, error)
 }
 
+// XOF is a hash or extendable-output function used for key derivation,
+// fingerprints and signature digests.
+//
+// Derive absorbs input (after anything already written), returns outputSize
+// bytes and then RESETS the instance to the empty state. Call it once per
+// derivation: a second Derive on the same instance hashes only its own input,
+// so with nil input it returns the same public constant every time. To get
+// several keys from one secret, Derive their combined length once and split
+// the result.
 type XOF interface {
 	Name() string
-	Write(p []byte) (n int, err error)           // ADD THIS: Allows continuous chunk streaming
-	Derive(input []byte, outputSize int) []byte  
+	Write(p []byte) (n int, err error)
+	Derive(input []byte, outputSize int) []byte
 	NewWriter() io.Writer
 }

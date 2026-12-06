@@ -16,7 +16,7 @@ func showCoreMenu(reader *bufio.Reader) {
 		fmt.Println("  1) Generate New Identity (Standard PKI Setup)")
 		fmt.Println("  2) View Local Keyring")
 
-		fmt.Println("\n --- NETWORK TRANSFERS (SEALED SENDER) ---")
+		fmt.Println("\n --- FILE TRANSFERS (ONE-SHOT, SEALED SENDER) ---")
 		fmt.Println("  3) Encrypt & Sign a File (Send)")
 		fmt.Println("  4) Decrypt & Verify a File (Receive)")
 
@@ -36,13 +36,8 @@ func showCoreMenu(reader *bufio.Reader) {
 		fmt.Println(" 11) Inject Envelope into Image or Audio Carrier")
 		fmt.Println(" 12) Extract Envelope from Image or Audio Carrier")
 
-		fmt.Println("\n --- STATELESS TRANSFERS (SIMPLE SEND FALLBACK) ---")
-		fmt.Println(" 13) Encrypt & Sign a File (Stateless Send)")
-		fmt.Println(" 14) Decrypt & Verify a File (Stateless Receive)")
-
-		fmt.Println("\n --- CONTACTS & SESSIONS ---")
+		fmt.Println("\n --- CONTACTS ---")
 		fmt.Println(" 15) Import Contact to Address Book")
-		fmt.Println(" 16) Reset Secure Session (Panic Button)")
 
 		fmt.Println("\n --- STATEFUL SIGNATURES (RELEASE ENGINEER) ---")
 		fmt.Println(" 17) Sign Release Artifact (Stateful LMS/XMSS)")
@@ -61,9 +56,9 @@ func showCoreMenu(reader *bufio.Reader) {
 		case "2":
 			handleViewKeyrings()
 		case "3":
-			handleSend(reader)
+			handleStatelessSend(reader)
 		case "4":
-			handleReceive(reader)
+			handleStatelessReceive(reader)
 		case "5":
 			handleVaultLock(reader)
 		case "6":
@@ -80,14 +75,8 @@ func showCoreMenu(reader *bufio.Reader) {
 			handleStegoInject(reader)
 		case "12":
 			handleStegoExtract(reader)
-		case "13":
-			handleStatelessSend(reader)
-		case "14":
-			handleStatelessReceive(reader)
 		case "15":
 			handleImportContact(reader)
-		case "16":
-			handleResetSession(reader)
 		case "17":
 			handleStatefulDetachedSign(reader)
 		case "18":
@@ -110,13 +99,9 @@ func showOQSMenu(reader *bufio.Reader) {
 		fmt.Println("  1) Establish an Identity (121-Suite OQS Hybrid Profiler)")
 		fmt.Println("  2) View Local Keyring")
 
-		fmt.Println("\n --- ASYNCHRONOUS MESSAGING (DOUBLE RATCHET) ---")
-		fmt.Println("  3) Secure Payload (Encrypt & Ratchet Forward)")
-		fmt.Println("  4) Authenticate & Extract Payload (Decrypt)")
-
-		fmt.Println("\n --- STATELESS MESSAGING (ONE-SHOT PAYLOADS) ---")
-		fmt.Println("  5) Seal Stateless Payload (Direct KEM Encapsulation)")
-		fmt.Println("  6) Open Stateless Payload")
+		fmt.Println("\n --- FILE TRANSFERS (ONE-SHOT, SEALED SENDER) ---")
+		fmt.Println("  3) Seal Payload (Direct KEM Encapsulation)")
+		fmt.Println("  4) Open Payload")
 
 		fmt.Println("\n --- PERSONAL POST-QUANTUM VAULT ---")
 		fmt.Println("  7) Personal Vault: Lock (File/Directory)")
@@ -134,9 +119,8 @@ func showOQSMenu(reader *bufio.Reader) {
 		fmt.Println(" 13) Inject Envelope into Image or Audio Carrier")
 		fmt.Println(" 14) Extract Envelope from Image or Audio Carrier")
 
-		fmt.Println("\n --- CONTACTS & SESSIONS ---")
+		fmt.Println("\n --- CONTACTS ---")
 		fmt.Println(" 15) Import Contact to Address Book")
-		fmt.Println(" 16) Reset Secure Session (Panic Button)")
 
 		fmt.Println("\n --- SYSTEM DIAGNOSTICS ---")
 		fmt.Println(" 98) Diagnostics: Verify liboqs C-FFI Engine & Algorithms")
@@ -154,12 +138,8 @@ func showOQSMenu(reader *bufio.Reader) {
 		case "2":
 			handleViewKeyrings()
 		case "3":
-			handleSend(reader)
-		case "4":
-			handleReceive(reader)
-		case "5":
 			handleStatelessSend(reader)
-		case "6":
+		case "4":
 			handleStatelessReceive(reader)
 		case "7":
 			handleVaultLock(reader)
@@ -179,8 +159,6 @@ func showOQSMenu(reader *bufio.Reader) {
 			handleStegoExtract(reader)
 		case "15":
 			handleImportContact(reader)
-		case "16":
-			handleResetSession(reader)
 		case "98":
 			handleOQSDiagnostics()
 		case "99":

@@ -2,7 +2,7 @@
 
 By utilizing Cloudflare's `circl` library, the **Open Quantum Safe (`liboqs`) C-FFI engine**, Katzenpost's **`hpqc` (Hybrid Post-Quantum Cryptography) engine**, and EPFL's `kyber` abstract algebra engine, PQPG implements the latest FIPS 203, 204, and 205 post-quantum standards alongside an exhaustive, mathematically absolute composite hybrid architecture. It guarantees absolute data confidentiality and metadata anonymity against both traditional and quantum adversaries.
 
-PQPG operates as an **Secured/Signed with Perfect Forward Secrecy(PFS) Privacy Guard (Double Ratchet)**, a **One-Shot Stateless Privacy Guard (No PFS)**, a **Personal Post-Quantum Vault**, a **Trustless Distributed Vault (Feldman VSS)**, and an **Interoperable OpenPGP Node**, allowing users to wrap local files, directories, and networks inside an impenetrable quantum-resistant armor.
+PQPG operates as a **One-Shot Encrypted & Signed File Transfer (sealed sender, no forward secrecy)**, a **Personal Post-Quantum Vault**, a **Trustless Distributed Vault (Feldman VSS)**, and an **Interoperable OpenPGP Node**, allowing users to wrap local files, directories, and networks inside an impenetrable quantum-resistant armor.
 
 ---
 
@@ -11,25 +11,20 @@ PQPG operates as an **Secured/Signed with Perfect Forward Secrecy(PFS) Privacy G
 * **The 120-Suite Universal Hybrid Engines:** Enforces a strict, 100% Hybrid-Only rule across distinct cryptographic profiles. By seamlessly bridging Cloudflare's lattice logic (`circl`), Katzenpost's code-based logic (`hpqc`), and the hardware-accelerated `liboqs` C-FFI pipeline with classical ECC (X25519/X448/Ed25519/Ed448), PQPG guarantees that even if a devastating quantum cryptanalytic breakthrough occurs, your payloads cannot fall below classical baseline security.
 * **Operational OQS Integration (MPC & Multivariate):** Natively binds experimental `liboqs` algorithms—such as MPC-in-the-head (MQOM, CROSS) and Multivariate Quadratics (MAYO, OV, SNOVA)—into pure Go architectures via strict CGO memory isolation and `SHA3-512` dynamic combiners.
 * **Cross-Library Paranoia Composites:** Dynamically combines entirely different mathematical hardness assumptions from entirely different software libraries. Seamlessly pair a native CGO McEliece-8192 KEM (Code-Based) alongside a Cloudflare Dilithium5 DSA (Lattice-Based) and lock it using a Skein-1024 Wide-Block Cipher.
-* **Stateless Encrypted Payloads:** Enables secure, one-shot messaging outside of an active Double Ratchet session. Utilizes direct KEM encapsulation passing through a 64-byte `SHA3-512` Cryptographic Combiner to dynamically derive maximum-entropy keys for massive symmetric ciphers.
+* **Encrypted & Signed File Transfer:** One-shot, sealed-sender envelopes. Each file uses direct KEM encapsulation to the recipient's identity key passing through a 64-byte `SHA3-512` Cryptographic Combiner to dynamically derive maximum-entropy keys for massive symmetric ciphers.
 * **Detached Signatures (Stateless & Stateful):** Hash massive payloads natively from the hard drive to generate tiny, mathematically isolated `.pqc_sig` files (using advanced lattice, code-based, or multivariate combinations) or ultra-secure `.lms_sig` files for failsafe release engineering.
 * **Unified Wide-Block Architecture (Pure Skein):** Integrates the massive Threefish tweakable block cipher (up to 1024-bit block sizes) with the Skein hash function. This creates an ultra-conservative, unified cryptographic core immune to Grover's algorithm and future classical cryptanalysis, utilizing native Encrypt-then-MAC (EtM) processing for enormous payloads.
-* **Misuse-Resistant & Extended-Nonce AEADs:** The Ratchet, Stateless, and Vault architectures natively integrate CAESAR-winning **Deoxys-II**, RFC 8452 **AES-GCM-SIV**, and extended 24-byte nonce stream ciphers (**XChaCha20**, **XAES-GCM**). This mathematically eliminates the risk of nonce-reuse attacks, state-desynchronization leakage, and birthday-bound collisions on massive payloads.
-* **Isolated OpenPGP v6 Compatibility Engine:** Natively implements `draft-ietf-openpgp-pqc` utilizing strict composite algorithms (e.g., Kyber768 + X25519, ML-DSA-65 + Ed25519). Features a completely air-gapped architectural compartment to ensure standard Web of Trust interoperability without polluting the bespoke Double Ratchet ecosystem.
+* **Misuse-Resistant & Extended-Nonce AEADs:** The file-transfer and vault formats integrate CAESAR-winning **Deoxys-II**, RFC 8452 **AES-GCM-SIV**, and extended 24-byte nonce stream ciphers (**XChaCha20**, **XAES-GCM**). This mathematically eliminates the risk of nonce-reuse attacks, state-desynchronization leakage, and birthday-bound collisions on massive payloads.
+* **Isolated OpenPGP v6 Compatibility Engine:** Natively implements `draft-ietf-openpgp-pqc` utilizing strict composite algorithms (e.g., Kyber768 + X25519, ML-DSA-65 + Ed25519). Features a completely air-gapped architectural compartment to ensure standard Web of Trust interoperability without mixing its keys with the native engines.
 * **Stateful Post-Quantum Root Identities (LMS/XMSS):** Fully supports FIPS 205 Hash-Based Signatures for highly secure, failsafe software release engineering, powered natively by a statically linked Open Quantum Safe (`liboqs`) C library.
 * **Trustless Distributed Vaults:** Implements Feldman’s Verifiable Secret Sharing (VSS) over the Ed25519 scalar field. Generates M-of-N Shamir shares bound to ECC commitments, mathematically proving share validity and preventing malicious dealers from destroying vaults.
 * **Cryptographic Memory Hygiene & Rainbow Table Immunity:** Secures local keyrings using dynamic Argon2id salt rotation to neutralize pre-computed Rainbow Tables. Guarantees that all highly sensitive private key byte-slices (and C-FFI allocated buffers) are explicitly shredded from RAM immediately after cryptographic operations conclude.
-* **Perfect Forward Secrecy (PFS):** Implements a Post-Quantum Double Ratchet. The state machine seamlessly handles out-of-order packets, dropping "dangling" keys after a strict 1000-message boundary to prevent RAM/State Exhaustion attacks.
 
 ---
 
-## The Post-Quantum Double Ratchet Engine
+## Removed: Double Ratchet Messaging
 
-PQPG manages Perfect Forward Secrecy and Post-Compromise Security using a highly robust "Separation of Concerns" architecture. The engine is divided into three distinct layers to prevent database corruption during asynchronous transfers:
-
-1. **The Brain (`double_ratchet.go`):** A strictly stateless, functional mathematical engine. It knows nothing about the network or databases; it simply ingests byte arrays, executes Keccak KDF sponge derivations (now securely outputting 512-bit pure entropy for massive symmetric ciphers), and outputs new cryptographic chain keys.
-2. **The Memory (`session.go` / BoltDB):** The ACID-compliant, encrypted storage vault. It safely stores the `RatchetState`, tracks historical public keys to defeat the **Implicit Rejection (FO Transform) Trap**, and runs the HMAC-SHA3 Anti-Replay Cache.
-3. **The Conductor (`stream.go`):** The orchestrator layer. It pulls state from BoltDB, asks the Brain to spin the Ratchets in RAM, and utilizes **Deferred Commits**. The database state is *only* updated and saved to the hard drive if the AEAD cryptographic signature perfectly authenticates the payload, rendering PQPG virtually immune to session corruption from malformed files.
+The Double Ratchet messaging mode has been removed. Its messages can no longer be opened, and opening an older `sessions.db` deletes the stored ratchet state. The address book and replay cache in `sessions.db` are kept.
 
 ---
 
@@ -66,8 +61,7 @@ pqc-messenger/
 │   │   ├── hybrid-kem.go         # PQPG SHA3-512 KEM Cryptographic Combiner
 │   │   ├── hybrid-dsa.go         # PQPG Independent Proof DSA Combiner
 │   │   ├── hpqc-adapter.go       # Abstract Interface Adapter for Katzenpost HPQC
-│   │   ├── oqs-adapter.go        # Safe C-FFI Interface Adapter & Memory Manager for liboqs
-│   │   └── double-ratchet.go     # Stateless KDF math for the PFS Ratchet
+│   │   └── oqs-adapters.go       # C-FFI adapter for liboqs (copies keys across the CGO boundary)
 │   ├── aesgcmsiv-noasm/          # RFC 8452 AES-GCM-SIV (Pure Go / Cross-Platform)
 │   ├── falcon/                   # Thin wrapper over github.com/algorand/falcon
 │   ├── oqs/                      # Open Quantum Safe C-FFI bindings (links liboqs/oqs_static_env)
@@ -75,10 +69,11 @@ pqc-messenger/
 │   ├── identity/
 │   │   ├── keyring.go            # PKI management and disk I/O
 │   │   ├── rollback.go           # Hardware-safe atomic AES-GCM Canary state guard
-│   │   └── session.go            # AES-GCM Encrypted BoltDB (Blind Indexes & Anti-Replay)
+│   │   └── session.go            # AES-GCM encrypted BoltDB: address book and anti-replay cache
 │   └── packet/
-│       ├── stream.go             # Double Ratchet Sealed Sender Envelopes (Chunked)
-│       └── stateless.go          # One-Shot Payloads & Massive Entropy KEM Extraction
+│       ├── envelope.go           # Envelope headers and shared helpers
+│       ├── stateless.go          # One-shot sealed-sender file transfer (seal/open)
+│       └── vault.go              # Personal vault (seal/open)
 ├── liboqs/                       # liboqs 0.16.0 source tree
 │   └── oqs_static_env/           # Prebuilt static liboqs.a (linux/amd64) + headers
 ├── go.mod                        # All third-party Go libraries (hpqc, lms-go, go-xmssmt, deoxysii, ...)
@@ -181,23 +176,19 @@ Depending on whether you boot into the **Core Engine** or the **OQS Extension En
 
 Generate a cryptographic profile. The **Core Engine** offers a 120-suite selection built on CIRCL and HPQC logic, while the **OQS Engine** offers a 121-suite profiler featuring experimental algorithms like MAYO, OV, SNOVA, MQOM2, CROSS and HQC. OQS identity profiles use salted FrodoKEM rather than eFrodoKEM, because an identity KEM key is long-lived and receives many ciphertexts.
 
-#### 2. Asynchronous Messaging (Double Ratchet)
+#### 2. Encrypted & Signed File Transfer (Options 3 and 4)
 
-Securely send a payload using the Perfect Forward Secrecy protocol. You can target either a single file or an entire directory (which is automatically bundled into a maximum-compression `.tar.gz` archive on the fly before encryption).
+Encrypt a file or a whole directory (bundled into a `.tar.gz` first) for a contact from your address book, and sign it. Each file is a one-shot envelope: the engine encapsulates a fresh secret to the recipient's identity KEM key and derives the header and payload keys from it. There is no forward secrecy: anyone who later obtains the recipient's private key can decrypt old files.
 
-#### 3. Stateless Messaging (One-Shot Payloads)
-
-Encrypt data for a recipient *outside* of an active Ratchet session. Using the `stateless.go` architecture, the engine executes direct KEM encapsulation and derives the payload key via a strict 64-byte `SHA3-512` KDF, ensuring maximum entropy for wide-block ciphers.
-
-#### 4. Personal Post-Quantum Vault
+#### 3. Personal Post-Quantum Vault
 
 Wrap a local file or directory inside a continuous stream-encrypted envelope deterministically bound to your own identity for secure cold storage.
 
-#### 5. Detached Signatures (Stateless)
+#### 4. Detached Signatures (Stateless)
 
 Hash a massive file natively from the hard drive to generate a tiny, mathematically isolated `.pqc_sig` file using advanced lattice, code-based, or multivariate quadratic signature combinations.
 
-#### 6. Release Engineering (FIPS 205 Stateful Signatures)
+#### 5. Release Engineering (FIPS 205 Stateful Signatures)
 
 Generate an ultra-secure `.lms_sig` or `.xmss_sig` file specifically designed for software release engineering. The engine synchronously locks the OS, executes the hash-tree traversal, advances the hardware-safe Anti-Rollback AES-GCM canary, and outputs the signature.
 
@@ -205,7 +196,7 @@ Generate an ultra-secure `.lms_sig` or `.xmss_sig` file specifically designed fo
 
 The following feature relies on the `kyber` abstract algebra engine and is accessible strictly through the **Option 1: Core Crypto Engine** menu.
 
-#### 7. M-of-N Shared Vault (Feldman VSS Threshold)
+#### 6. M-of-N Shared Vault (Feldman VSS Threshold)
 
 Distribute a vault across multiple stakeholders. The engine plots a secret polynomial over the Ed25519 scalar field and outputs `N` shares. Upon restoration, the engine mathematically proves share authenticity before executing Lagrange interpolation to restore the data.
 

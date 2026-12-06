@@ -16,35 +16,23 @@ import (
 	"golang.org/x/crypto/sha3"
 )
 
-type RatchetState struct {
-	ContactID             string            `json:"contact_id"`
-	RootKey               []byte            `json:"root_key"`
-	SendChainKey          []byte            `json:"send_chain_key"`
-	ReceiveChainKey       []byte            `json:"receive_chain_key"`
-	SendCount             uint32            `json:"send_count"`
-	ReceiveCount          uint32            `json:"receive_count"`
-	PreviousSendCount     uint32            `json:"prev_send_count"`
-	MyEphemeralPriv       []byte            `json:"my_ephemeral_priv"`
-	MyEphemeralPub        []byte            `json:"my_ephemeral_pub"`
-	PreviousEphemeralPriv []byte            `json:"prev_ephemeral_priv"`
-	PreviousEphemeralPub  []byte            `json:"prev_ephemeral_pub"`
-	TheirEphemeralPub     []byte            `json:"their_ephemeral_pub"`
-	NeedsRootSpin         bool              `json:"needs_root_spin"`
-	LastSentEncap         []byte            `json:"last_sent_encap"`
-	SkippedKeys           map[string][]byte `json:"skipped_keys"`
-	SessionXOFSuite       string            `json:"session_xof_suite"`
-}
-
+// SessionStore is the encrypted per-identity database (sessions.db). It holds
+// the address book and the anti-replay cache. Keys are blinded with an HMAC
+// and values are sealed with AES-256-GCM under masterKey, which callers derive
+// from the identity's private key.
 type SessionStore struct {
 	db        *bbolt.DB
 	masterKey []byte
 }
 
 var (
-	ErrSessionNotFound = errors.New("no active cryptographic session with this contact")
-	BucketSessions     = []byte("DoubleRatchetSessions")
-	BucketReplayCache  = []byte("AntiReplayCache")
-	BucketAddressBook  = []byte("AddressBook") // <-- Post-Quantum Contacts
+	BucketReplayCache = []byte("AntiReplayCache")
+	BucketAddressBook = []byte("AddressBook")
+
+	// legacyBucketRatchet held Double Ratchet session state, including
+	// ephemeral private keys. The ratchet was removed; OpenSessionStore
+	// deletes this bucket from older databases.
+	legacyBucketRatchet = []byte("DoubleRatchetSessions")
 )
 
 func OpenSessionStore(privateFolderPath string, localMasterKey []byte) (*SessionStore, error) {
@@ -56,15 +44,17 @@ func OpenSessionStore(privateFolderPath string, localMasterKey []byte) (*Session
 	}
 
 	err = db.Update(func(tx *bbolt.Tx) error {
-		if _, err := tx.CreateBucketIfNotExists(BucketSessions); err != nil {
-			return err
+		if tx.Bucket(legacyBucketRatchet) != nil {
+			if err := tx.DeleteBucket(legacyBucketRatchet); err != nil {
+				return err
+			}
 		}
 		if _, err := tx.CreateBucketIfNotExists(BucketReplayCache); err != nil {
 			return err
 		}
 		if _, err := tx.CreateBucketIfNotExists(BucketAddressBook); err != nil {
 			return err
-		} // <-- ADDED
+		}
 		return nil
 	})
 	if err != nil {
@@ -90,85 +80,6 @@ func (s *SessionStore) blindIndex(identifier []byte) []byte {
 	return mac.Sum(nil)
 }
 
-func (s *SessionStore) SaveState(state *RatchetState) error {
-	plaintext, err := json.Marshal(state)
-	if err != nil {
-		return err
-	}
-
-	block, err := aes.NewCipher(s.masterKey)
-	if err != nil {
-		return err
-	}
-
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return err
-	}
-
-	nonce := make([]byte, gcm.NonceSize())
-	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
-		return err
-	}
-
-	ciphertext := gcm.Seal(nonce, nonce, plaintext, nil)
-
-	return s.db.Update(func(tx *bbolt.Tx) error {
-		b := tx.Bucket(BucketSessions)
-		return b.Put(s.blindIndex([]byte(state.ContactID)), ciphertext)
-	})
-}
-
-func (s *SessionStore) LoadState(contactID string) (*RatchetState, error) {
-	var ciphertext []byte
-
-	err := s.db.View(func(tx *bbolt.Tx) error {
-		b := tx.Bucket(BucketSessions)
-		val := b.Get(s.blindIndex([]byte(contactID)))
-		if val == nil {
-			return ErrSessionNotFound
-		}
-
-		ciphertext = make([]byte, len(val))
-		copy(ciphertext, val)
-		return nil
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	block, err := aes.NewCipher(s.masterKey)
-	if err != nil {
-		return nil, err
-	}
-
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, err
-	}
-
-	if len(ciphertext) < gcm.NonceSize() {
-		return nil, errors.New("corrupt session state: invalid ciphertext length")
-	}
-
-	nonce, actualCiphertext := ciphertext[:gcm.NonceSize()], ciphertext[gcm.NonceSize():]
-	plaintext, err := gcm.Open(nil, nonce, actualCiphertext, nil)
-	if err != nil {
-		return nil, errors.New("failed to decrypt session state: access denied")
-	}
-
-	var state RatchetState
-	if err := json.Unmarshal(plaintext, &state); err != nil {
-		return nil, err
-	}
-
-	if state.SkippedKeys == nil {
-		state.SkippedKeys = make(map[string][]byte)
-	}
-
-	return &state, nil
-}
-
 func (s *SessionStore) CheckAndCacheMessage(msgID []byte) error {
 	if len(msgID) == 0 {
 		return errors.New("envelope is missing an anti-replay token")
@@ -182,19 +93,6 @@ func (s *SessionStore) CheckAndCacheMessage(msgID []byte) error {
 			return errors.New("CRITICAL REPLAY ATTACK: This exact transaction token has already been decrypted on this machine")
 		}
 		return b.Put(blindedMsgID, []byte{1})
-	})
-}
-
-// ---------------------------------------------------------------------
-// Feature Additions: Panic Button & Address Book
-// ---------------------------------------------------------------------
-
-// ResetSession securely wipes the ratchet state for a SPECIFIC contact.
-// This forces a brand new cryptographic bootstrap on the next communication.
-func (s *SessionStore) ResetSession(contactID string) error {
-	return s.db.Update(func(tx *bbolt.Tx) error {
-		b := tx.Bucket(BucketSessions)
-		return b.Delete(s.blindIndex([]byte(contactID)))
 	})
 }
 

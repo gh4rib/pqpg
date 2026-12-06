@@ -95,7 +95,7 @@ func (s *shakeAdapter) Derive(input []byte, outputSize int) []byte {
 	out := make([]byte, outputSize)
 	_, _ = s.hasher.Read(out)
 
-	s.hasher = nil // Reset state to ensure Ratchet KDF remains isolated
+	s.hasher = nil // Derive resets the state; see the XOF interface doc
 	return out
 }
 
@@ -293,7 +293,7 @@ func (b *blake3Adapter) Derive(input []byte, outputSize int) []byte {
 	out := make([]byte, outputSize)
 	_, _ = d.Read(out)
 
-	b.hasher = nil // Reset state to ensure Ratchet KDF remains isolated
+	b.hasher = nil // Derive resets the state; see the XOF interface doc
 	return out
 }
 

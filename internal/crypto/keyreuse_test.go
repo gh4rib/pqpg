@@ -121,37 +121,6 @@ func TestDSAPrivateKeyReuse(t *testing.T) {
 	}
 }
 
-// TestRatchetEphemeralKeyReuse mirrors StreamOpen: a ratchet ephemeral key
-// receives more than one message before the receiver rotates it, and the
-// state holding that key is persisted after each message.
-func TestRatchetEphemeralKeyReuse(t *testing.T) {
-	for _, suite := range []string{"Hybrid-ML-KEM-768+X25519", "Hybrid-Oqs-ML-KEM-768+X25519", "Hybrid-Oqs-HQC-3+X25519"} {
-		t.Run(suite, func(t *testing.T) {
-			pub, priv, err := GenerateEphemeralKEM(suite)
-			if err != nil {
-				t.Fatalf("GenerateEphemeralKEM: %v", err)
-			}
-			orig := bytes.Clone(priv)
-			for i := 0; i < 3; i++ {
-				ct, ss, err := EncapsulateEphemeral(suite, pub)
-				if err != nil {
-					t.Fatalf("EncapsulateEphemeral #%d: %v", i+1, err)
-				}
-				got, err := DecapsulateEphemeral(suite, ct, priv)
-				if err != nil {
-					t.Fatalf("DecapsulateEphemeral #%d: %v", i+1, err)
-				}
-				if subtle.ConstantTimeCompare(got, ss) != 1 {
-					t.Fatalf("message #%d: shared secret mismatch", i+1)
-				}
-				if subtle.ConstantTimeCompare(priv, orig) != 1 {
-					t.Fatalf("message #%d: ephemeral private key was modified", i+1)
-				}
-			}
-		})
-	}
-}
-
 func mustSign(t *testing.T, d DSA, priv, msg []byte) []byte {
 	t.Helper()
 	sig, err := d.Sign(priv, msg)

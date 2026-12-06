@@ -4,7 +4,7 @@ Guidance for Claude Code working in this repository. Read this fully before maki
 
 ## What this project is
 
-PQPG is a Go CLI (`./cmd/messenger`) for hybrid post-quantum file encryption, messaging (Double Ratchet, sealed sender), vaults, detached and stateful signatures (LMS/XMSS) and steganography. It routes crypto through three engines behind one registry:
+PQPG is a Go CLI (`./cmd/messenger`) for hybrid post-quantum file encryption, one-shot sealed-sender file transfer, vaults, detached and stateful signatures (LMS/XMSS) and steganography. It routes crypto through three engines behind one registry:
 
 - **CIRCL** (pure Go) is the default engine.
 - **hpqc** (Katzenpost, CGO/asm) handles names prefixed `Hpqc-`. It comes from the `github.com/katzenpost/hpqc` module.
@@ -17,7 +17,7 @@ This is a security tool. Correctness and safety come before features, speed and 
 
 ```
 cmd/messenger/        CLI, menu and handlers (~4k lines; UI only, no crypto logic here)
-internal/crypto/      Registry, KEM/DSA/symmetric adapters, hybrid combiners, Double Ratchet, Wipe()
+internal/crypto/      Registry, KEM/DSA/symmetric adapters, hybrid combiners, Wipe()
 internal/identity/    Keyring, protected keys, sessions, anti-rollback
 internal/packet/      Wire formats: stateless, stream, vault, detached, stego
 internal/phantom/     RAM workspace on /dev/shm
@@ -69,13 +69,13 @@ govulncheck ./...
 
 Dependencies are tested upstream. After a dependency bump, also run its own tests (`go test -mod=mod <module>/...`), because hpqc alone has ~240 tests and they are slow.
 
-**Coverage gap:** `internal/crypto` has only key-reuse and AEAD tests (`keyreuse_test.go`, `sym_test.go`); `internal/identity`, `internal/packet`, `internal/phantom` and `internal/oqs` have **zero tests**. Before changing any of them, add tests that capture the current behaviour, then make the change.
+**Coverage gap:** `internal/crypto` has only key-reuse and AEAD tests (`keyreuse_test.go`, `sym_test.go`). `internal/packet` has tests for the stateless envelope only (round trip, tamper, replay), and `internal/identity` for the session store only. The personal and shared vaults, detached and stateful signatures, stego, the keyring, `internal/phantom` and `internal/oqs` have **no tests**. Before changing any of them, add tests that capture the current behaviour, then make the change.
 
 ## Hard rules (security)
 
 1. **Never roll your own primitives.** Use maintained libraries: stdlib `crypto/*` (incl. `crypto/mlkem`), `filippo.io/*`, CIRCL, `golang.org/x/crypto`. Adding a new algorithm or suite needs my explicit approval.
 2. **Never ignore errors from randomness or crypto calls.** `_, _ = rand.Read(...)` is a bug. Prefer `crypto/rand.Read` and fail closed. Check the `ok` result of `x25519.Shared` / `x448.Shared`, which signals a low-order point / all-zero secret.
-3. **Never log, print, `%v`-format or put in error messages any key material, shared secrets, plaintext, passphrases or ratchet state.**
+3. **Never log, print, `%v`-format or put in error messages any key material, shared secrets, plaintext, passphrases or session state.**
 4. **Compare secrets in constant time** with `crypto/subtle` or `hmac.Equal`. Never `bytes.Equal` on MACs, tags or secrets.
 5. **Fail closed.** Verify before decrypting or using data. A failed decryption or signature check must not change persistent state.
 6. **Stateful signatures (LMS/XMSS): reserve, then sign.** Increment the counter and persist it with fsync to disk *before* the signature is produced or released. Never sign twice with the same index, even after a crash.
@@ -115,10 +115,12 @@ Dependencies are tested upstream. After a dependency bump, also run its own test
 3. `hybrid-kem.go`: the combiner has no domain label, does not bind the recipient public keys, and ignores the `x25519/x448.Shared` low-order result. Migrate to X-Wing where possible, and keep a versioned decode path for the old format.
 4. LMS/XMSS: verify the reserve-then-sign order and crash safety (fsync of counter and canary before releasing the signature).
 5. `internal/phantom`: refuse to run when `/dev/shm` is missing instead of falling back to the OS temp dir. Review its permissions and cleanup on signals.
-6. Add the first tests for `internal/crypto` (registry, hybrid KEM/DSA, symmetric adapters, Double Ratchet) and fuzz targets for `internal/packet`.
+6. Add tests for `internal/crypto` (registry, hybrid KEM/DSA) and fuzz targets for every parser in `internal/packet`.
 7. Shrink the 120/240-suite matrix to a small vetted default set (ML-KEM-768/1024 + X25519, ML-DSA-65/87 + Ed25519, SLH-DSA). Move experimental suites behind an `experimental` flag or build tag.
 8. Replace pre-standard Kyber/Dilithium usages with FIPS 203/204 implementations.
 9. Done 2026-12-04: the hand-copied forks under `internal/` were replaced with pinned modules. Done 2026-12-05: hpqc v0.0.96, circl v1.6.5, liboqs + liboqs-go 0.16.0, all verified wire-compatible with the previous versions (every profile suite, both directions). Done 2026-12-05: go-xmssmt v1.6.2 (loads v1.5.2 keys, index keeps advancing), x/crypto v0.60.0, x/image v0.48.0, klauspost/compress v1.20.5, threefish v1.2.0, algorand/falcon v0.2.0, gopenpgp v3.5.2, bbolt v1.5.0, `go 1.27.4`. The `AES-256-SIV-CMAC` segfault is fixed in our adapter: siv-go's amd64 asm uses legacy-SSE `PXOR` memory operands that fault on inputs not aligned to 16 bytes, so the adapter passes a 16-byte-aligned copy (output unchanged, pinned by `TestAESSIVCMACKnownAnswers`). siv-go and its `aead/cmac` dependency are unmaintained: still candidates for replacement.
 10. Done 2026-12-05: `oqs-adapters.go` passes a copy of the private key to liboqs-go's `Init`, so `Clean()` no longer zeroes the caller's key (this had zeroed ratchet ephemeral keys and persisted them via `SaveState`). Covered by `internal/crypto/keyreuse_test.go`. OQS profiles: BIKE (IND-CPA only in liboqs) replaced by HQC, eFrodoKEM replaced by salted FrodoKEM for long-lived identity keys; both stay decodable.
 11. Add CI (GitHub Actions): build, vet, staticcheck, race tests, govulncheck, gosec.
 12. Tone down README claims to match what the code actually guarantees.
+13. Done 2026-12-06: the Double Ratchet (`double-ratchet.go`, `stream.go`, ratchet state in `session.go`, menu send/receive/reset) was removed at the owner's request. Core and OQS menus 3/4 now run the one-shot envelope. `OpenSessionStore` deletes the old `DoubleRatchetSessions` bucket; ratchet messages can no longer be opened.
+14. Open, from the 2026-12-06 review: the replay cache is written before the payload is verified; decompression has no size limit; the receiver takes AEAD/XOF/DSA suite names from the file instead of the profile; the vault has no truncation marker and no authenticated header; plaintext temp files go to `os.TempDir()`; contact fingerprints are not recomputed on import; `LockRAMToVault` is not atomic and ignores errors; the stateful-signature handler releases the signature before the counter reaches disk and ignores the canary commit error; the stateless-send guard for LMS/XMSS compares against wrong suite names.

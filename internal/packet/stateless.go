@@ -26,7 +26,11 @@ func StatelessSeal(in io.Reader, out io.Writer, myKr *identity.Keyring, receiver
 	msgID := make([]byte, MsgIDSize)
 	_, _ = io.ReadFull(rand.Reader, msgID)
 
-	ct, ss, err := crypto.EncapsulateEphemeral(receiverProf.KEMSuite, receiverProf.KEMPubKey)
+	kem, err := registry.GetKEM(receiverProf.KEMSuite)
+	if err != nil {
+		return err
+	}
+	ct, ss, err := kem.Encapsulate(receiverProf.KEMPubKey)
 	if err != nil {
 		return err
 	}
@@ -61,7 +65,7 @@ func StatelessSeal(in io.Reader, out io.Writer, myKr *identity.Keyring, receiver
 
 	outer := OuterMetadata{
 		MessageID:      msgID,
-		RatchetEncap:   ct,
+		KEMCiphertext:  ct,
 		TargetKeyHint:  deriveKeyHint(receiverProf.KEMPubKey, receiverProf.XOFSuite),
 		MessageNumber:  0,
 		OuterAEADSuite: receiverProf.AEADSuite,
@@ -216,7 +220,7 @@ func StatelessOpen(in io.Reader, out io.Writer, sessionStore *identity.SessionSt
 	}
 
 	if !outer.IsStateless {
-		return errors.New("PROTOCOL COLLISION: This envelope belongs to an active Double Ratchet session. Please use Option 4 to decrypt.")
+		return errors.New("unsupported envelope: this is a Double Ratchet message, and Double Ratchet support was removed")
 	}
 
 	if err := sessionStore.CheckAndCacheMessage(outer.MessageID); err != nil {
@@ -240,7 +244,11 @@ func StatelessOpen(in io.Reader, out io.Writer, sessionStore *identity.SessionSt
 		return errors.New("corrupt inner base64 encoding")
 	}
 
-	ss, err := crypto.DecapsulateEphemeral(receiverKr.Profile.KEMSuite, outer.RatchetEncap, receiverKr.KEMPrivKey)
+	kem, err := registry.GetKEM(receiverKr.Profile.KEMSuite)
+	if err != nil {
+		return err
+	}
+	ss, err := kem.Decapsulate(outer.KEMCiphertext, receiverKr.KEMPrivKey)
 	if err != nil {
 		return errors.New("decapsulation failed: possible tampering")
 	}

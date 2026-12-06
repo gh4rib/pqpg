@@ -19,7 +19,7 @@ func UnlockVaultToRAM(privPath string, tmpfsPath string) error {
 		return fmt.Errorf("private key not found at %s", keyPath)
 	}
 
-	// 2. Copy the Double Ratchet database (if it exists yet)
+	// 2. Copy the encrypted address book and replay cache (if it exists yet)
 	dbPath := filepath.Join(privPath, "sessions.db")
 	if _, err := os.Stat(dbPath); err == nil {
 		if err := secureCopy(dbPath, filepath.Join(tmpfsPath, "sessions.db")); err != nil {
@@ -65,7 +65,7 @@ func UnlockVaultToRAM(privPath string, tmpfsPath string) error {
 
 // LockRAMToVault synchronizes the updated vault state back to the persistent SSD.
 func LockRAMToVault(tmpfsPath string, privPath string) error {
-	// Sync Double Ratchet DB
+	// Sync the address book and replay cache
 	dbPath := filepath.Join(tmpfsPath, "sessions.db")
 	if _, err := os.Stat(dbPath); err == nil {
 		_ = secureCopy(dbPath, filepath.Join(privPath, "sessions.db"))

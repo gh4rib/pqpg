@@ -514,8 +514,8 @@ func handleOQSIdentityGeneration(reader *bufio.Reader) {
 		fmt.Println(" mathematical limits of cryptographic hash functions.")
 		fmt.Println("\n [!] ARCHITECTURAL LIMITATIONS CAUTION:")
 		fmt.Println("  - Your OUTBOX is strictly locked to prevent state-exhaustion.")
-		fmt.Println("  - You cannot send standard Ratchet messages (Option 3).")
-		fmt.Println("  - Your INBOX remains open for stateless incoming messages (Option 14).")
+		fmt.Println("  - You cannot send encrypted files (Option 3): they need a stateless signature.")
+		fmt.Println("  - You can still receive and decrypt files sent to you (Option 4).")
 		fmt.Println("  - You are fully equipped to issue 50+ Year Release Signatures.")
 		fmt.Println("=====================================================================")
 
