@@ -36,7 +36,15 @@ func StatelessSeal(in io.Reader, out io.Writer, myKr *identity.Keyring, receiver
 	}
 	defer crypto.Wipe(ss) // HYGIENE
 
-	xof, _ := registry.GetXOF(receiverProf.XOFSuite)
+	dsa, err := registry.GetDSA(myKr.Profile.DSASuite)
+	if err != nil {
+		return fmt.Errorf("your identity cannot sign envelopes (stateful LMS/XMSS keys are for detached signatures only): %w", err)
+	}
+
+	xof, err := registry.GetXOF(receiverProf.XOFSuite)
+	if err != nil {
+		return err
+	}
 	xof.Write([]byte("PQPG-Stateless-MasterKey"))
 	xof.Write(ss)
 	messageKey := xof.Derive(nil, XOFDeriveSize)
@@ -59,11 +67,16 @@ func StatelessSeal(in io.Reader, out io.Writer, myKr *identity.Keyring, receiver
 	_, _ = io.ReadFull(rand.Reader, outerNonce)
 	_, _ = io.ReadFull(rand.Reader, innerNonce)
 
+	keyHint, err := deriveKeyHint(receiverProf.KEMPubKey, receiverProf.XOFSuite)
+	if err != nil {
+		return err
+	}
+
 	outer := OuterMetadata{
 		Version:        EnvelopeVersion,
 		MessageID:      msgID,
 		KEMCiphertext:  ct,
-		TargetKeyHint:  deriveKeyHint(receiverProf.KEMPubKey, receiverProf.XOFSuite),
+		TargetKeyHint:  keyHint,
 		OuterAEADSuite: receiverProf.AEADSuite,
 		OuterXOFSuite:  receiverProf.XOFSuite,
 		OuterNonce:     outerNonce,
@@ -92,7 +105,10 @@ func StatelessSeal(in io.Reader, out io.Writer, myKr *identity.Keyring, receiver
 
 	fmt.Fprintf(out, "%s\n%s\n%s\n", InnerHeaderBoundary, base64.StdEncoding.EncodeToString(innerCiphertext), PayloadBoundary)
 
-	fiatShamirXOF, _ := registry.GetXOF(outer.OuterXOFSuite)
+	fiatShamirXOF, err := registry.GetXOF(outer.OuterXOFSuite)
+	if err != nil {
+		return err
+	}
 	fiatShamirXOF.Write([]byte("PQPG-v1-FiatShamir-"))
 	fiatShamirXOF.Write(outerBytes)
 	fiatShamirXOF.Write(innerCiphertext)
@@ -180,7 +196,6 @@ func StatelessSeal(in io.Reader, out io.Writer, myKr *identity.Keyring, receiver
 	}
 
 	digest := fiatShamirXOF.Derive(nil, 64)
-	dsa, _ := registry.GetDSA(myKr.Profile.DSASuite)
 	sig, err := dsa.Sign(myKr.DSAPrivKey, digest)
 	if err != nil {
 		return err
@@ -255,7 +270,10 @@ func StatelessOpen(in io.Reader, out io.Writer, sessionStore *identity.SessionSt
 		return info, err
 	}
 
-	expectedHint := deriveKeyHint(receiverKr.Profile.KEMPubKey, outer.OuterXOFSuite)
+	expectedHint, err := deriveKeyHint(receiverKr.Profile.KEMPubKey, outer.OuterXOFSuite)
+	if err != nil {
+		return info, err
+	}
 
 	if subtle.ConstantTimeCompare(outer.TargetKeyHint, expectedHint) != 1 {
 		return info, errors.New("CRITICAL: Envelope targets an unknown or expired public key. Are you trying to open a file sent to someone else?")
@@ -282,7 +300,10 @@ func StatelessOpen(in io.Reader, out io.Writer, sessionStore *identity.SessionSt
 	}
 	defer crypto.Wipe(ss)
 
-	xof, _ := registry.GetXOF(outer.OuterXOFSuite)
+	xof, err := registry.GetXOF(outer.OuterXOFSuite)
+	if err != nil {
+		return info, err
+	}
 	xof.Write([]byte("PQPG-Stateless-MasterKey"))
 	xof.Write(ss)
 	messageKey := xof.Derive(nil, XOFDeriveSize)
@@ -318,13 +339,25 @@ func StatelessOpen(in io.Reader, out io.Writer, sessionStore *identity.SessionSt
 	if inner.SenderName != senderProf.Name {
 		return info, fmt.Errorf("CRITICAL: Identity mismatch. Envelope sealed by '%s', but evaluated against '%s'", inner.SenderName, senderProf.Name)
 	}
+	// The signature is checked with the sender's own profile suite; an
+	// envelope naming another one is refused rather than verified with it.
+	if inner.DSASuite != senderProf.DSASuite {
+		return info, fmt.Errorf("envelope names signature suite %q, but the sender's profile uses %q", inner.DSASuite, senderProf.DSASuite)
+	}
+	dsa, err := registry.GetDSA(senderProf.DSASuite)
+	if err != nil {
+		return info, fmt.Errorf("the sender's profile cannot sign envelopes: %w", err)
+	}
 
 	payloadBoundary, _ := reader.ReadString('\n')
 	if strings.TrimSpace(payloadBoundary) != PayloadBoundary {
 		return info, errors.New("invalid file structure: expected payload boundary")
 	}
 
-	fiatShamirXOF, _ := registry.GetXOF(outer.OuterXOFSuite)
+	fiatShamirXOF, err := registry.GetXOF(outer.OuterXOFSuite)
+	if err != nil {
+		return info, err
+	}
 	fiatShamirXOF.Write([]byte("PQPG-v1-FiatShamir-"))
 	fiatShamirXOF.Write(outerBytes)
 	fiatShamirXOF.Write(innerCiphertext)
@@ -355,12 +388,12 @@ func StatelessOpen(in io.Reader, out io.Writer, sessionStore *identity.SessionSt
 			line = strings.TrimSpace(line)
 
 			if line == SignatureBoundary {
-				if len(prevPlaintext) < 2 {
+				data, ok := stripFinalPadding(prevPlaintext)
+				if !ok {
 					loopErr = errors.New("corrupt padding structure")
 					return
 				}
-				padLen := binary.LittleEndian.Uint16(prevPlaintext[len(prevPlaintext)-2:])
-				decWriter.Write(prevPlaintext[:len(prevPlaintext)-int(padLen)])
+				decWriter.Write(data)
 				break
 			}
 			if line == "" && err == nil {
@@ -396,27 +429,13 @@ func StatelessOpen(in io.Reader, out io.Writer, sessionStore *identity.SessionSt
 		signature, _ := base64.StdEncoding.DecodeString(strings.TrimSpace(sigB64))
 
 		digest := fiatShamirXOF.Derive(nil, XOFDeriveSize)
-		dsa, _ := registry.GetDSA(inner.DSASuite)
 		if !dsa.Verify(senderProf.DSAPubKey, digest, signature) {
 			loopErr = errors.New("CRITICAL ALARM: FIAT-SHAMIR BINDING TAMPERED")
 			return
 		}
 	}()
 
-	var extractErr error
-	switch inner.Compression {
-	case "Zstd":
-		zr, _ := zstd.NewReader(decReader)
-		defer zr.Close()
-		_, extractErr = io.Copy(tempFile, zr)
-	case "Gzip":
-		gr, _ := gzip.NewReader(decReader)
-		defer gr.Close()
-		_, extractErr = io.Copy(tempFile, gr)
-	default:
-		_, extractErr = io.Copy(tempFile, decReader)
-	}
-
+	extractErr := decompress(inner.Compression, decReader, tempFile)
 	if extractErr != nil {
 		return info, fmt.Errorf("extraction aborted: %v", extractErr)
 	}

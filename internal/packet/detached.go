@@ -41,7 +41,10 @@ func SignCleartextStream(in io.Reader, senderKr *identity.Keyring, hashSuite str
 	// 64-byte digest standardizes the DSA signing block
 	digest := hasher.Derive(nil, XOFDeriveSize)
 
-	dsa, _ := registry.GetDSA(senderKr.Profile.DSASuite)
+	dsa, err := registry.GetDSA(senderKr.Profile.DSASuite)
+	if err != nil {
+		return "", fmt.Errorf("your identity has no stateless signature scheme: %w", err)
+	}
 	sigBytes, err := dsa.Sign(senderKr.DSAPrivKey, digest)
 	if err != nil {
 		return "", fmt.Errorf("post-quantum signing failed: %w", err)
@@ -72,27 +75,42 @@ func SignCleartextStream(in io.Reader, senderKr *identity.Keyring, hashSuite str
 	return sb.String(), nil
 }
 
+// parseDetachedArmor decodes an armored detached signature (stateless or
+// stateful) and checks that it names the sender profile's DSA suite: a
+// signature is only ever verified with the scheme of the key it claims.
+func parseDetachedArmor(armoredSig string, senderProf *identity.Profile) (DetachedSignature, error) {
+	var sigStruct DetachedSignature
+	start := strings.Index(armoredSig, DetachedHeader)
+	if start < 0 {
+		return sigStruct, errors.New("invalid or missing detached signature armor headers")
+	}
+	start += len(DetachedHeader)
+	end := strings.Index(armoredSig[start:], DetachedFooter)
+	if end < 0 {
+		return sigStruct, errors.New("invalid or missing detached signature armor headers")
+	}
+	b64Payload := strings.NewReplacer("\n", "", "\r", "").Replace(armoredSig[start : start+end])
+
+	rawJSON, err := base64.StdEncoding.DecodeString(b64Payload)
+	if err != nil {
+		return sigStruct, fmt.Errorf("base64 decoding failed: %w", err)
+	}
+	if err := json.Unmarshal(rawJSON, &sigStruct); err != nil {
+		return sigStruct, fmt.Errorf("signature json unmarshal failed: %w", err)
+	}
+	if sigStruct.DSASuite != senderProf.DSASuite {
+		return sigStruct, fmt.Errorf("signature names suite %q, but the sender's profile uses %q", sigStruct.DSASuite, senderProf.DSASuite)
+	}
+	return sigStruct, nil
+}
+
 // VerifyCleartextStream checks a raw file against a detached signature block.
 func VerifyCleartextStream(in io.Reader, armoredSig string, senderProf *identity.Profile) error {
 	registry := crypto.NewRegistry()
 
-	if !strings.Contains(armoredSig, DetachedHeader) || !strings.Contains(armoredSig, DetachedFooter) {
-		return errors.New("invalid or missing detached signature armor headers")
-	}
-
-	start := strings.Index(armoredSig, DetachedHeader) + len(DetachedHeader)
-	end := strings.Index(armoredSig, DetachedFooter)
-	b64Payload := strings.ReplaceAll(armoredSig[start:end], "\n", "")
-	b64Payload = strings.ReplaceAll(b64Payload, "\r", "")
-
-	rawJSON, err := base64.StdEncoding.DecodeString(b64Payload)
+	sigStruct, err := parseDetachedArmor(armoredSig, senderProf)
 	if err != nil {
-		return fmt.Errorf("base64 decoding failed: %w", err)
-	}
-
-	var sigStruct DetachedSignature
-	if err := json.Unmarshal(rawJSON, &sigStruct); err != nil {
-		return fmt.Errorf("signature json unmarshal failed: %w", err)
+		return err
 	}
 
 	hasher, err := registry.GetXOF(sigStruct.HashSuite)

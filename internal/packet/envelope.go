@@ -1,6 +1,7 @@
 package packet
 
 import (
+	"compress/gzip"
 	"crypto/rand"
 	"encoding/binary"
 	"errors"
@@ -8,6 +9,7 @@ import (
 	"io"
 
 	"github.com/gh4rib/pqpg/internal/crypto"
+	"github.com/klauspost/compress/zstd"
 )
 
 // OuterMetadata is the cleartext outer header of a sealed-sender envelope.
@@ -121,10 +123,67 @@ func unpadInnerHeader(data []byte) ([]byte, error) {
 
 // deriveKeyHint returns a 32-byte tag that tells a receiver which of its KEM
 // public keys an envelope targets without revealing the key itself.
-func deriveKeyHint(pubKey []byte, xofSuite string) []byte {
-	registry := crypto.NewRegistry()
-	xof, _ := registry.GetXOF(xofSuite)
+func deriveKeyHint(pubKey []byte, xofSuite string) ([]byte, error) {
+	xof, err := crypto.NewRegistry().GetXOF(xofSuite)
+	if err != nil {
+		return nil, err
+	}
 	xof.Write([]byte("PQPG-Key-Hint-v1"))
 	xof.Write(pubKey)
-	return xof.Derive(nil, 32)
+	return xof.Derive(nil, 32), nil
+}
+
+// decompress copies r to w, undoing the named compression ("Zstd", "Gzip",
+// or "None"/"" for none). Every error is returned; an unknown name is an
+// error. r is usually the read end of the decryption pipe, so when
+// decryption fails the reader's error surfaces here.
+func decompress(compression string, r io.Reader, w io.Writer) error {
+	switch compression {
+	case "Zstd":
+		zr, err := zstd.NewReader(r)
+		if err != nil {
+			return err
+		}
+		defer zr.Close()
+		_, err = io.Copy(w, zr)
+		return err
+	case "Gzip":
+		gr, err := gzip.NewReader(r)
+		if err != nil {
+			return err
+		}
+		defer gr.Close()
+		_, err = io.Copy(w, gr)
+		return err
+	case "None", "":
+		_, err := io.Copy(w, r)
+		return err
+	default:
+		return fmt.Errorf("unsupported compression %q", compression)
+	}
+}
+
+// finalPadLen returns the padding the sealer appends after n bytes of final
+// data: enough to reach a multiple of 4096, and at least 2 bytes so it can
+// hold its own length.
+func finalPadLen(n int) int {
+	p := 4096 - (n % 4096)
+	if p < 2 {
+		p += 4096
+	}
+	return p
+}
+
+// stripFinalPadding removes the padding from the last decrypted chunk of an
+// envelope, vault or shared vault. It returns false when the trailing length
+// field is not one the sealer could have written for this chunk.
+func stripFinalPadding(chunk []byte) ([]byte, bool) {
+	if len(chunk) < 2 {
+		return nil, false
+	}
+	p := int(binary.LittleEndian.Uint16(chunk[len(chunk)-2:]))
+	if p < 2 || p > len(chunk) || finalPadLen(len(chunk)-p) != p {
+		return nil, false
+	}
+	return chunk[:len(chunk)-p], true
 }

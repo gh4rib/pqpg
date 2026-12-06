@@ -140,3 +140,36 @@ func TestAESSIVCMACKnownAnswers(t *testing.T) {
 		}
 	}
 }
+
+// TestAEADRejectsWrongLengths: a key or nonce of the wrong length must be an
+// error for every suite. Nonces come from file headers parsed before
+// authentication, and GCM, ChaCha20-Poly1305 and Deoxys-II panic on them.
+func TestAEADRejectsWrongLengths(t *testing.T) {
+	for _, name := range allAEADs {
+		t.Run(name, func(t *testing.T) {
+			a, err := GetAEAD(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			key := make([]byte, a.KeySize())
+			nonce := make([]byte, a.NonceSize())
+			ct, err := a.Seal(key, nonce, []byte("m"), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, n := range []int{0, 1, a.NonceSize() - 1, a.NonceSize() + 1} {
+				if _, err := a.Open(key, make([]byte, n), ct, nil); err == nil {
+					t.Errorf("Open with a %d-byte nonce succeeded", n)
+				}
+				if _, err := a.Seal(key, make([]byte, n), []byte("m"), nil); err == nil {
+					t.Errorf("Seal with a %d-byte nonce succeeded", n)
+				}
+			}
+			for _, n := range []int{0, a.KeySize() - 1, a.KeySize() + 1} {
+				if _, err := a.Open(make([]byte, n), nonce, ct, nil); err == nil {
+					t.Errorf("Open with a %d-byte key succeeded", n)
+				}
+			}
+		})
+	}
+}

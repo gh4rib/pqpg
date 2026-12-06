@@ -37,31 +37,6 @@ type VaultMetadata struct {
 // VaultVersion is the vault format VaultSeal writes.
 const VaultVersion = 2
 
-// finalPadLen returns the padding the sealer appends after n bytes of final
-// data: enough to reach a multiple of 4096, and at least 2 bytes so it can
-// hold its own length.
-func finalPadLen(n int) int {
-	p := 4096 - (n % 4096)
-	if p < 2 {
-		p += 4096
-	}
-	return p
-}
-
-// stripFinalPadding removes the padding from the last decrypted chunk. It
-// returns false when the trailing length field is not one the sealer could
-// have written for this chunk.
-func stripFinalPadding(chunk []byte) ([]byte, bool) {
-	if len(chunk) < 2 {
-		return nil, false
-	}
-	p := int(binary.LittleEndian.Uint16(chunk[len(chunk)-2:]))
-	if p < 2 || p > len(chunk) || finalPadLen(len(chunk)-p) != p {
-		return nil, false
-	}
-	return chunk[:len(chunk)-p], true
-}
-
 // VaultInfo describes a vault that VaultOpen opened.
 type VaultInfo struct {
 	// Version is the vault format version.
@@ -275,7 +250,11 @@ func VaultOpen(in io.Reader, out io.Writer, myKr *identity.Keyring) (info VaultI
 				return
 			}
 
-			ciphertext, _ := base64.StdEncoding.DecodeString(line)
+			ciphertext, err := base64.StdEncoding.DecodeString(line)
+			if err != nil {
+				loopErr = errors.New("corrupt ciphertext encoding")
+				return
+			}
 			chunkNonce := buildChunkNonce(metadata.Nonce, chunkIndex)
 
 			plaintext, err := aead.Open(vaultKey, chunkNonce, ciphertext, nil)
@@ -292,20 +271,7 @@ func VaultOpen(in io.Reader, out io.Writer, myKr *identity.Keyring) (info VaultI
 		}
 	}()
 
-	var extractErr error
-	switch metadata.Compression {
-	case "Zstd":
-		zr, _ := zstd.NewReader(decReader)
-		defer zr.Close()
-		_, extractErr = io.Copy(tempFile, zr)
-	case "Gzip":
-		gr, _ := gzip.NewReader(decReader)
-		defer gr.Close()
-		_, extractErr = io.Copy(tempFile, gr)
-	default:
-		_, extractErr = io.Copy(tempFile, decReader)
-	}
-
+	extractErr := decompress(metadata.Compression, decReader, tempFile)
 	if extractErr != nil {
 		return info, fmt.Errorf("extraction aborted: %v", extractErr)
 	}

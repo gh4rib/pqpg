@@ -480,7 +480,48 @@ func (a *asconAdapter) Open(key, nonce, ciphertext, ad []byte) ([]byte, error) {
 }
 
 // --- FACTORY ENGINE ---
+
+// GetAEAD returns the AEAD named name. Every AEAD it returns rejects a key
+// or nonce of the wrong length with an error: several underlying ciphers
+// (crypto/cipher GCM, chacha20poly1305, Deoxys-II) panic instead, and nonces
+// come from file headers that are parsed before anything is authenticated.
 func GetAEAD(name string) (AEAD, error) {
+	a, err := newAEAD(name)
+	if err != nil {
+		return nil, err
+	}
+	return lengthCheckedAEAD{a}, nil
+}
+
+// lengthCheckedAEAD validates key and nonce lengths before calling the
+// wrapped AEAD.
+type lengthCheckedAEAD struct{ AEAD }
+
+func (l lengthCheckedAEAD) check(key, nonce []byte) error {
+	if len(key) != l.KeySize() {
+		return fmt.Errorf("%s: key must be %d bytes, got %d", l.Name(), l.KeySize(), len(key))
+	}
+	if len(nonce) != l.NonceSize() {
+		return fmt.Errorf("%s: nonce must be %d bytes, got %d", l.Name(), l.NonceSize(), len(nonce))
+	}
+	return nil
+}
+
+func (l lengthCheckedAEAD) Seal(key, nonce, plaintext, ad []byte) ([]byte, error) {
+	if err := l.check(key, nonce); err != nil {
+		return nil, err
+	}
+	return l.AEAD.Seal(key, nonce, plaintext, ad)
+}
+
+func (l lengthCheckedAEAD) Open(key, nonce, ciphertext, ad []byte) ([]byte, error) {
+	if err := l.check(key, nonce); err != nil {
+		return nil, err
+	}
+	return l.AEAD.Open(key, nonce, ciphertext, ad)
+}
+
+func newAEAD(name string) (AEAD, error) {
 	switch name {
 	case "AES-256-GCM":
 		return &aesGCMAdapter{}, nil

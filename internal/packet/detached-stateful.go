@@ -134,19 +134,9 @@ func SignStatefulDetached(in io.Reader, privDir, passphrase string, opts Statefu
 func VerifyStatefulCleartextStream(in io.Reader, armoredSig string, senderProf *identity.Profile) error {
 	registry := crypto.NewRegistry()
 
-	start := strings.Index(armoredSig, DetachedHeader) + len(DetachedHeader)
-	end := strings.Index(armoredSig, DetachedFooter)
-	b64Payload := strings.ReplaceAll(armoredSig[start:end], "\n", "")
-	b64Payload = strings.ReplaceAll(b64Payload, "\r", "")
-
-	rawJSON, err := base64.StdEncoding.DecodeString(b64Payload)
+	sigStruct, err := parseDetachedArmor(armoredSig, senderProf)
 	if err != nil {
-		return fmt.Errorf("base64 decoding failed: %w", err)
-	}
-
-	var sigStruct DetachedSignature
-	if err := json.Unmarshal(rawJSON, &sigStruct); err != nil {
-		return fmt.Errorf("signature json unmarshal failed: %w", err)
+		return err
 	}
 
 	hasher, err := registry.GetXOF(sigStruct.HashSuite)

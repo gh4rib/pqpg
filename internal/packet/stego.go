@@ -23,10 +23,14 @@ import (
 func EmbedInImage(payload io.Reader, carrierPath, outputPath, outputFormat string) error {
 	// 1. Read Payload and Calculate Size
 	payloadBytes, err := io.ReadAll(payload)
-	if err != nil { return fmt.Errorf("failed to read payload: %w", err) }
+	if err != nil {
+		return fmt.Errorf("failed to read payload: %w", err)
+	}
 
 	payloadLen := uint32(len(payloadBytes))
-	if payloadLen == 0 { return errors.New("payload is empty") }
+	if payloadLen == 0 {
+		return errors.New("payload is empty")
+	}
 
 	// 2. Construct the bit stream: [4-Byte Length Header] + [Payload]
 	bitStream := new(bytes.Buffer)
@@ -40,14 +44,18 @@ func EmbedInImage(payload io.Reader, carrierPath, outputPath, outputFormat strin
 
 	// 3. Load Carrier Image (Auto-detects JPG, PNG, BMP, GIF, TIFF, WEBP)
 	carrierFile, err := os.Open(carrierPath)
-	if err != nil { return fmt.Errorf("failed to open carrier image: %w", err) }
+	if err != nil {
+		return fmt.Errorf("failed to open carrier image: %w", err)
+	}
 	defer carrierFile.Close()
 
 	img, _, err := image.Decode(carrierFile)
-	if err != nil { return fmt.Errorf("unsupported image format or corrupt file: %w", err) }
+	if err != nil {
+		return fmt.Errorf("unsupported image format or corrupt file: %w", err)
+	}
 
 	bounds := img.Bounds()
-	
+
 	// Convert to high-performance NRGBA matrix for direct memory manipulation
 	canvas := image.NewNRGBA(bounds)
 	draw.Draw(canvas, bounds, img, bounds.Min, draw.Src)
@@ -73,7 +81,9 @@ func EmbedInImage(payload io.Reader, carrierPath, outputPath, outputFormat strin
 
 	// 6. Save as Lossless Output (PNG or BMP)
 	outFile, err := os.Create(outputPath)
-	if err != nil { return fmt.Errorf("failed to create stego image: %w", err) }
+	if err != nil {
+		return fmt.Errorf("failed to create stego image: %w", err)
+	}
 	defer outFile.Close()
 
 	format := strings.ToLower(outputFormat)
@@ -94,14 +104,35 @@ func EmbedInImage(payload io.Reader, carrierPath, outputPath, outputFormat strin
 }
 
 // ExtractFromImage pulls an LSB-hidden payload out of a PNG or BMP carrier.
+// maxCarrierPixels bounds the size of a carrier image PQPG will decode
+// (64 Mpx, about 256 MiB as NRGBA).
+const maxCarrierPixels = 1 << 26
+
 func ExtractFromImage(carrierPath string, output io.Writer) error {
 	carrierFile, err := os.Open(carrierPath)
-	if err != nil { return fmt.Errorf("failed to open stego image: %w", err) }
+	if err != nil {
+		return fmt.Errorf("failed to open stego image: %w", err)
+	}
 	defer carrierFile.Close()
+
+	// A crafted header can claim any size, and image.Decode allocates it:
+	// read the dimensions first and refuse absurd ones.
+	cfg, _, err := image.DecodeConfig(carrierFile)
+	if err != nil {
+		return fmt.Errorf("unsupported image format: %w", err)
+	}
+	if cfg.Width <= 0 || cfg.Height <= 0 || int64(cfg.Width)*int64(cfg.Height) > maxCarrierPixels {
+		return fmt.Errorf("carrier image is %dx%d; at most %d pixels are supported", cfg.Width, cfg.Height, maxCarrierPixels)
+	}
+	if _, err := carrierFile.Seek(0, io.SeekStart); err != nil {
+		return err
+	}
 
 	// image.Decode will automatically figure out if the stego file is a PNG or a BMP
 	img, _, err := image.Decode(carrierFile)
-	if err != nil { return fmt.Errorf("unsupported image format: %w", err) }
+	if err != nil {
+		return fmt.Errorf("unsupported image format: %w", err)
+	}
 
 	bounds := img.Bounds()
 	canvas := image.NewNRGBA(bounds)
@@ -127,8 +158,8 @@ func ExtractFromImage(carrierPath string, output io.Writer) error {
 				if !lengthFound && len(extractedData) == 4 {
 					payloadLen = binary.LittleEndian.Uint32(extractedData)
 					lengthFound = true
-					extractedData = nil 
-					
+					extractedData = nil
+
 					maxPossibleBytes := ((bounds.Dx() * bounds.Dy()) * 3) / 8
 					if payloadLen > uint32(maxPossibleBytes) || payloadLen == 0 {
 						return errors.New("CRITICAL: Stated payload length exceeds image capacity. Carrier is corrupt or empty")

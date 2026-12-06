@@ -51,7 +51,10 @@ func SharedVaultLock(in io.Reader, out io.Writer, aeadSuite, xofSuite, compressi
 	secBytes, _ := secretScalar.MarshalBinary()
 	defer crypto.Wipe(secBytes) // HYGIENE
 
-	xof, _ := registry.GetXOF(xofSuite)
+	xof, err := registry.GetXOF(xofSuite)
+	if err != nil {
+		return nil, err
+	}
 
 	// DYNAMIC KEY SIZING
 	msgKey := xof.Derive(secBytes, aead.KeySize())
@@ -188,7 +191,10 @@ func SharedVaultUnlock(in io.Reader, out io.Writer, encodedShares []string) erro
 	}
 
 	metaB64, _ := reader.ReadString('\n')
-	metaBytes, _ := base64.StdEncoding.DecodeString(strings.TrimSpace(metaB64))
+	metaBytes, err := base64.StdEncoding.DecodeString(strings.TrimSpace(metaB64))
+	if err != nil {
+		return errors.New("corrupt shared vault header encoding")
+	}
 	var metadata SharedMetadata
 	if err := json.Unmarshal(metaBytes, &metadata); err != nil {
 		return err
@@ -201,29 +207,57 @@ func SharedVaultUnlock(in io.Reader, out io.Writer, encodedShares []string) erro
 
 	suite := edwards25519.NewBlakeSHA256Ed25519()
 
+	// The commitments come from the (unauthenticated) header: each must be
+	// a valid point, and there must be at least two (threshold >= 2).
+	if len(metadata.VSSCommitments) < 2 {
+		return errors.New("corrupt shared vault header: too few VSS commitments")
+	}
 	var C []kyber.Point
 	for _, cB64 := range metadata.VSSCommitments {
-		b, _ := base64.StdEncoding.DecodeString(cB64)
+		b, err := base64.StdEncoding.DecodeString(cB64)
+		if err != nil {
+			return errors.New("corrupt shared vault header: bad commitment encoding")
+		}
 		pt := suite.Point()
-		_ = pt.UnmarshalBinary(b)
+		if err := pt.UnmarshalBinary(b); err != nil {
+			return errors.New("corrupt shared vault header: commitment is not a valid point")
+		}
 		C = append(C, pt)
+	}
+	if len(encodedShares) < len(C) {
+		return fmt.Errorf("this vault needs at least %d shares, got %d", len(C), len(encodedShares))
 	}
 
 	var xs []kyber.Scalar
 	var ys []kyber.Scalar
+	seen := map[int64]bool{}
 
 	for i, shareStr := range encodedShares {
-		parts := strings.Split(shareStr, ".")
+		parts := strings.Split(strings.TrimSpace(shareStr), ".")
 		if len(parts) != 2 {
 			return fmt.Errorf("CRITICAL: Share %d is structurally invalid", i+1)
 		}
 
-		xInt, _ := strconv.ParseInt(parts[0], 10, 64)
+		// Share indexes are 1..n; 0 would be the secret itself, and a
+		// repeated index would divide by zero in the interpolation.
+		xInt, err := strconv.ParseInt(parts[0], 10, 64)
+		if err != nil || xInt < 1 {
+			return fmt.Errorf("CRITICAL: Share %d has an invalid index", i+1)
+		}
+		if seen[xInt] {
+			return fmt.Errorf("CRITICAL: Share %d repeats share index %d", i+1, xInt)
+		}
+		seen[xInt] = true
 		x := suite.Scalar().SetInt64(xInt)
 
-		yBytes, _ := base64.StdEncoding.DecodeString(parts[1])
+		yBytes, err := base64.StdEncoding.DecodeString(parts[1])
+		if err != nil {
+			return fmt.Errorf("CRITICAL: Share %d is structurally invalid", i+1)
+		}
 		y := suite.Scalar()
-		_ = y.UnmarshalBinary(yBytes)
+		if err := y.UnmarshalBinary(yBytes); err != nil {
+			return fmt.Errorf("CRITICAL: Share %d is not a valid scalar", i+1)
+		}
 
 		lhs := suite.Point().Mul(y, nil)
 		rhs := suite.Point().Null()
@@ -272,7 +306,10 @@ func SharedVaultUnlock(in io.Reader, out io.Writer, encodedShares []string) erro
 	secBytes, _ := secret.MarshalBinary()
 	defer crypto.Wipe(secBytes)
 
-	xof, _ := registry.GetXOF(metadata.XOFSuite)
+	xof, err := registry.GetXOF(metadata.XOFSuite)
+	if err != nil {
+		return fmt.Errorf("shared vault names an unsupported XOF: %w", err)
+	}
 
 	// DYNAMIC KEY SIZING
 	msgKey := xof.Derive(secBytes, aead.KeySize())
@@ -304,12 +341,12 @@ func SharedVaultUnlock(in io.Reader, out io.Writer, encodedShares []string) erro
 			line = strings.TrimSpace(line)
 
 			if line == SharedEndBoundary {
-				if len(prevPlaintext) < 2 {
+				data, ok := stripFinalPadding(prevPlaintext)
+				if !ok {
 					loopErr = errors.New("corrupt padding")
 					return
 				}
-				padLen := binary.LittleEndian.Uint16(prevPlaintext[len(prevPlaintext)-2:])
-				decWriter.Write(prevPlaintext[:len(prevPlaintext)-int(padLen)])
+				decWriter.Write(data)
 				break
 			}
 			if line == "" && err == nil {
@@ -320,7 +357,11 @@ func SharedVaultUnlock(in io.Reader, out io.Writer, encodedShares []string) erro
 				return
 			}
 
-			ciphertext, _ := base64.StdEncoding.DecodeString(line)
+			ciphertext, err := base64.StdEncoding.DecodeString(line)
+			if err != nil {
+				loopErr = errors.New("corrupt ciphertext encoding")
+				return
+			}
 			chunkNonce := buildChunkNonce(metadata.Nonce, chunkIndex)
 
 			plaintext, err := aead.Open(msgKey, chunkNonce, ciphertext, nil)
@@ -337,20 +378,7 @@ func SharedVaultUnlock(in io.Reader, out io.Writer, encodedShares []string) erro
 		}
 	}()
 
-	var extractErr error
-	switch metadata.Compression {
-	case "Zstd":
-		zr, _ := zstd.NewReader(decReader)
-		defer zr.Close()
-		_, extractErr = io.Copy(tempFile, zr)
-	case "Gzip":
-		gr, _ := gzip.NewReader(decReader)
-		defer gr.Close()
-		_, extractErr = io.Copy(tempFile, gr)
-	default:
-		_, extractErr = io.Copy(tempFile, decReader)
-	}
-
+	extractErr := decompress(metadata.Compression, decReader, tempFile)
 	if extractErr != nil {
 		return fmt.Errorf("extraction aborted: %v", extractErr)
 	}

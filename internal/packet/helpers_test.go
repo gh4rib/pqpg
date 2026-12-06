@@ -3,6 +3,7 @@ package packet
 import (
 	"bytes"
 	"crypto/rand"
+	"encoding/base64"
 	"os"
 	"path/filepath"
 	"sync"
@@ -39,7 +40,7 @@ func testIdentityDir(name string) string {
 
 // loadTestIdentity returns the keyring and public profile of a test identity.
 // Each call returns fresh copies, so a test may modify them.
-func loadTestIdentity(t *testing.T, name string) (*identity.Keyring, *identity.Profile) {
+func loadTestIdentity(t testing.TB, name string) (*identity.Keyring, *identity.Profile) {
 	t.Helper()
 	v, ok := testIdentityCache.Load(name)
 	if !ok {
@@ -62,7 +63,7 @@ func loadTestIdentity(t *testing.T, name string) (*identity.Keyring, *identity.P
 }
 
 // newTestStore opens an empty session store with a random master key.
-func newTestStore(t *testing.T) *identity.SessionStore {
+func newTestStore(t testing.TB) *identity.SessionStore {
 	t.Helper()
 	key := make([]byte, 32)
 	if _, err := rand.Read(key); err != nil {
@@ -103,6 +104,8 @@ func readFixture(t *testing.T, name string) []byte {
 	}
 	return b
 }
+
+func b64(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }
 
 // payloadSizes covers the empty input and both sides of the chunk boundary.
 var payloadSizes = []int{0, 1, 100, ChunkSize - 1, ChunkSize, ChunkSize + 1, 2 * ChunkSize, 2*ChunkSize + 7}
