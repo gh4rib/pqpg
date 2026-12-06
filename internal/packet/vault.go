@@ -20,12 +20,62 @@ import (
 	"golang.org/x/crypto/hkdf"
 )
 
+// VaultMetadata is the cleartext header of a personal vault file.
+//
+// Version 2 (VaultVersion) always ends the payload with a chunk that carries
+// the padding. Version 1 files have no "v" field and omit that chunk when the
+// (compressed) data is an exact multiple of ChunkSize; see VaultOpen.
 type VaultMetadata struct {
+	Version     int    `json:"v,omitempty"`
 	AEADSuite   string `json:"aead_suite"`
 	Compression string `json:"compression"`
 	XOFSuite    string `json:"xof_suite"`
 	Nonce       []byte `json:"nonce"`
 	Salt        []byte `json:"salt"`
+}
+
+// VaultVersion is the vault format VaultSeal writes.
+const VaultVersion = 2
+
+// finalPadLen returns the padding the sealer appends after n bytes of final
+// data: enough to reach a multiple of 4096, and at least 2 bytes so it can
+// hold its own length.
+func finalPadLen(n int) int {
+	p := 4096 - (n % 4096)
+	if p < 2 {
+		p += 4096
+	}
+	return p
+}
+
+// stripFinalPadding removes the padding from the last decrypted chunk. It
+// returns false when the trailing length field is not one the sealer could
+// have written for this chunk.
+func stripFinalPadding(chunk []byte) ([]byte, bool) {
+	if len(chunk) < 2 {
+		return nil, false
+	}
+	p := int(binary.LittleEndian.Uint16(chunk[len(chunk)-2:]))
+	if p < 2 || p > len(chunk) || finalPadLen(len(chunk)-p) != p {
+		return nil, false
+	}
+	return chunk[:len(chunk)-p], true
+}
+
+// VaultInfo describes a vault that VaultOpen opened.
+type VaultInfo struct {
+	// Version is the vault format version.
+	Version int
+	// RecoveredEnd is set for a version 1 vault whose data was an exact
+	// multiple of ChunkSize. PQPG before version 2 cut a few bytes off the
+	// end of such vaults when opening them; VaultOpen now returns the whole
+	// last chunk.
+	RecoveredEnd bool
+	// AmbiguousEnd is set for a version 1 vault whose last chunk is exactly
+	// ChunkSize long and ends in bytes that look like valid padding. The
+	// padding is removed, but if the data was an exact multiple of ChunkSize
+	// those bytes were data (about 1 in 16 such vaults).
+	AmbiguousEnd bool
 }
 
 // deriveVaultKey uses HKDF to guarantee that even fixed-length hashes (like SHA3-512)
@@ -57,6 +107,7 @@ func VaultSeal(in io.Reader, out io.Writer, myKr *identity.Keyring, compression 
 	_, _ = io.ReadFull(rand.Reader, baseNonce)
 
 	metadata := VaultMetadata{
+		Version:     VaultVersion,
 		AEADSuite:   myKr.Profile.AEADSuite,
 		XOFSuite:    myKr.Profile.XOFSuite,
 		Compression: compression,
@@ -87,47 +138,37 @@ func VaultSeal(in io.Reader, out io.Writer, myKr *identity.Keyring, compression 
 		}
 	}()
 
+	// Every chunk but the last is ChunkSize bytes of data. The last chunk
+	// holds the remaining 0..ChunkSize-1 bytes followed by the padding, so a
+	// payload whose size is a multiple of ChunkSize ends with a chunk that
+	// is only padding.
 	buf := make([]byte, ChunkSize)
-	var chunkIndex uint64 = 0
-
+	var chunkIndex uint64
 	for {
 		n, readErr := io.ReadFull(compReader, buf)
-		if n > 0 {
-			if readErr == io.EOF || readErr == io.ErrUnexpectedEOF {
-				padLen := 4096 - (n % 4096)
-				if padLen < 2 {
-					padLen += 4096
-				}
-
-				padBuf := make([]byte, padLen)
-				_, _ = io.ReadFull(rand.Reader, padBuf)
-				binary.LittleEndian.PutUint16(padBuf[padLen-2:], uint16(padLen))
-
-				finalPlaintext := append(buf[:n], padBuf...)
-				chunkNonce := buildChunkNonce(baseNonce, chunkIndex)
-				ciphertext, errSeal := aead.Seal(vaultKey, chunkNonce, finalPlaintext, nil)
-				if errSeal != nil {
-					return fmt.Errorf("chunk encryption failed: %w", errSeal)
-				}
-
-				fmt.Fprintf(out, "%s\n", base64.StdEncoding.EncodeToString(ciphertext))
-				break
-			} else {
-				chunkNonce := buildChunkNonce(baseNonce, chunkIndex)
-				ciphertext, errSeal := aead.Seal(vaultKey, chunkNonce, buf[:n], nil)
-				if errSeal != nil {
-					return fmt.Errorf("chunk encryption failed: %w", errSeal)
-				}
-
-				fmt.Fprintf(out, "%s\n", base64.StdEncoding.EncodeToString(ciphertext))
-				chunkIndex++
-			}
-		}
-		if readErr == io.EOF {
-			break
-		}
-		if readErr != nil && readErr != io.ErrUnexpectedEOF {
+		if readErr != nil && readErr != io.EOF && readErr != io.ErrUnexpectedEOF {
 			return readErr
+		}
+		final := readErr != nil // io.EOF or io.ErrUnexpectedEOF: n < ChunkSize
+		plaintext := buf[:n]
+		if final {
+			padLen := finalPadLen(n)
+			padBuf := make([]byte, padLen)
+			if _, err := io.ReadFull(rand.Reader, padBuf); err != nil {
+				return fmt.Errorf("padding: %w", err)
+			}
+			binary.LittleEndian.PutUint16(padBuf[padLen-2:], uint16(padLen)) // #nosec G115 -- finalPadLen is 2..4097
+			plaintext = append(plaintext, padBuf...)
+		}
+
+		ciphertext, errSeal := aead.Seal(vaultKey, buildChunkNonce(baseNonce, chunkIndex), plaintext, nil)
+		if errSeal != nil {
+			return fmt.Errorf("chunk encryption failed: %w", errSeal)
+		}
+		fmt.Fprintf(out, "%s\n", base64.StdEncoding.EncodeToString(ciphertext))
+		chunkIndex++
+		if final {
+			break
 		}
 	}
 
@@ -135,14 +176,16 @@ func VaultSeal(in io.Reader, out io.Writer, myKr *identity.Keyring, compression 
 	return nil
 }
 
-func VaultOpen(in io.Reader, out io.Writer, myKr *identity.Keyring) error {
+// VaultOpen decrypts a personal vault sealed with myKr and writes the data to
+// out. Output is written only after every chunk has authenticated.
+func VaultOpen(in io.Reader, out io.Writer, myKr *identity.Keyring) (info VaultInfo, err error) {
 	registry := crypto.NewRegistry()
 	reader := bufio.NewReader(in)
 
 	for {
 		line, err := reader.ReadString('\n')
 		if err != nil {
-			return errors.New("invalid vault file")
+			return info, errors.New("invalid vault file")
 		}
 		if strings.TrimSpace(line) == VaultHeaderBoundary {
 			break
@@ -153,17 +196,26 @@ func VaultOpen(in io.Reader, out io.Writer, myKr *identity.Keyring) error {
 	metaBytes, _ := base64.StdEncoding.DecodeString(strings.TrimSpace(metaB64))
 	var metadata VaultMetadata
 	if err := json.Unmarshal(metaBytes, &metadata); err != nil {
-		return err
+		return info, err
+	}
+
+	switch metadata.Version {
+	case 0:
+		info.Version = 1
+	case VaultVersion:
+		info.Version = VaultVersion
+	default:
+		return info, fmt.Errorf("unsupported vault version %d", metadata.Version)
 	}
 
 	payloadBoundary, _ := reader.ReadString('\n')
 	if strings.TrimSpace(payloadBoundary) != VaultPayloadBoundary {
-		return errors.New("invalid vault structure")
+		return info, errors.New("invalid vault structure")
 	}
 
 	aead, err := registry.GetAEAD(metadata.AEADSuite)
 	if err != nil {
-		return err
+		return info, err
 	}
 
 	// DYNAMIC HKDF KEY EXPANSION
@@ -172,7 +224,7 @@ func VaultOpen(in io.Reader, out io.Writer, myKr *identity.Keyring) error {
 
 	tempFile, err := os.CreateTemp("", "pqpg-vault-buffer-*")
 	if err != nil {
-		return fmt.Errorf("failed to allocate secure buffer: %v", err)
+		return info, fmt.Errorf("failed to allocate secure buffer: %v", err)
 	}
 
 	tempFileName := tempFile.Name()
@@ -196,12 +248,23 @@ func VaultOpen(in io.Reader, out io.Writer, myKr *identity.Keyring) error {
 			line = strings.TrimSpace(line)
 
 			if line == VaultEndBoundary {
-				if len(prevPlaintext) < 2 {
-					loopErr = errors.New("corrupt padding")
+				data, ok := stripFinalPadding(prevPlaintext)
+				switch {
+				case info.Version == 1 && len(prevPlaintext) == ChunkSize && !ok:
+					// Version 1 wrote no padding chunk after a full
+					// last chunk: it is all data.
+					data = prevPlaintext
+					info.RecoveredEnd = true
+				case info.Version == 1 && len(prevPlaintext) == ChunkSize:
+					info.AmbiguousEnd = true
+				case info.Version == 1 && prevPlaintext == nil:
+					// A version 1 vault of empty data has no chunks.
+					data = nil
+				case !ok:
+					loopErr = errors.New("corrupt vault: invalid final padding")
 					return
 				}
-				padLen := binary.LittleEndian.Uint16(prevPlaintext[len(prevPlaintext)-2:])
-				decWriter.Write(prevPlaintext[:len(prevPlaintext)-int(padLen)])
+				decWriter.Write(data)
 				break
 			}
 			if line == "" && err == nil {
@@ -244,13 +307,13 @@ func VaultOpen(in io.Reader, out io.Writer, myKr *identity.Keyring) error {
 	}
 
 	if extractErr != nil {
-		return fmt.Errorf("extraction aborted: %v", extractErr)
+		return info, fmt.Errorf("extraction aborted: %v", extractErr)
 	}
 
 	_, err = tempFile.Seek(0, 0)
 	if err != nil {
-		return err
+		return info, err
 	}
 	_, errOut := io.Copy(out, tempFile)
-	return errOut
+	return info, errOut
 }

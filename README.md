@@ -27,6 +27,7 @@ PQPG operates as a **One-Shot Encrypted & Signed File Transfer (sealed sender, n
 | Format | Current | Older files |
 | --- | --- | --- |
 | File transfer envelope (`.pqc`) | v2: the inner-header key and the payload key are both derived from the message key in one XOF call | v1 files still open, with a warning. v1 encrypted the payload with a fixed key anyone can compute (the XOF of an empty string), so treat the contents of any v1 file as exposed. The sender's signature still holds. |
+| Personal vault | v2: the payload always ends with a chunk that carries the padding | v1 vaults still open. v1 left out that chunk when the (compressed) data was an exact multiple of 64 KiB, and older PQPG then cut bytes off the end on opening. PQPG now restores the full data, and warns in the rare case (about 1 in 16 such vaults) where it cannot tell. |
 
 The Double Ratchet messaging mode has been removed. Its messages can no longer be opened, and opening an older `sessions.db` deletes the stored ratchet state. The address book and replay cache in `sessions.db` are kept.
 
