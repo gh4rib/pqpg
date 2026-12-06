@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"go.etcd.io/bbolt"
@@ -96,8 +97,13 @@ func (s *SessionStore) CheckAndCacheMessage(msgID []byte) error {
 	})
 }
 
-// ImportContact AES-GCM encrypts a public profile and stores it in the Address Book bucket.
+// ImportContact verifies the profile's fingerprint, then AES-GCM encrypts the
+// profile and stores it in the address book under its blinded fingerprint.
+// A profile with a forged fingerprint is refused (ErrFingerprintMismatch).
 func (s *SessionStore) ImportContact(prof *Profile) error {
+	if err := prof.VerifyFingerprint(); err != nil {
+		return err
+	}
 	plaintext, err := json.Marshal(prof)
 	if err != nil {
 		return err
@@ -127,9 +133,25 @@ func (s *SessionStore) ImportContact(prof *Profile) error {
 	})
 }
 
-// ListContacts decrypts all profiles currently saved in the Address Book.
+// InvalidContactsError reports address book entries that ListContacts left
+// out: entries that would not decrypt, and profiles whose fingerprint does
+// not match their contents (imported before fingerprints were checked).
+type InvalidContactsError struct {
+	Unreadable int
+	Forged     []string // profile names
+}
+
+func (e *InvalidContactsError) Error() string {
+	return fmt.Sprintf("address book: %d unreadable entries, %d profiles with a forged fingerprint (%s)",
+		e.Unreadable, len(e.Forged), strings.Join(e.Forged, ", "))
+}
+
+// ListContacts decrypts the address book and returns the profiles whose
+// fingerprint verifies. If any entry was left out it also returns an
+// *InvalidContactsError, together with the valid contacts.
 func (s *SessionStore) ListContacts() ([]Profile, error) {
 	var contacts []Profile
+	invalid := &InvalidContactsError{}
 
 	err := s.db.View(func(tx *bbolt.Tx) error {
 		b := tx.Bucket(BucketAddressBook)
@@ -147,20 +169,34 @@ func (s *SessionStore) ListContacts() ([]Profile, error) {
 
 		for k, v := c.First(); k != nil; k, v = c.Next() {
 			if len(v) < gcm.NonceSize() {
+				invalid.Unreadable++
 				continue
 			}
 			nonce, actualCiphertext := v[:gcm.NonceSize()], v[gcm.NonceSize():]
 			plaintext, err := gcm.Open(nil, nonce, actualCiphertext, nil)
 			if err != nil {
+				invalid.Unreadable++
 				continue
-			} // Skip corrupt entries silently
+			}
 
 			var prof Profile
-			if err := json.Unmarshal(plaintext, &prof); err == nil {
-				contacts = append(contacts, prof)
+			if err := json.Unmarshal(plaintext, &prof); err != nil {
+				invalid.Unreadable++
+				continue
 			}
+			if err := prof.VerifyFingerprint(); err != nil {
+				invalid.Forged = append(invalid.Forged, prof.Name)
+				continue
+			}
+			contacts = append(contacts, prof)
 		}
 		return nil
 	})
-	return contacts, err
+	if err != nil {
+		return nil, err
+	}
+	if invalid.Unreadable > 0 || len(invalid.Forged) > 0 {
+		return contacts, invalid
+	}
+	return contacts, nil
 }

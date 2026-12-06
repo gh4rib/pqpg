@@ -46,6 +46,11 @@ func readInput(reader *bufio.Reader) string {
 // selectContact gracefully handles the Address Book UX, allowing fallback to manual path entry.
 func selectContact(reader *bufio.Reader, sessionStore *identity.SessionStore, role string) (*identity.Profile, error) {
 	contacts, err := sessionStore.ListContacts()
+	var invalid *identity.InvalidContactsError
+	if errors.As(err, &invalid) {
+		fmt.Printf("[!] WARNING: %v. They are hidden; re-import those contacts from a trusted copy.\n", invalid)
+		err = nil
+	}
 	if err != nil || len(contacts) == 0 {
 		fmt.Println("[-] Address book is empty.")
 		fmt.Printf("Enter path to %s'S public folder manually (e.g., ./keys_bob/public): ", role)

@@ -3,6 +3,7 @@ package identity
 import (
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -70,6 +71,33 @@ func (p *Profile) CalculateFingerprint() (string, error) {
 	}
 
 	return strings.Join(blocks, " "), nil
+}
+
+// ErrFingerprintMismatch means a profile's stored fingerprint is not the one
+// its own keys, name and suites produce: the file was edited or forged.
+var ErrFingerprintMismatch = errors.New("profile fingerprint does not match its keys")
+
+// VerifyFingerprint recomputes the fingerprint from the profile's name,
+// email, comment, KEM and DSA suites and public keys, using its XOF suite,
+// and checks it against the stored Fingerprint. Changing any of those
+// fields, including the XOF suite, changes the result. AEADSuite is not
+// covered.
+//
+// Profiles written before fingerprints existed have none; their fingerprint
+// is filled in, since they make no claim that could be false.
+func (p *Profile) VerifyFingerprint() error {
+	fp, err := p.CalculateFingerprint()
+	if err != nil {
+		return fmt.Errorf("cannot verify profile fingerprint: %w", err)
+	}
+	if p.Fingerprint == "" {
+		p.Fingerprint = fp
+		return nil
+	}
+	if p.Fingerprint != fp {
+		return fmt.Errorf("%w (profile %q)", ErrFingerprintMismatch, p.Name)
+	}
+	return nil
 }
 
 // GenerateIdentity creates a new post-quantum identity, signs the context, and saves it to disk.
@@ -183,7 +211,9 @@ func LoadKeyring(privDir string, passphrase string) (*Keyring, error) {
 	}, nil
 }
 
-// LoadProfile reads a public identity from disk.
+// LoadProfile reads a public identity from pubDir/profile.json and verifies
+// its fingerprint (see VerifyFingerprint). A profile whose fingerprint does
+// not match its contents is rejected with ErrFingerprintMismatch.
 func LoadProfile(pubDir string) (*Profile, error) {
 	profBytes, err := os.ReadFile(filepath.Join(pubDir, "profile.json"))
 	if err != nil {
@@ -191,6 +221,9 @@ func LoadProfile(pubDir string) (*Profile, error) {
 	}
 	var prof Profile
 	if err := json.Unmarshal(profBytes, &prof); err != nil {
+		return nil, err
+	}
+	if err := prof.VerifyFingerprint(); err != nil {
 		return nil, err
 	}
 	return &prof, nil

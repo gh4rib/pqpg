@@ -183,7 +183,7 @@ Generate a cryptographic profile. The **Core Engine** offers a 120-suite selecti
 
 #### 2. Encrypted & Signed File Transfer (Options 3 and 4)
 
-Encrypt a file or a whole directory (bundled into a `.tar.gz` first) for a contact from your address book, and sign it. Each file is a one-shot envelope: the engine encapsulates a fresh secret to the recipient's identity KEM key and derives the header and payload keys from it. There is no forward secrecy: anyone who later obtains the recipient's private key can decrypt old files.
+Encrypt a file or a whole directory (bundled into a `.tar.gz` first) for a contact from your address book, and sign it. PQPG recomputes each profile's fingerprint whenever it imports or loads one, and refuses profiles whose stored fingerprint does not match their keys. Compare a contact's fingerprint with them over another channel before importing it. The fingerprint does not cover the profile's AEAD choice. Each file is a one-shot envelope: the engine encapsulates a fresh secret to the recipient's identity KEM key and derives the header and payload keys from it. There is no forward secrecy: anyone who later obtains the recipient's private key can decrypt old files.
 
 #### 3. Personal Post-Quantum Vault
 

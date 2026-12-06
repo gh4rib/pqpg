@@ -2,6 +2,7 @@ package identity
 
 import (
 	"bytes"
+	"errors"
 	"path/filepath"
 	"testing"
 	"time"
@@ -21,8 +22,7 @@ func TestOpenSessionStoreDropsRatchetBucket(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	prof := &Profile{Name: "carol", Fingerprint: "AAAA BBBB"}
-	if err := s.ImportContact(prof); err != nil {
+	if err := s.ImportContact(testProfile(t, "erin")); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.CheckAndCacheMessage([]byte("message-1")); err != nil {
@@ -64,7 +64,7 @@ func TestOpenSessionStoreDropsRatchetBucket(t *testing.T) {
 	}
 
 	contacts, err := s.ListContacts()
-	if err != nil || len(contacts) != 1 || contacts[0].Name != "carol" {
+	if err != nil || len(contacts) != 1 || contacts[0].Name != "erin" {
 		t.Fatalf("address book after reopen: %v, %+v", err, contacts)
 	}
 	if err := s.CheckAndCacheMessage([]byte("message-1")); err == nil {
@@ -81,7 +81,7 @@ func TestSessionStoreWrongKeyCannotReadContacts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.ImportContact(&Profile{Name: "dave", Fingerprint: "CCCC"}); err != nil {
+	if err := s.ImportContact(testProfile(t, "frank")); err != nil {
 		t.Fatal(err)
 	}
 	s.Close()
@@ -92,8 +92,9 @@ func TestSessionStoreWrongKeyCannotReadContacts(t *testing.T) {
 	}
 	defer s.Close()
 	contacts, err := s.ListContacts()
-	if err != nil {
-		t.Fatal(err)
+	var invalid *InvalidContactsError
+	if !errors.As(err, &invalid) || invalid.Unreadable != 1 {
+		t.Fatalf("ListContacts error = %v, want one unreadable entry", err)
 	}
 	if len(contacts) != 0 {
 		t.Fatalf("a different master key decrypted %d contacts", len(contacts))
