@@ -22,7 +22,11 @@ PQPG operates as a **One-Shot Encrypted & Signed File Transfer (sealed sender, n
 
 ---
 
-## Removed: Double Ratchet Messaging
+## File Format Versions
+
+| Format | Current | Older files |
+| --- | --- | --- |
+| File transfer envelope (`.pqc`) | v2: the inner-header key and the payload key are both derived from the message key in one XOF call | v1 files still open, with a warning. v1 encrypted the payload with a fixed key anyone can compute (the XOF of an empty string), so treat the contents of any v1 file as exposed. The sender's signature still holds. |
 
 The Double Ratchet messaging mode has been removed. Its messages can no longer be opened, and opening an older `sessions.db` deletes the stored ratchet state. The address book and replay cache in `sessions.db` are kept.
 
@@ -71,7 +75,7 @@ pqc-messenger/
 │   │   ├── rollback.go           # Hardware-safe atomic AES-GCM Canary state guard
 │   │   └── session.go            # AES-GCM encrypted BoltDB: address book and anti-replay cache
 │   └── packet/
-│       ├── envelope.go           # Envelope headers and shared helpers
+│       ├── envelope.go           # Envelope headers, versioning and key derivation
 │       ├── stateless.go          # One-shot sealed-sender file transfer (seal/open)
 │       └── vault.go              # Personal vault (seal/open)
 ├── liboqs/                       # liboqs 0.16.0 source tree

@@ -221,7 +221,7 @@ func handleStatelessReceive(reader *bufio.Reader) {
 	}
 
 	fmt.Println("[*] Engaging Stateless Decryption Engine with Anti-Replay Memory...")
-	err = packet.StatelessOpen(inFile, outFile, sessionStore, receiverKr, senderProf)
+	info, err := packet.StatelessOpen(inFile, outFile, sessionStore, receiverKr, senderProf)
 	outFile.Close()
 
 	// Explicitly release the BoltDB file lock in the RAM disk
@@ -233,6 +233,13 @@ func handleStatelessReceive(reader *bufio.Reader) {
 		fmt.Printf("[-] CRITICAL: Verification or Decryption failed. File Purged. Reason: %v\n", err)
 		fmt.Println("[-] Phantom RAM-disk discarded. Persistent state rollback successful.")
 		return
+	}
+
+	if info.Version < packet.EnvelopeVersion {
+		fmt.Println("\n[!] WARNING: this file uses envelope format v1.")
+		fmt.Println("    PQPG versions before the v2 format encrypted the file contents with a")
+		fmt.Println("    fixed, publicly computable key. The sender is authentic and the file")
+		fmt.Println("    is intact, but treat its contents as readable by anyone who saw it.")
 	}
 
 	// =========================================================================

@@ -9,10 +9,11 @@ import (
 	"testing"
 
 	"github.com/gh4rib/pqpg/internal/identity"
+	"golang.org/x/crypto/sha3"
 )
 
-// The test identities live in testdata/ids so that files encrypted to them
-// can be kept as fixtures. They protect nothing: their passphrase is below.
+// The test identities live in testdata/ids so that the legacy fixtures in
+// testdata/ stay openable. They protect nothing: their passphrase is below.
 // Regenerate them (which invalidates every fixture) with
 //
 //	PQPG_REGEN_TEST_IDS=1 go test -run TestRegenerateTestIdentities ./internal/packet/
@@ -80,6 +81,25 @@ func randomBytes(t *testing.T, n int) []byte {
 	b := make([]byte, n)
 	if _, err := rand.Read(b); err != nil {
 		t.Fatal(err)
+	}
+	return b
+}
+
+// fixturePlaintext returns n deterministic bytes, so the legacy fixtures in
+// testdata/ need not store their plaintext.
+func fixturePlaintext(n int) []byte {
+	out := make([]byte, n)
+	h := sha3.NewShake256()
+	h.Write([]byte("pqpg-legacy-fixture-plaintext"))
+	h.Read(out)
+	return out
+}
+
+func readFixture(t *testing.T, name string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("testdata", name))
+	if err != nil {
+		t.Fatalf("read fixture: %v", err)
 	}
 	return b
 }

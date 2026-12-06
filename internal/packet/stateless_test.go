@@ -20,9 +20,14 @@ func sealStateless(t *testing.T, from *identity.Keyring, to *identity.Profile, d
 }
 
 func openStateless(store *identity.SessionStore, me *identity.Keyring, sender *identity.Profile, envelope []byte) ([]byte, error) {
+	got, _, err := openStatelessInfo(store, me, sender, envelope)
+	return got, err
+}
+
+func openStatelessInfo(store *identity.SessionStore, me *identity.Keyring, sender *identity.Profile, envelope []byte) ([]byte, OpenInfo, error) {
 	var out bytes.Buffer
-	err := StatelessOpen(bytes.NewReader(envelope), &out, store, me, sender)
-	return out.Bytes(), err
+	info, err := StatelessOpen(bytes.NewReader(envelope), &out, store, me, sender)
+	return out.Bytes(), info, err
 }
 
 func TestStatelessRoundTrip(t *testing.T) {

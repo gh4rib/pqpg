@@ -47,14 +47,10 @@ func StatelessSeal(in io.Reader, out io.Writer, myKr *identity.Keyring, receiver
 		return err
 	}
 
-	ratchetXOF, _ := registry.GetXOF(receiverProf.XOFSuite)
-	ratchetXOF.Write([]byte("PQPG-SealedSender-Keys"))
-	ratchetXOF.Write(messageKey)
-
-	// DYNAMIC KEY SIZING
-	headerKey := ratchetXOF.Derive(nil, aead.KeySize())
-	payloadKey := ratchetXOF.Derive(nil, aead.KeySize())
-
+	headerKey, payloadKey, err := deriveEnvelopeKeys(EnvelopeVersion, receiverProf.XOFSuite, messageKey, aead.KeySize())
+	if err != nil {
+		return err
+	}
 	defer crypto.Wipe(headerKey)
 	defer crypto.Wipe(payloadKey)
 
@@ -64,10 +60,10 @@ func StatelessSeal(in io.Reader, out io.Writer, myKr *identity.Keyring, receiver
 	_, _ = io.ReadFull(rand.Reader, innerNonce)
 
 	outer := OuterMetadata{
+		Version:        EnvelopeVersion,
 		MessageID:      msgID,
 		KEMCiphertext:  ct,
 		TargetKeyHint:  deriveKeyHint(receiverProf.KEMPubKey, receiverProf.XOFSuite),
-		MessageNumber:  0,
 		OuterAEADSuite: receiverProf.AEADSuite,
 		OuterXOFSuite:  receiverProf.XOFSuite,
 		OuterNonce:     outerNonce,
@@ -194,14 +190,27 @@ func StatelessSeal(in io.Reader, out io.Writer, myKr *identity.Keyring, receiver
 	return nil
 }
 
-func StatelessOpen(in io.Reader, out io.Writer, sessionStore *identity.SessionStore, receiverKr *identity.Keyring, senderProf *identity.Profile) error {
+// OpenInfo describes an envelope that StatelessOpen opened.
+type OpenInfo struct {
+	// Version is the envelope format version. Version 1 envelopes used a
+	// constant payload key (see deriveEnvelopeKeys): their contents must be
+	// treated as exposed to anyone who saw the file.
+	Version int
+}
+
+// StatelessOpen decrypts and verifies an envelope from senderProf to
+// receiverKr and writes the plaintext to out. Nothing is written to out
+// unless the inner header authenticates and the sender's signature over the
+// whole envelope verifies. The message ID is recorded in sessionStore's
+// replay cache, and an envelope whose ID is already there is rejected.
+func StatelessOpen(in io.Reader, out io.Writer, sessionStore *identity.SessionStore, receiverKr *identity.Keyring, senderProf *identity.Profile) (info OpenInfo, err error) {
 	registry := crypto.NewRegistry()
 	reader := bufio.NewReader(in)
 
 	for {
 		line, err := reader.ReadString('\n')
 		if err != nil {
-			return errors.New("invalid file: missing outer boundary")
+			return info, errors.New("invalid file: missing outer boundary")
 		}
 		if strings.TrimSpace(line) == OuterHeaderBoundary {
 			break
@@ -211,46 +220,65 @@ func StatelessOpen(in io.Reader, out io.Writer, sessionStore *identity.SessionSt
 	outerB64, _ := reader.ReadString('\n')
 	outerBytes, err := base64.StdEncoding.DecodeString(strings.TrimSpace(outerB64))
 	if err != nil {
-		return errors.New("corrupt outer base64 encoding")
+		return info, errors.New("corrupt outer base64 encoding")
 	}
 
 	var outer OuterMetadata
 	if err := json.Unmarshal(outerBytes, &outer); err != nil {
-		return err
+		return info, err
 	}
 
-	if !outer.IsStateless {
-		return errors.New("unsupported envelope: this is a Double Ratchet message, and Double Ratchet support was removed")
+	// Version 1 envelopes have no "v" field. Version 1 Double Ratchet
+	// envelopes (is_stateless false) are no longer supported.
+	version := outer.Version
+	if version == 0 {
+		version = 1
+		if !outer.IsStateless {
+			return info, errors.New("unsupported envelope: this is a Double Ratchet message, and Double Ratchet support was removed")
+		}
+	}
+	if version != 1 && version != EnvelopeVersion {
+		return info, fmt.Errorf("unsupported envelope version %d", version)
+	}
+	info.Version = version
+
+	// The outer header is not authenticated yet: check the suite names it
+	// carries before using them, so an unknown name is an error, not a crash.
+	if _, err := registry.GetXOF(outer.OuterXOFSuite); err != nil {
+		return info, fmt.Errorf("envelope names an unsupported XOF: %w", err)
+	}
+	if _, err := registry.GetAEAD(outer.OuterAEADSuite); err != nil {
+		return info, fmt.Errorf("envelope names an unsupported AEAD: %w", err)
 	}
 
 	if err := sessionStore.CheckAndCacheMessage(outer.MessageID); err != nil {
-		return err
+		return info, err
 	}
 
 	expectedHint := deriveKeyHint(receiverKr.Profile.KEMPubKey, outer.OuterXOFSuite)
 
 	if subtle.ConstantTimeCompare(outer.TargetKeyHint, expectedHint) != 1 {
-		return errors.New("CRITICAL: Envelope targets an unknown or expired public key. Are you trying to open a file sent to someone else?")
+		return info, errors.New("CRITICAL: Envelope targets an unknown or expired public key. Are you trying to open a file sent to someone else?")
 	}
 
 	innerBoundary, _ := reader.ReadString('\n')
 	if strings.TrimSpace(innerBoundary) != InnerHeaderBoundary {
-		return errors.New("invalid file structure: expected inner metadata boundary")
+		return info, errors.New("invalid file structure: expected inner metadata boundary")
 	}
 
 	innerCipherB64, _ := reader.ReadString('\n')
 	innerCiphertext, err := base64.StdEncoding.DecodeString(strings.TrimSpace(innerCipherB64))
 	if err != nil {
-		return errors.New("corrupt inner base64 encoding")
+		return info, errors.New("corrupt inner base64 encoding")
 	}
 
 	kem, err := registry.GetKEM(receiverKr.Profile.KEMSuite)
 	if err != nil {
-		return err
+		return info, err
 	}
 	ss, err := kem.Decapsulate(outer.KEMCiphertext, receiverKr.KEMPrivKey)
 	if err != nil {
-		return errors.New("decapsulation failed: possible tampering")
+		return info, errors.New("decapsulation failed: possible tampering")
 	}
 	defer crypto.Wipe(ss)
 
@@ -262,41 +290,38 @@ func StatelessOpen(in io.Reader, out io.Writer, sessionStore *identity.SessionSt
 
 	aead, err := registry.GetAEAD(outer.OuterAEADSuite)
 	if err != nil {
-		return err
+		return info, err
 	}
 
-	ratchetXOF, _ := registry.GetXOF(outer.OuterXOFSuite)
-	ratchetXOF.Write([]byte("PQPG-SealedSender-Keys"))
-	ratchetXOF.Write(messageKey)
-
-	headerKey := ratchetXOF.Derive(nil, aead.KeySize())
-	payloadKey := ratchetXOF.Derive(nil, aead.KeySize())
-
+	headerKey, payloadKey, err := deriveEnvelopeKeys(version, outer.OuterXOFSuite, messageKey, aead.KeySize())
+	if err != nil {
+		return info, err
+	}
 	defer crypto.Wipe(headerKey)
 	defer crypto.Wipe(payloadKey)
 
 	innerPadded, err := aead.Open(headerKey, outer.OuterNonce, innerCiphertext, outerBytes)
 	if err != nil {
-		return errors.New("CRITICAL: Sealed Sender Authentication Failed. Envelope tampered")
+		return info, errors.New("CRITICAL: Sealed Sender Authentication Failed. Envelope tampered")
 	}
 
 	innerJSON, err := unpadInnerHeader(innerPadded)
 	if err != nil {
-		return err
+		return info, err
 	}
 
 	var inner InnerMetadata
 	if err := json.Unmarshal(innerJSON, &inner); err != nil {
-		return err
+		return info, err
 	}
 
 	if inner.SenderName != senderProf.Name {
-		return fmt.Errorf("CRITICAL: Identity mismatch. Envelope sealed by '%s', but evaluated against '%s'", inner.SenderName, senderProf.Name)
+		return info, fmt.Errorf("CRITICAL: Identity mismatch. Envelope sealed by '%s', but evaluated against '%s'", inner.SenderName, senderProf.Name)
 	}
 
 	payloadBoundary, _ := reader.ReadString('\n')
 	if strings.TrimSpace(payloadBoundary) != PayloadBoundary {
-		return errors.New("invalid file structure: expected payload boundary")
+		return info, errors.New("invalid file structure: expected payload boundary")
 	}
 
 	fiatShamirXOF, _ := registry.GetXOF(outer.OuterXOFSuite)
@@ -306,7 +331,7 @@ func StatelessOpen(in io.Reader, out io.Writer, sessionStore *identity.SessionSt
 
 	tempFile, err := os.CreateTemp("", "pqpg-secure-buffer-*")
 	if err != nil {
-		return fmt.Errorf("failed to allocate secure buffer: %v", err)
+		return info, fmt.Errorf("failed to allocate secure buffer: %v", err)
 	}
 
 	tempFileName := tempFile.Name()
@@ -393,13 +418,13 @@ func StatelessOpen(in io.Reader, out io.Writer, sessionStore *identity.SessionSt
 	}
 
 	if extractErr != nil {
-		return fmt.Errorf("extraction aborted: %v", extractErr)
+		return info, fmt.Errorf("extraction aborted: %v", extractErr)
 	}
 
 	_, err = tempFile.Seek(0, 0)
 	if err != nil {
-		return err
+		return info, err
 	}
 	_, errOut := io.Copy(out, tempFile)
-	return errOut
+	return info, errOut
 }
