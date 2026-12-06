@@ -211,6 +211,21 @@ func LoadKeyring(privDir string, passphrase string) (*Keyring, error) {
 	}, nil
 }
 
+// SaveKeyring re-encrypts kr's private keys under passphrase with its
+// profile's AEAD and replaces privDir/private_key.asc durably (see
+// writeFileAtomic): when SaveKeyring returns nil, the new key state is on
+// disk. Stateful signing calls it before releasing a signature.
+func SaveKeyring(privDir string, kr *Keyring, passphrase string) error {
+	armored, err := EncryptAndArmorKeys(kr.KEMPrivKey, kr.DSAPrivKey, passphrase, kr.Profile.AEADSuite)
+	if err != nil {
+		return fmt.Errorf("re-encrypt private keys: %w", err)
+	}
+	if err := writeFileAtomic(filepath.Join(privDir, "private_key.asc"), []byte(armored), 0600); err != nil {
+		return fmt.Errorf("write private key state: %w", err)
+	}
+	return nil
+}
+
 // LoadProfile reads a public identity from pubDir/profile.json and verifies
 // its fingerprint (see VerifyFingerprint). A profile whose fingerprint does
 // not match its contents is rejected with ErrFingerprintMismatch.

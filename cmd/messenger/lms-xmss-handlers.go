@@ -2,14 +2,13 @@ package main
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
 
-	"github.com/gh4rib/pqpg/internal/crypto"
 	"github.com/gh4rib/pqpg/internal/identity"
 	"github.com/gh4rib/pqpg/internal/packet"
-	"github.com/gh4rib/pqpg/internal/phantom"
 )
 
 func handleStatefulDetachedSign(reader *bufio.Reader) {
@@ -19,135 +18,78 @@ func handleStatefulDetachedSign(reader *bufio.Reader) {
 	fmt.Print("Enter Passphrase to unlock your private key: ")
 	passphrase := readInput(reader)
 
-	// =========================================================================
-	// THE PHANTOM PIPELINE INITIATION
-	// =========================================================================
-	fmt.Println("\n[*] Negotiating ephemeral tmpfs mount with OS Kernel...")
-	workspace, err := phantom.NewWorkspace()
+	prof, err := identity.LoadProfile(privPath)
 	if err != nil {
-		fmt.Printf("[-] Phantom Architecture initialization failed: %v\n", err)
+		fmt.Printf("[-] Failed to load your profile: %v\n", err)
 		return
 	}
-	defer workspace.Destroy() // Guarantees RAM shredding on exit/panic
-
-	fmt.Println("[*] Unpacking cryptographic identity directly into volatile memory...")
-	err = phantom.UnlockVaultToRAM(privPath, workspace.MountPoint)
-	if err != nil {
-		fmt.Printf("[-] Failed to bridge vault to RAM: %v\n", err)
-		return
-	}
-
-	// LOAD KEYS FROM RAM
-	senderKr, err := identity.LoadKeyring(workspace.MountPoint, passphrase)
-	if err != nil {
-		fmt.Printf("[-] Access Denied: %v\n", err)
-		return
-	}
-	// =========================================================================
-
-	// =====================================================================
-	// FEATURE 4: CRYPTOGRAPHIC MEMORY HYGIENE
-	// Guarantee that sensitive private key material is shredded from RAM
-	// the exact moment this function finishes or errors out.
-	// =====================================================================
-	defer func() {
-		if senderKr != nil {
-			// Zero out the DSA private key (LMS/XMSS)
-			for i := range senderKr.DSAPrivKey {
-				senderKr.DSAPrivKey[i] = 0
-			}
-			// Zero out the KEM private key (Kyber/Frodo)
-			for i := range senderKr.KEMPrivKey {
-				senderKr.KEMPrivKey[i] = 0
-			}
-		}
-	}()
-	// =====================================================================
-
-	// --- DYNAMIC STATEFUL DETECTION ---
-	var ext string
-	var algoName string
-	if strings.HasPrefix(senderKr.Profile.DSASuite, "LMS") {
-		ext = ".lms_sig"
-		algoName = "LMS"
-	} else if strings.HasPrefix(senderKr.Profile.DSASuite, "XMSS") {
-		ext = ".xmss_sig"
-		algoName = "XMSS"
-	} else {
+	var ext, algoName string
+	switch {
+	case strings.HasPrefix(prof.DSASuite, "LMS"):
+		ext, algoName = ".lms_sig", "LMS"
+	case strings.HasPrefix(prof.DSASuite, "XMSS"):
+		ext, algoName = ".xmss_sig", "XMSS"
+	default:
 		fmt.Println("[-] CRITICAL: Your identity does not use a Stateful Hash-Based Signature scheme.")
 		fmt.Println("    Please use standard Detached Signing (Option 9) for Lattice/Stateless keys.")
 		return
 	}
 
-	// =====================================================================
-	// FEATURE 3: HARDWARE-STYLE ANTI-ROLLBACK PROTECTION (Executed in RAM)
-	// =====================================================================
-	registry := crypto.NewRegistry()
-	statefulDSA, _ := registry.GetStatefulDSA(senderKr.Profile.DSASuite)
-
-	// 1. Read the counter currently sitting in the AES-GCM vault
-	currentCounter, err := statefulDSA.ExtractCounter(senderKr.DSAPrivKey)
+	stateDir, err := identity.DefaultStateDir()
 	if err != nil {
-		fmt.Printf("[-] Failed to read internal state counter: %v\n", err)
+		fmt.Printf("[-] %v\n", err)
 		return
 	}
-
-	// 2. Check the Canary file in the RAM-disk to ensure it hasn't gone backwards
-	err = identity.VerifyAndCommitCounter(senderKr.Profile.Fingerprint, currentCounter, passphrase, workspace.MountPoint)
-	if err != nil {
-		fmt.Printf("\n[☠️] %v\n", err)
-		return
-	}
-	// =====================================================================
 
 	fmt.Print("Enter path to the release artifact to sign (e.g., ubuntu.iso): ")
 	filePath := readInput(reader)
 
-	inFile, err := os.Open(filePath)
+	fmt.Printf("\n[*] Identity Profile enforces %s for payload hashing.\n", prof.XOFSuite)
+	fmt.Printf("[*] Signing with %s: the advanced key and the anti-rollback canary are\n", algoName)
+	fmt.Println("    written to disk (fsync) before the signature is released.")
+
+	opts := packet.StatefulSignOptions{StateDir: stateDir}
+	armoredSig, err := signStatefulFile(filePath, privPath, passphrase, opts)
+	if errors.Is(err, identity.ErrCanaryMissing) {
+		fmt.Println("\n[!] This key has already signed, but no anti-rollback record exists for it")
+		fmt.Printf("    (neither in the key folder nor in %s).\n", stateDir)
+		fmt.Println("    If this key folder was restored from a backup, signing now can reuse a")
+		fmt.Println("    one-time key and break the signature scheme. Continue ONLY if you are")
+		fmt.Println("    certain this is the newest copy of the key.")
+		fmt.Print("    Type ACCEPT to record the key's current counter as the baseline: ")
+		if readInput(reader) != "ACCEPT" {
+			fmt.Println("[-] Aborted. Nothing was signed.")
+			return
+		}
+		opts.AcceptMissingCanary = true
+		armoredSig, err = signStatefulFile(filePath, privPath, passphrase, opts)
+	}
 	if err != nil {
-		fmt.Printf("[-] Failed to open target file: %v\n", err)
+		fmt.Printf("\n[-] Stateful signing failed. No signature was released.\n    Reason: %v\n", err)
 		return
 	}
-	defer inFile.Close()
-
-	hashAlgo := senderKr.Profile.XOFSuite
-
-	fmt.Printf("\n[*] Identity Profile enforces %s for payload hashing.\n", hashAlgo)
-	fmt.Printf("[*] Streaming file into %s engine...\n", hashAlgo)
-	fmt.Printf("[!] WARNING: Performing Synchronous %s Key Overwrite...\n", algoName)
-
-	// Pass workspace.MountPoint so the mutated private key saves to RAM, not SSD
-	armoredSig, err := packet.SignStatefulCleartextStream(inFile, senderKr, hashAlgo, passphrase, workspace.MountPoint)
-	if err != nil {
-		fmt.Printf("[-] Stateful Signing failed: %v\n", err)
-		fmt.Println("[-] Phantom RAM-disk discarded. Persistent SSD state remains safely un-incremented.")
-		return
-	}
-
-	// =====================================================================
-	// COMMIT NEW STATE TO CANARY (In RAM)
-	// =====================================================================
-	newCounter, _ := statefulDSA.ExtractCounter(senderKr.DSAPrivKey)
-	_ = identity.VerifyAndCommitCounter(senderKr.Profile.Fingerprint, newCounter, passphrase, workspace.MountPoint)
-	// =====================================================================
 
 	outboxName := filePath + ext
-	_ = os.WriteFile(outboxName, []byte(armoredSig), 0644)
-
-	// =========================================================================
-	// STATE SYNCHRONIZATION (Atomic SSD Write-Back)
-	// =========================================================================
-	fmt.Println("[*] Synchronizing updated Stateful Signature Keys and Canaries to persistent storage...")
-	err = phantom.LockRAMToVault(workspace.MountPoint, privPath)
-	if err != nil {
-		fmt.Printf("[-] Warning: Failed to sync updated key state back to SSD: %v\n", err)
+	if err := os.WriteFile(outboxName, []byte(armoredSig), 0644); err != nil { // #nosec G306 -- a public signature
+		fmt.Printf("[-] The key state is saved, but writing %s failed: %v\n", outboxName, err)
+		fmt.Println("    The signature is printed below; save it, or it is lost (its index stays used):")
+		fmt.Println(armoredSig)
 		return
 	}
 
 	fmt.Printf("\n[+] SUCCESS! Artifact signed using %s.\n", algoName)
-	fmt.Printf("[+] Internal counter successfully committed to disk and Anti-Rollback Guard.\n")
+	fmt.Println("[+] The advanced key and the anti-rollback canary were committed to disk first.")
 	fmt.Printf("[+] Signature saved to: %s\n", outboxName)
-	fmt.Println("[+] Phantom Workspace shredded and unmounted successfully.")
+}
+
+// signStatefulFile opens filePath and signs it with packet.SignStatefulDetached.
+func signStatefulFile(filePath, privPath, passphrase string, opts packet.StatefulSignOptions) (string, error) {
+	in, err := os.Open(filePath) // #nosec G304 -- a file the user chose to sign
+	if err != nil {
+		return "", fmt.Errorf("open the file to sign: %w", err)
+	}
+	defer in.Close()
+	return packet.SignStatefulDetached(in, privPath, passphrase, opts)
 }
 
 func handleStatefulDetachedVerify(reader *bufio.Reader) {

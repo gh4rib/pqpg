@@ -73,7 +73,7 @@ pqc-messenger/
 │   ├── openpgp_pqc/              # draft-ietf-openpgp-pqc wrappers for ProtonMail/gopenpgp v3
 │   ├── identity/
 │   │   ├── keyring.go            # PKI management and disk I/O
-│   │   ├── rollback.go           # Hardware-safe atomic AES-GCM Canary state guard
+│   │   ├── rollback.go           # Anti-rollback canary for LMS/XMSS counters (two copies, fsynced)
 │   │   └── session.go            # AES-GCM encrypted BoltDB: address book and anti-replay cache
 │   └── packet/
 │       ├── envelope.go           # Envelope headers, versioning and key derivation
@@ -195,7 +195,13 @@ Hash a massive file natively from the hard drive to generate a tiny, mathematica
 
 #### 5. Release Engineering (FIPS 205 Stateful Signatures)
 
-Generate an ultra-secure `.lms_sig` or `.xmss_sig` file specifically designed for software release engineering. The engine synchronously locks the OS, executes the hash-tree traversal, advances the hardware-safe Anti-Rollback AES-GCM canary, and outputs the signature.
+Generate a `.lms_sig` or `.xmss_sig` file for software release engineering. LMS and XMSS keys must never sign twice with the same one-time index, so signing follows reserve-then-sign:
+
+1. PQPG takes an exclusive lock on the key folder (`pqpg.lock`), so two PQPG processes cannot sign with the same key at once.
+2. It checks the key's counter against the anti-rollback canaries and refuses if the key is older than what was already committed (for example, a key folder restored from a backup).
+3. It signs, writes the advanced key to `private_key.asc`, then commits the new counter to the canaries. Each write is fsynced, and only then is the signature written out. If any step fails, the signature is discarded.
+
+The canary is stored twice: `pqpg_system_canary.asc` next to the key, and `$XDG_STATE_HOME/pqpg/` (default `~/.local/state/pqpg/`). Restoring the key folder from a backup does not roll back the second copy. Restoring your whole home directory defeats both, so do not restore stateful keys from backups. If a key that has already signed has no canary at all, PQPG stops and asks you to type `ACCEPT` before trusting the key's current counter.
 
 ### Advanced Capabilities (Exclusive to Core Engine)
 

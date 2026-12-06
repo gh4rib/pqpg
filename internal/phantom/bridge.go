@@ -27,14 +27,6 @@ func UnlockVaultToRAM(privPath string, tmpfsPath string) error {
 		}
 	}
 
-	// 3. Copy the Anti-Rollback Canary (Crucial for Stateful LMS/XMSS signatures)
-	canaryPath := filepath.Join(privPath, "pqpg_system_canary.asc")
-	if _, err := os.Stat(canaryPath); err == nil {
-		if err := secureCopy(canaryPath, filepath.Join(tmpfsPath, "pqpg_system_canary.asc")); err != nil {
-			return fmt.Errorf("failed to load canary to RAM: %v", err)
-		}
-	}
-
 	// 4. CRITICAL FIX: Find and copy the public profile.json
 	// The identity engine needs this to know which algorithms to use for decryption.
 	profilePath := filepath.Join(privPath, "profile.json")
@@ -63,24 +55,19 @@ func UnlockVaultToRAM(privPath string, tmpfsPath string) error {
 	return nil
 }
 
-// LockRAMToVault synchronizes the updated vault state back to the persistent SSD.
+// LockRAMToVault copies the updated sessions.db (address book and replay
+// cache) back to privPath.
+//
+// It never copies private_key.asc or the anti-rollback canary back: the
+// workspace holds read-only copies of them. Stateful signing writes both
+// straight to privPath under the identity lock (packet.SignStatefulDetached),
+// and copying a workspace copy back could replace a newer key state with an
+// older one.
 func LockRAMToVault(tmpfsPath string, privPath string) error {
 	// Sync the address book and replay cache
 	dbPath := filepath.Join(tmpfsPath, "sessions.db")
 	if _, err := os.Stat(dbPath); err == nil {
 		_ = secureCopy(dbPath, filepath.Join(privPath, "sessions.db"))
-	}
-
-	// Sync Stateful Key Overwrites
-	keyPath := filepath.Join(tmpfsPath, "private_key.asc")
-	if _, err := os.Stat(keyPath); err == nil {
-		_ = secureCopy(keyPath, filepath.Join(privPath, "private_key.asc"))
-	}
-
-	// Sync Anti-Rollback Canaries
-	canaryPath := filepath.Join(tmpfsPath, "pqpg_system_canary.asc") // Adjust if you named your canary file differently
-	if _, err := os.Stat(canaryPath); err == nil {
-		_ = secureCopy(canaryPath, filepath.Join(privPath, "pqpg_system_canary.asc"))
 	}
 
 	return nil
