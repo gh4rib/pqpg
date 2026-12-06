@@ -47,18 +47,20 @@ func handleStatelessSend(reader *bufio.Reader) {
 	}
 	// =========================================================================
 
+	registry := crypto.NewRegistry()
+
 	// --- THE STATEFUL SAFETY BLOCK ---
-	if senderKr.Profile.DSASuite == "LMS-SHA256" || senderKr.Profile.DSASuite == "XMSSMT-SHA2" {
-		fmt.Println("\n[-] CRITICAL ARCHITECTURE HALT: Stateful Keys Cannot Be Streamed.")
-		fmt.Println("    Your identity uses a strict Hash-Based Signature Scheme (LMS/XMSS).")
-		fmt.Println("    To prevent state-reuse and identity corruption, these keys are restricted")
-		fmt.Println("    exclusively to synchronous Detached Signatures (Option 17).")
-		fmt.Println("    Please generate a stateless identity (e.g., ML-DSA or Falcon) for network messaging.")
+	// Any LMS_* or XMSS* suite: the registry decides, not a list of names.
+	if _, err := registry.GetStatefulDSA(senderKr.Profile.DSASuite); err == nil {
+		fmt.Println("\n[-] CRITICAL ARCHITECTURE HALT: Stateful Keys Cannot Sign Envelopes.")
+		fmt.Printf("    Your identity uses %s, a stateful hash-based signature scheme.\n", senderKr.Profile.DSASuite)
+		fmt.Println("    To prevent one-time key reuse, these keys are restricted to stateful")
+		fmt.Println("    detached signatures (Option 17 in the core menu, 11 in the OQS menu).")
+		fmt.Println("    Generate a stateless identity (e.g., ML-DSA or Falcon) to send files.")
 		return
 	}
 
 	// Initialize DB strictly to access the Address Book
-	registry := crypto.NewRegistry()
 	xof, err := registry.GetXOF(senderKr.Profile.XOFSuite)
 	if err != nil {
 		return
