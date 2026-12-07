@@ -77,7 +77,7 @@ func TestStatelessSuites(t *testing.T) {
 				to := *bobPub
 				to.AEADSuite, to.XOFSuite = aead, xof
 				env := sealStateless(t, alice, &to, data, "None")
-				got, err := openStateless(newTestStore(t), bob, alicePub, env)
+				got, err := openStateless(newTestStore(t), withSuites(bob, aead, xof), alicePub, env)
 				if err != nil {
 					t.Fatalf("StatelessOpen: %v", err)
 				}
@@ -85,6 +85,29 @@ func TestStatelessSuites(t *testing.T) {
 					t.Fatal("round trip mismatch")
 				}
 			})
+		}
+	}
+}
+
+// withSuites returns a copy of kr whose profile names the given AEAD and XOF.
+func withSuites(kr *identity.Keyring, aead, xof string) *identity.Keyring {
+	c := *kr
+	c.Profile.AEADSuite, c.Profile.XOFSuite = aead, xof
+	return &c
+}
+
+// TestStatelessRejectsOtherSuites: an envelope must use the receiver's own
+// AEAD and XOF, so a contact file with a changed AEAD (which the fingerprint
+// does not cover) cannot make the sender downgrade unnoticed.
+func TestStatelessRejectsOtherSuites(t *testing.T) {
+	alice, alicePub := loadTestIdentity(t, "alice")
+	bob, bobPub := loadTestIdentity(t, "bob")
+	for _, s := range [][2]string{{"AES-256-GCM", bobPub.XOFSuite}, {bobPub.AEADSuite, "SHAKE256"}} {
+		to := *bobPub
+		to.AEADSuite, to.XOFSuite = s[0], s[1]
+		env := sealStateless(t, alice, &to, []byte("x"), "None")
+		if got, err := openStateless(newTestStore(t), bob, alicePub, env); err == nil || len(got) != 0 {
+			t.Errorf("envelope with %v opened: err=%v", s, err)
 		}
 	}
 }

@@ -1,12 +1,15 @@
 package packet
 
 import (
+	"bufio"
 	"compress/gzip"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/gh4rib/pqpg/internal/crypto"
 	"github.com/klauspost/compress/zstd"
@@ -106,4 +109,183 @@ func sealChunks(data io.Reader, out io.Writer, aead crypto.AEAD, key, baseNonce 
 			return nil
 		}
 	}
+}
+
+// Line length limits for the parsers. A chunk line is a base64 ciphertext of
+// at most ChunkSize + 4097 bytes plus an AEAD tag; a header line holds JSON
+// with KEM ciphertexts or VSS commitments.
+const (
+	maxChunkLine  = 2 * ChunkSize
+	maxHeaderLine = 1 << 20
+)
+
+var errLineTooLong = errors.New("invalid file: line too long")
+
+// readLine reads one line of at most max bytes (newline included). Like
+// bufio.Reader.ReadString it returns the data read before an error, so a
+// last line without a newline is returned together with io.EOF.
+func readLine(r *bufio.Reader, max int) (string, error) {
+	var sb strings.Builder
+	for {
+		frag, err := r.ReadSlice('\n')
+		if sb.Len()+len(frag) > max {
+			return "", errLineTooLong
+		}
+		sb.Write(frag)
+		if err != bufio.ErrBufferFull {
+			return sb.String(), err
+		}
+	}
+}
+
+// skipToLine reads lines until one equal to boundary (ignoring surrounding
+// space), so files may carry text before their first marker.
+func skipToLine(r *bufio.Reader, boundary string) error {
+	for {
+		line, err := readLine(r, maxHeaderLine)
+		if strings.TrimSpace(line) == boundary {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("invalid file: %s not found", boundary)
+		}
+	}
+}
+
+// readBase64Line reads one line and decodes it as standard base64.
+func readBase64Line(r *bufio.Reader, max int, what string) ([]byte, error) {
+	line, err := readLine(r, max)
+	if err != nil && err != io.EOF {
+		return nil, fmt.Errorf("invalid file: reading %s: %w", what, err)
+	}
+	b, derr := base64.StdEncoding.DecodeString(strings.TrimSpace(line))
+	if derr != nil || len(b) == 0 {
+		return nil, fmt.Errorf("invalid file: corrupt %s encoding", what)
+	}
+	return b, nil
+}
+
+// expectLine reads one line and checks that it is boundary.
+func expectLine(r *bufio.Reader, boundary string) error {
+	line, _ := readLine(r, maxHeaderLine)
+	if strings.TrimSpace(line) != boundary {
+		return fmt.Errorf("invalid file structure: expected %s", boundary)
+	}
+	return nil
+}
+
+// openChunks reads the base64 chunk lines that sealChunks wrote, up to the
+// line endBoundary, and decrypts them in order. It writes every chunk's
+// plaintext to w except the last one, which it passes to finish (nil if
+// there were no chunks); finish returns the bytes to write in its place,
+// normally the chunk without its padding. ad and onCiphertext are as for
+// sealChunks.
+//
+// w receives plaintext as soon as each chunk authenticates, before the end
+// of the payload is reached: it must be a spool, not the caller's output.
+func openChunks(r *bufio.Reader, endBoundary string, aead crypto.AEAD, key, baseNonce []byte, ad chunkADFunc, onCiphertext func([]byte), finish func(last []byte) ([]byte, error), w io.Writer) error {
+	var pending []byte
+	var index uint64
+	open := func(final bool) ([]byte, error) {
+		var chunkAD []byte
+		if ad != nil {
+			chunkAD = ad(index, final)
+		}
+		pt, err := aead.Open(key, buildChunkNonce(baseNonce, index), pending, chunkAD)
+		if err != nil {
+			return nil, fmt.Errorf("CRITICAL: payload chunk %d failed authentication (wrong key, or the file was changed or truncated)", index)
+		}
+		index++
+		return pt, nil
+	}
+
+	for {
+		line, err := readLine(r, maxChunkLine)
+		line = strings.TrimSpace(line)
+		if line == endBoundary {
+			var last []byte
+			if pending != nil {
+				if last, err = open(true); err != nil {
+					return err
+				}
+			}
+			data, err := finish(last)
+			if err != nil {
+				return err
+			}
+			_, err = w.Write(data)
+			return err
+		}
+		if err == errLineTooLong {
+			return err
+		}
+		if line == "" && err == nil {
+			continue
+		}
+		if err != nil {
+			return errors.New("invalid file: payload ends without its end marker")
+		}
+
+		ciphertext, err := base64.StdEncoding.DecodeString(line)
+		if err != nil {
+			return fmt.Errorf("invalid file: corrupt ciphertext encoding in chunk %d", index)
+		}
+		if onCiphertext != nil {
+			onCiphertext(ciphertext)
+		}
+		if pending != nil {
+			pt, err := open(false)
+			if err != nil {
+				return err
+			}
+			if _, err := w.Write(pt); err != nil {
+				return err
+			}
+		}
+		pending = ciphertext
+	}
+}
+
+// stripPadding is the usual finish function for openChunks.
+func stripPadding(last []byte) ([]byte, error) {
+	data, ok := stripFinalPadding(last)
+	if !ok {
+		return nil, errors.New("corrupt file: invalid final padding")
+	}
+	return data, nil
+}
+
+// release decompresses the verified payload held in src and writes it to out.
+// The decompressed data goes to a second spool first, so out receives nothing
+// when the compressed stream is corrupt. commit, if not nil, runs after
+// decompression succeeds and before anything is written to out; an error from
+// it stops the release.
+func release(compression string, src *spool, out io.Writer, commit func() error) error {
+	r, err := src.Reader()
+	if err != nil {
+		return err
+	}
+	plain := r
+	if compression != "None" && compression != "" {
+		dst, err := newSpool()
+		if err != nil {
+			return err
+		}
+		defer dst.Close()
+		if err := decompress(compression, r, dst); err != nil {
+			return fmt.Errorf("decompression failed: %w", err)
+		}
+		if plain, err = dst.Reader(); err != nil {
+			return err
+		}
+	} else if err := checkCompression(compression); err != nil {
+		return err
+	}
+	if commit != nil {
+		if err := commit(); err != nil {
+			return err
+		}
+	}
+	_, err = io.Copy(out, plain)
+	return err
 }

@@ -18,5 +18,20 @@ They are opened by the tests to check that old files still decode. Their plainte
 | `vault-alice-none-65536.vault` | vault v1 | Exactly one chunk of data: v1 wrote no padding chunk |
 | `vault-alice-none-131072.vault` | vault v1 | Exactly two chunks of data: v1 wrote no padding chunk |
 
-These files cannot be regenerated with the current code, which writes version 2. Regenerating `ids/`
-(`PQPG_REGEN_TEST_IDS=1`) makes every file in `legacy-v1/` unreadable, so don't.
+`legacy-v2/` holds files written by commit `ad6fbc4`, before envelope v3, vault v3, shared vault v2 and
+detached signature v2. Bob's identity has a hybrid signature suite, so his files also check that
+signatures made before hybrid signatures were domain separated still verify. Same plaintext rule.
+
+| File | Format | Notes |
+| --- | --- | --- |
+| `stateless-alice-to-bob-none-70000.pqc` | envelope v2 | Alice (ML-DSA-65) to Bob, no compression |
+| `stateless-bob-to-alice-zstd-1000.pqc` | envelope v2 | Bob (Hybrid-ML-DSA-87+Ed448) to Alice, Zstd |
+| `vault-alice-none-0.vault` | vault v2 | Empty data |
+| `vault-alice-none-65536.vault` | vault v2 | Exactly one chunk of data |
+| `vault-bob-gzip-5000.vault` | vault v2 | Bob, ChaCha20-Poly1305, Gzip |
+| `shared-aes256gcm-shake256-none-70000.vault` | shared vault v1 | 2-of-3; the shares are in the `.shares` file |
+| `detached-alice-shake256-1000.sig` | detached signature v1 | Over `fixturePlaintext(1000)` |
+| `detached-bob-shake256-1000.sig` | detached signature v1 | Hybrid signature, legacy form |
+
+These files cannot be regenerated with the current code, which writes newer versions. Regenerating
+`ids/` (`PQPG_REGEN_TEST_IDS=1`) makes every file in `legacy-v1/` and `legacy-v2/` unreadable, so don't.

@@ -124,19 +124,24 @@ func TestStatelessWritesVersion2(t *testing.T) {
 func TestStatelessOpensVersion1Fixtures(t *testing.T) {
 	_, alicePub := loadTestIdentity(t, "alice")
 	bob, _ := loadTestIdentity(t, "bob")
-	for name, size := range map[string]int{
-		"legacy-v1/stateless-alice-to-bob-aes256gcm-shake256-70000.pqc":   70000,
-		"legacy-v1/stateless-alice-to-bob-chacha20-sha3512-zstd-1000.pqc": 1000,
+	// The first fixture was sealed to Bob's key with other suites than his
+	// profile's, so it opens only with a profile naming those suites.
+	for name, c := range map[string]struct {
+		size      int
+		aead, xof string
+	}{
+		"legacy-v1/stateless-alice-to-bob-aes256gcm-shake256-70000.pqc":   {70000, "AES-256-GCM", "SHAKE256"},
+		"legacy-v1/stateless-alice-to-bob-chacha20-sha3512-zstd-1000.pqc": {1000, "ChaCha20-Poly1305", "SHA3-512"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got, info, err := openStatelessInfo(newTestStore(t), bob, alicePub, readFixture(t, name))
+			got, info, err := openStatelessInfo(newTestStore(t), withSuites(bob, c.aead, c.xof), alicePub, readFixture(t, name))
 			if err != nil {
 				t.Fatalf("open: %v", err)
 			}
 			if info.Version != 1 {
 				t.Errorf("reported version %d, want 1", info.Version)
 			}
-			if !bytes.Equal(got, fixturePlaintext(size)) {
+			if !bytes.Equal(got, fixturePlaintext(c.size)) {
 				t.Fatal("plaintext mismatch")
 			}
 		})
@@ -167,7 +172,7 @@ func TestStatelessRejectsVersionChange(t *testing.T) {
 	// A v1 fixture cannot be relabelled as v2 either.
 	v1 := readFixture(t, "legacy-v1/stateless-alice-to-bob-aes256gcm-shake256-70000.pqc")
 	relabelled := withOuterHeader(t, v1, func(m map[string]any) { m["v"] = EnvelopeVersion })
-	if got, err := openStateless(newTestStore(t), bob, alicePub, relabelled); err == nil || len(got) != 0 {
+	if got, err := openStateless(newTestStore(t), withSuites(bob, "AES-256-GCM", "SHAKE256"), alicePub, relabelled); err == nil || len(got) != 0 {
 		t.Fatalf("v1 relabelled as v2: err=%v, %d bytes of output", err, len(got))
 	}
 }

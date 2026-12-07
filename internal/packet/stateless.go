@@ -9,8 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
-	"strings"
 	"time"
 
 	"github.com/gh4rib/pqpg/internal/crypto"
@@ -24,6 +22,12 @@ import (
 // the outer header, the inner header and every payload chunk, so nothing can
 // be removed, reordered or changed without failing verification.
 func StatelessSeal(in io.Reader, out io.Writer, myKr *identity.Keyring, receiverProf *identity.Profile, compression string) error {
+	return statelessSeal(in, out, myKr, receiverProf, compression, false)
+}
+
+// statelessSeal is StatelessSeal; with precompressed set, in is taken to be
+// already compressed with the named codec (tests use it to build bombs).
+func statelessSeal(in io.Reader, out io.Writer, myKr *identity.Keyring, receiverProf *identity.Profile, compression string, precompressed bool) error {
 	registry := crypto.NewRegistry()
 	if err := checkCompression(compression); err != nil {
 		return err
@@ -132,7 +136,11 @@ func StatelessSeal(in io.Reader, out io.Writer, myKr *identity.Keyring, receiver
 	fiatShamirXOF.Write(outerBytes)
 	fiatShamirXOF.Write(innerCiphertext)
 
-	compressed, err := compressReader(compression, in)
+	codec := compression
+	if precompressed {
+		codec = "None"
+	}
+	compressed, err := compressReader(codec, in)
 	if err != nil {
 		return err
 	}
@@ -161,33 +169,32 @@ type OpenInfo struct {
 }
 
 // StatelessOpen decrypts and verifies an envelope from senderProf to
-// receiverKr and writes the plaintext to out. Nothing is written to out
-// unless the inner header authenticates and the sender's signature over the
-// whole envelope verifies. The message ID is recorded in sessionStore's
-// replay cache, and an envelope whose ID is already there is rejected.
+// receiverKr and writes the plaintext to out.
+//
+// The envelope must use receiverKr's own AEAD and XOF suites and the sender
+// profile's DSA suite. Decrypted data is held in an encrypted spool (see
+// spool) until the sender's signature over the whole envelope verifies; only
+// then is it decompressed, so an unauthenticated envelope cannot make
+// StatelessOpen inflate a decompression bomb. The message ID is checked
+// against sessionStore's replay cache first and recorded only after the
+// signature verifies, immediately before out receives anything: a forged or
+// damaged copy of an envelope cannot block the real one. Nothing is written
+// to out unless StatelessOpen returns nil, except when writing to out itself
+// fails; callers must still discard out on any error.
 func StatelessOpen(in io.Reader, out io.Writer, sessionStore *identity.SessionStore, receiverKr *identity.Keyring, senderProf *identity.Profile) (info OpenInfo, err error) {
 	registry := crypto.NewRegistry()
 	reader := bufio.NewReader(in)
 
-	for {
-		line, err := reader.ReadString('\n')
-		if err != nil {
-			return info, errors.New("invalid file: missing outer boundary")
-		}
-		if strings.TrimSpace(line) == OuterHeaderBoundary {
-			break
-		}
+	if err := skipToLine(reader, OuterHeaderBoundary); err != nil {
+		return info, err
 	}
-
-	outerB64, _ := reader.ReadString('\n')
-	outerBytes, err := base64.StdEncoding.DecodeString(strings.TrimSpace(outerB64))
+	outerBytes, err := readBase64Line(reader, maxHeaderLine, "outer header")
 	if err != nil {
-		return info, errors.New("corrupt outer base64 encoding")
+		return info, err
 	}
-
 	var outer OuterMetadata
 	if err := json.Unmarshal(outerBytes, &outer); err != nil {
-		return info, err
+		return info, fmt.Errorf("invalid outer header: %w", err)
 	}
 
 	// Version 1 envelopes have no "v" field. Version 1 Double Ratchet
@@ -204,16 +211,14 @@ func StatelessOpen(in io.Reader, out io.Writer, sessionStore *identity.SessionSt
 	}
 	info.Version = version
 
-	// The outer header is not authenticated yet: check the suite names it
-	// carries before using them, so an unknown name is an error, not a crash.
-	if _, err := registry.GetXOF(outer.OuterXOFSuite); err != nil {
-		return info, fmt.Errorf("envelope names an unsupported XOF: %w", err)
-	}
-	if _, err := registry.GetAEAD(outer.OuterAEADSuite); err != nil {
-		return info, fmt.Errorf("envelope names an unsupported AEAD: %w", err)
+	// The sender encrypts with the receiver's profile suites, so an envelope
+	// naming others was not made for this identity (or was altered).
+	if outer.OuterAEADSuite != receiverKr.Profile.AEADSuite || outer.OuterXOFSuite != receiverKr.Profile.XOFSuite {
+		return info, fmt.Errorf("envelope uses %s / %s, but your profile uses %s / %s",
+			outer.OuterAEADSuite, outer.OuterXOFSuite, receiverKr.Profile.AEADSuite, receiverKr.Profile.XOFSuite)
 	}
 
-	if err := sessionStore.CheckAndCacheMessage(outer.MessageID); err != nil {
+	if err := sessionStore.CheckMessage(outer.MessageID); err != nil {
 		return info, err
 	}
 
@@ -221,20 +226,16 @@ func StatelessOpen(in io.Reader, out io.Writer, sessionStore *identity.SessionSt
 	if err != nil {
 		return info, err
 	}
-
 	if subtle.ConstantTimeCompare(outer.TargetKeyHint, expectedHint) != 1 {
 		return info, errors.New("CRITICAL: Envelope targets an unknown or expired public key. Are you trying to open a file sent to someone else?")
 	}
 
-	innerBoundary, _ := reader.ReadString('\n')
-	if strings.TrimSpace(innerBoundary) != InnerHeaderBoundary {
-		return info, errors.New("invalid file structure: expected inner metadata boundary")
+	if err := expectLine(reader, InnerHeaderBoundary); err != nil {
+		return info, err
 	}
-
-	innerCipherB64, _ := reader.ReadString('\n')
-	innerCiphertext, err := base64.StdEncoding.DecodeString(strings.TrimSpace(innerCipherB64))
+	innerCiphertext, err := readBase64Line(reader, maxHeaderLine, "inner header")
 	if err != nil {
-		return info, errors.New("corrupt inner base64 encoding")
+		return info, err
 	}
 
 	kem, err := registry.GetKEM(receiverKr.Profile.KEMSuite)
@@ -260,7 +261,6 @@ func StatelessOpen(in io.Reader, out io.Writer, sessionStore *identity.SessionSt
 	if err != nil {
 		return info, err
 	}
-
 	headerKey, payloadKey, err := deriveEnvelopeKeys(version, outer.OuterXOFSuite, messageKey, aead.KeySize())
 	if err != nil {
 		return info, err
@@ -272,12 +272,10 @@ func StatelessOpen(in io.Reader, out io.Writer, sessionStore *identity.SessionSt
 	if err != nil {
 		return info, errors.New("CRITICAL: Sealed Sender Authentication Failed. Envelope tampered")
 	}
-
 	innerJSON, err := unpadInnerHeader(innerPadded)
 	if err != nil {
 		return info, err
 	}
-
 	var inner InnerMetadata
 	if err := json.Unmarshal(innerJSON, &inner); err != nil {
 		return info, err
@@ -291,14 +289,16 @@ func StatelessOpen(in io.Reader, out io.Writer, sessionStore *identity.SessionSt
 	if inner.DSASuite != senderProf.DSASuite {
 		return info, fmt.Errorf("envelope names signature suite %q, but the sender's profile uses %q", inner.DSASuite, senderProf.DSASuite)
 	}
+	if err := checkCompression(inner.Compression); err != nil {
+		return info, err
+	}
 	dsa, err := registry.GetDSA(senderProf.DSASuite)
 	if err != nil {
 		return info, fmt.Errorf("the sender's profile cannot sign envelopes: %w", err)
 	}
 
-	payloadBoundary, _ := reader.ReadString('\n')
-	if strings.TrimSpace(payloadBoundary) != PayloadBoundary {
-		return info, errors.New("invalid file structure: expected payload boundary")
+	if err := expectLine(reader, PayloadBoundary); err != nil {
+		return info, err
 	}
 
 	fiatShamirXOF, err := registry.GetXOF(outer.OuterXOFSuite)
@@ -309,88 +309,27 @@ func StatelessOpen(in io.Reader, out io.Writer, sessionStore *identity.SessionSt
 	fiatShamirXOF.Write(outerBytes)
 	fiatShamirXOF.Write(innerCiphertext)
 
-	tempFile, err := os.CreateTemp("", "pqpg-secure-buffer-*")
-	if err != nil {
-		return info, fmt.Errorf("failed to allocate secure buffer: %v", err)
-	}
-
-	tempFileName := tempFile.Name()
-	defer func() {
-		tempFile.Close()
-		os.Remove(tempFileName)
-	}()
-
-	decReader, decWriter := io.Pipe()
-	defer decReader.Close()
-
-	go func() {
-		var loopErr error
-		defer func() { decWriter.CloseWithError(loopErr) }()
-
-		var chunkIndex uint64 = 0
-		var prevPlaintext []byte
-
-		for {
-			line, err := reader.ReadString('\n')
-			line = strings.TrimSpace(line)
-
-			if line == SignatureBoundary {
-				data, ok := stripFinalPadding(prevPlaintext)
-				if !ok {
-					loopErr = errors.New("corrupt padding structure")
-					return
-				}
-				decWriter.Write(data)
-				break
-			}
-			if line == "" && err == nil {
-				continue
-			}
-			if err != nil {
-				loopErr = errors.New("unexpected EOF")
-				return
-			}
-
-			ciphertext, err := base64.StdEncoding.DecodeString(line)
-			if err != nil {
-				loopErr = errors.New("corrupt ciphertext")
-				return
-			}
-
-			fiatShamirXOF.Write(ciphertext)
-			chunkNonce := buildChunkNonce(inner.InnerNonce, chunkIndex)
-			plaintext, err := aead.Open(payloadKey, chunkNonce, ciphertext, nil)
-			if err != nil {
-				loopErr = fmt.Errorf("CRITICAL: Payload chunk %d tampered", chunkIndex)
-				return
-			}
-
-			if prevPlaintext != nil {
-				decWriter.Write(prevPlaintext)
-			}
-			prevPlaintext = plaintext
-			chunkIndex++
-		}
-
-		sigB64, _ := reader.ReadString('\n')
-		signature, _ := base64.StdEncoding.DecodeString(strings.TrimSpace(sigB64))
-
-		digest := fiatShamirXOF.Derive(nil, XOFDeriveSize)
-		if !dsa.Verify(senderProf.DSAPubKey, digest, signature) {
-			loopErr = errors.New("CRITICAL ALARM: FIAT-SHAMIR BINDING TAMPERED")
-			return
-		}
-	}()
-
-	extractErr := decompress(inner.Compression, decReader, tempFile)
-	if extractErr != nil {
-		return info, fmt.Errorf("extraction aborted: %v", extractErr)
-	}
-
-	_, err = tempFile.Seek(0, 0)
+	payload, err := newSpool()
 	if err != nil {
 		return info, err
 	}
-	_, errOut := io.Copy(out, tempFile)
-	return info, errOut
+	defer payload.Close()
+
+	onCT := func(c []byte) { fiatShamirXOF.Write(c) }
+	if err := openChunks(reader, SignatureBoundary, aead, payloadKey, inner.InnerNonce, nil, onCT, stripPadding, payload); err != nil {
+		return info, err
+	}
+
+	signature, err := readBase64Line(reader, maxHeaderLine, "signature")
+	if err != nil {
+		return info, err
+	}
+	digest := fiatShamirXOF.Derive(nil, XOFDeriveSize)
+	if !dsa.Verify(senderProf.DSAPubKey, digest, signature) {
+		return info, errors.New("CRITICAL ALARM: FIAT-SHAMIR BINDING TAMPERED")
+	}
+
+	// Verified. Decompress, record the message ID, then release.
+	record := func() error { return sessionStore.RecordMessage(outer.MessageID) }
+	return info, release(inner.Compression, payload, out, record)
 }

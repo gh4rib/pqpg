@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"strconv"
 	"strings"
 
@@ -125,29 +124,22 @@ func SharedVaultUnlock(in io.Reader, out io.Writer, encodedShares []string) erro
 	registry := crypto.NewRegistry()
 	reader := bufio.NewReader(in)
 
-	for {
-		line, err := reader.ReadString('\n')
-		if err != nil {
-			return errors.New("invalid file: missing outer boundary")
-		}
-		if strings.TrimSpace(line) == SharedHeaderBoundary {
-			break
-		}
+	if err := skipToLine(reader, SharedHeaderBoundary); err != nil {
+		return err
 	}
-
-	metaB64, _ := reader.ReadString('\n')
-	metaBytes, err := base64.StdEncoding.DecodeString(strings.TrimSpace(metaB64))
+	metaBytes, err := readBase64Line(reader, maxHeaderLine, "shared vault header")
 	if err != nil {
-		return errors.New("corrupt shared vault header encoding")
+		return err
 	}
 	var metadata SharedMetadata
 	if err := json.Unmarshal(metaBytes, &metadata); err != nil {
+		return fmt.Errorf("invalid shared vault header: %w", err)
+	}
+	if err := checkCompression(metadata.Compression); err != nil {
 		return err
 	}
-
-	payloadBoundary, _ := reader.ReadString('\n')
-	if strings.TrimSpace(payloadBoundary) != SharedPayloadBoundary {
-		return errors.New("invalid file structure")
+	if err := expectLine(reader, SharedPayloadBoundary); err != nil {
+		return err
 	}
 
 	suite := edwards25519.NewBlakeSHA256Ed25519()
@@ -263,78 +255,13 @@ func SharedVaultUnlock(in io.Reader, out io.Writer, encodedShares []string) erro
 	msgKey := xof.Derive(secBytes, aead.KeySize())
 	defer crypto.Wipe(msgKey)
 
-	tempFile, err := os.CreateTemp("", "pqpg-shared-buffer-*")
-	if err != nil {
-		return fmt.Errorf("failed to allocate secure buffer: %v", err)
-	}
-
-	tempFileName := tempFile.Name()
-	defer func() {
-		tempFile.Close()
-		os.Remove(tempFileName)
-	}()
-
-	decReader, decWriter := io.Pipe()
-	defer decReader.Close()
-
-	go func() {
-		var loopErr error
-		defer func() { decWriter.CloseWithError(loopErr) }()
-
-		var chunkIndex uint64 = 0
-		var prevPlaintext []byte
-
-		for {
-			line, err := reader.ReadString('\n')
-			line = strings.TrimSpace(line)
-
-			if line == SharedEndBoundary {
-				data, ok := stripFinalPadding(prevPlaintext)
-				if !ok {
-					loopErr = errors.New("corrupt padding")
-					return
-				}
-				decWriter.Write(data)
-				break
-			}
-			if line == "" && err == nil {
-				continue
-			}
-			if err != nil {
-				loopErr = errors.New("unexpected EOF")
-				return
-			}
-
-			ciphertext, err := base64.StdEncoding.DecodeString(line)
-			if err != nil {
-				loopErr = errors.New("corrupt ciphertext encoding")
-				return
-			}
-			chunkNonce := buildChunkNonce(metadata.Nonce, chunkIndex)
-
-			plaintext, err := aead.Open(msgKey, chunkNonce, ciphertext, nil)
-			if err != nil {
-				loopErr = errors.New("CRITICAL: Decryption failed. Master Key reconstructed incorrectly or chunk tampered")
-				return
-			}
-
-			if prevPlaintext != nil {
-				decWriter.Write(prevPlaintext)
-			}
-			prevPlaintext = plaintext
-			chunkIndex++
-		}
-	}()
-
-	extractErr := decompress(metadata.Compression, decReader, tempFile)
-	if extractErr != nil {
-		return fmt.Errorf("extraction aborted: %v", extractErr)
-	}
-
-	_, err = tempFile.Seek(0, 0)
+	payload, err := newSpool()
 	if err != nil {
 		return err
 	}
-	_, errOut := io.Copy(out, tempFile)
-	return errOut
+	defer payload.Close()
+	if err := openChunks(reader, SharedEndBoundary, aead, msgKey, metadata.Nonce, nil, nil, stripPadding, payload); err != nil {
+		return err
+	}
+	return release(metadata.Compression, payload, out, nil)
 }

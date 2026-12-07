@@ -81,19 +81,37 @@ func (s *SessionStore) blindIndex(identifier []byte) []byte {
 	return mac.Sum(nil)
 }
 
-func (s *SessionStore) CheckAndCacheMessage(msgID []byte) error {
+// ErrReplay is returned for a message ID that is already in the replay cache.
+var ErrReplay = errors.New("CRITICAL REPLAY ATTACK: This exact transaction token has already been decrypted on this machine")
+
+// CheckMessage returns ErrReplay if msgID is already in the replay cache. It
+// does not record msgID: call RecordMessage once the message has been
+// verified, so a forged or damaged copy cannot burn the ID of the real one.
+func (s *SessionStore) CheckMessage(msgID []byte) error {
 	if len(msgID) == 0 {
 		return errors.New("envelope is missing an anti-replay token")
 	}
+	return s.db.View(func(tx *bbolt.Tx) error {
+		if tx.Bucket(BucketReplayCache).Get(s.blindIndex(msgID)) != nil {
+			return ErrReplay
+		}
+		return nil
+	})
+}
 
+// RecordMessage adds msgID to the replay cache, or returns ErrReplay if it
+// is already there. The check and the insert are one transaction.
+func (s *SessionStore) RecordMessage(msgID []byte) error {
+	if len(msgID) == 0 {
+		return errors.New("envelope is missing an anti-replay token")
+	}
 	return s.db.Update(func(tx *bbolt.Tx) error {
 		b := tx.Bucket(BucketReplayCache)
-		blindedMsgID := s.blindIndex(msgID)
-
-		if b.Get(blindedMsgID) != nil {
-			return errors.New("CRITICAL REPLAY ATTACK: This exact transaction token has already been decrypted on this machine")
+		key := s.blindIndex(msgID)
+		if b.Get(key) != nil {
+			return ErrReplay
 		}
-		return b.Put(blindedMsgID, []byte{1})
+		return b.Put(key, []byte{1})
 	})
 }
 

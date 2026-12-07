@@ -9,8 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
-	"strings"
 
 	"github.com/gh4rib/pqpg/internal/crypto"
 	"github.com/gh4rib/pqpg/internal/identity"
@@ -116,26 +114,23 @@ func VaultSeal(in io.Reader, out io.Writer, myKr *identity.Keyring, compression 
 }
 
 // VaultOpen decrypts a personal vault sealed with myKr and writes the data to
-// out. Output is written only after every chunk has authenticated.
+// out. The vault must name myKr's own AEAD and XOF suites. Output is written
+// only after every chunk has authenticated and the data has decompressed;
+// until then it is held in an encrypted spool.
 func VaultOpen(in io.Reader, out io.Writer, myKr *identity.Keyring) (info VaultInfo, err error) {
 	registry := crypto.NewRegistry()
 	reader := bufio.NewReader(in)
 
-	for {
-		line, err := reader.ReadString('\n')
-		if err != nil {
-			return info, errors.New("invalid vault file")
-		}
-		if strings.TrimSpace(line) == VaultHeaderBoundary {
-			break
-		}
+	if err := skipToLine(reader, VaultHeaderBoundary); err != nil {
+		return info, err
 	}
-
-	metaB64, _ := reader.ReadString('\n')
-	metaBytes, _ := base64.StdEncoding.DecodeString(strings.TrimSpace(metaB64))
+	metaBytes, err := readBase64Line(reader, maxHeaderLine, "vault header")
+	if err != nil {
+		return info, err
+	}
 	var metadata VaultMetadata
 	if err := json.Unmarshal(metaBytes, &metadata); err != nil {
-		return info, err
+		return info, fmt.Errorf("invalid vault header: %w", err)
 	}
 
 	switch metadata.Version {
@@ -147,106 +142,59 @@ func VaultOpen(in io.Reader, out io.Writer, myKr *identity.Keyring) (info VaultI
 		return info, fmt.Errorf("unsupported vault version %d", metadata.Version)
 	}
 
-	payloadBoundary, _ := reader.ReadString('\n')
-	if strings.TrimSpace(payloadBoundary) != VaultPayloadBoundary {
-		return info, errors.New("invalid vault structure")
+	// VaultSeal uses the identity's own suites; a vault naming others was
+	// not sealed by this identity, or its header was changed.
+	if metadata.AEADSuite != myKr.Profile.AEADSuite || metadata.XOFSuite != myKr.Profile.XOFSuite {
+		return info, fmt.Errorf("vault uses %s / %s, but your profile uses %s / %s",
+			metadata.AEADSuite, metadata.XOFSuite, myKr.Profile.AEADSuite, myKr.Profile.XOFSuite)
+	}
+	if err := checkCompression(metadata.Compression); err != nil {
+		return info, err
+	}
+
+	if err := expectLine(reader, VaultPayloadBoundary); err != nil {
+		return info, err
 	}
 
 	aead, err := registry.GetAEAD(metadata.AEADSuite)
 	if err != nil {
 		return info, err
 	}
-
-	// DYNAMIC HKDF KEY EXPANSION
 	vaultKey, err := deriveVaultKey(myKr.KEMPrivKey, metadata.Salt, aead.KeySize())
 	if err != nil {
 		return info, err
 	}
 	defer crypto.Wipe(vaultKey) // HYGIENE
 
-	tempFile, err := os.CreateTemp("", "pqpg-vault-buffer-*")
-	if err != nil {
-		return info, fmt.Errorf("failed to allocate secure buffer: %v", err)
-	}
-
-	tempFileName := tempFile.Name()
-	defer func() {
-		tempFile.Close()
-		os.Remove(tempFileName)
-	}()
-
-	decReader, decWriter := io.Pipe()
-	defer decReader.Close()
-
-	go func() {
-		var loopErr error
-		defer func() { decWriter.CloseWithError(loopErr) }()
-
-		var chunkIndex uint64 = 0
-		var prevPlaintext []byte
-
-		for {
-			line, err := reader.ReadString('\n')
-			line = strings.TrimSpace(line)
-
-			if line == VaultEndBoundary {
-				data, ok := stripFinalPadding(prevPlaintext)
-				switch {
-				case info.Version == 1 && len(prevPlaintext) == ChunkSize && !ok:
-					// Version 1 wrote no padding chunk after a full
-					// last chunk: it is all data.
-					data = prevPlaintext
-					info.RecoveredEnd = true
-				case info.Version == 1 && len(prevPlaintext) == ChunkSize:
-					info.AmbiguousEnd = true
-				case info.Version == 1 && prevPlaintext == nil:
-					// A version 1 vault of empty data has no chunks.
-					data = nil
-				case !ok:
-					loopErr = errors.New("corrupt vault: invalid final padding")
-					return
-				}
-				decWriter.Write(data)
-				break
-			}
-			if line == "" && err == nil {
-				continue
-			}
-			if err != nil {
-				loopErr = errors.New("unexpected EOF")
-				return
-			}
-
-			ciphertext, err := base64.StdEncoding.DecodeString(line)
-			if err != nil {
-				loopErr = errors.New("corrupt ciphertext encoding")
-				return
-			}
-			chunkNonce := buildChunkNonce(metadata.Nonce, chunkIndex)
-
-			plaintext, err := aead.Open(vaultKey, chunkNonce, ciphertext, nil)
-			if err != nil {
-				loopErr = errors.New("CRITICAL: Decryption failed. Vault key invalid or chunk tampered")
-				return
-			}
-
-			if prevPlaintext != nil {
-				decWriter.Write(prevPlaintext)
-			}
-			prevPlaintext = plaintext
-			chunkIndex++
+	finish := func(last []byte) ([]byte, error) {
+		data, ok := stripFinalPadding(last)
+		switch {
+		case info.Version == 1 && len(last) == ChunkSize && !ok:
+			// Version 1 wrote no padding chunk after a full last
+			// chunk: it is all data.
+			info.RecoveredEnd = true
+			return last, nil
+		case info.Version == 1 && len(last) == ChunkSize:
+			info.AmbiguousEnd = true
+		case info.Version == 1 && last == nil:
+			// A version 1 vault of empty data has no chunks.
+			return nil, nil
+		case !ok:
+			return nil, errors.New("corrupt vault: invalid final padding")
 		}
-	}()
-
-	extractErr := decompress(metadata.Compression, decReader, tempFile)
-	if extractErr != nil {
-		return info, fmt.Errorf("extraction aborted: %v", extractErr)
+		return data, nil
 	}
 
-	_, err = tempFile.Seek(0, 0)
+	payload, err := newSpool()
 	if err != nil {
 		return info, err
 	}
-	_, errOut := io.Copy(out, tempFile)
-	return info, errOut
+	defer payload.Close()
+	if err := openChunks(reader, VaultEndBoundary, aead, vaultKey, metadata.Nonce, nil, nil, finish, payload); err != nil {
+		return VaultInfo{Version: info.Version}, err
+	}
+	if err := release(metadata.Compression, payload, out, nil); err != nil {
+		return info, err
+	}
+	return info, nil
 }
