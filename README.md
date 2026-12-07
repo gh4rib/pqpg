@@ -15,7 +15,7 @@ PQPG operates as a **One-Shot Encrypted & Signed File Transfer (sealed sender, n
 * **Detached Signatures (Stateless & Stateful):** Hash massive payloads natively from the hard drive to generate tiny, mathematically isolated `.pqc_sig` files (using advanced lattice, code-based, or multivariate combinations) or ultra-secure `.lms_sig` files for failsafe release engineering.
 * **Unified Wide-Block Architecture (Pure Skein):** Integrates the massive Threefish tweakable block cipher (up to 1024-bit block sizes) with the Skein hash function. This creates an ultra-conservative, unified cryptographic core immune to Grover's algorithm and future classical cryptanalysis, utilizing native Encrypt-then-MAC (EtM) processing for enormous payloads.
 * **Misuse-Resistant & Extended-Nonce AEADs:** The file-transfer and vault formats integrate CAESAR-winning **Deoxys-II**, RFC 8452 **AES-GCM-SIV**, and extended 24-byte nonce stream ciphers (**XChaCha20**, **XAES-GCM**). This mathematically eliminates the risk of nonce-reuse attacks, state-desynchronization leakage, and birthday-bound collisions on massive payloads.
-* **Isolated OpenPGP v6 Compatibility Engine:** Natively implements `draft-ietf-openpgp-pqc` utilizing strict composite algorithms (e.g., Kyber768 + X25519, ML-DSA-65 + Ed25519). Features a completely air-gapped architectural compartment to ensure standard Web of Trust interoperability without mixing its keys with the native engines.
+* **OpenPGP Post-Quantum Engine:** Standard OpenPGP v6 (RFC 9580) with the post-quantum composite algorithms of RFC 9980 (`draft-ietf-openpgp-pqc`), through ProtonMail's `gopenpgp` v3: ML-DSA-65+Ed25519 with ML-KEM-768+X25519, or ML-DSA-87+Ed448 with ML-KEM-1024+X448. Its files interoperate with other implementations of these standards. It accepts only post-quantum keys and keeps its keys separate from the native engines.
 * **Stateful Post-Quantum Root Identities (LMS/XMSS):** Fully supports FIPS 205 Hash-Based Signatures for highly secure, failsafe software release engineering, powered natively by a statically linked Open Quantum Safe (`liboqs`) C library.
 * **Trustless Distributed Vaults:** Implements Feldman’s Verifiable Secret Sharing (VSS) over the Ed25519 scalar field. Generates M-of-N Shamir shares bound to ECC commitments, mathematically proving share validity and preventing malicious dealers from destroying vaults.
 * **Cryptographic Memory Hygiene & Rainbow Table Immunity:** Secures local keyrings using dynamic Argon2id salt rotation to neutralize pre-computed Rainbow Tables. Guarantees that all highly sensitive private key byte-slices (and C-FFI allocated buffers) are explicitly shredded from RAM immediately after cryptographic operations conclude.
@@ -74,7 +74,8 @@ pqc-messenger/
 │   ├── aesgcmsiv-noasm/          # RFC 8452 AES-GCM-SIV (Pure Go / Cross-Platform)
 │   ├── falcon/                   # Thin wrapper over github.com/algorand/falcon
 │   ├── oqs/                      # Open Quantum Safe C-FFI bindings (links liboqs/oqs_static_env)
-│   ├── openpgp_pqc/              # draft-ietf-openpgp-pqc wrappers for ProtonMail/gopenpgp v3
+│   ├── openpgp-pqc/              # OpenPGP engine: RFC 9580 + RFC 9980 via ProtonMail/gopenpgp v3 (testdata: RFC 9980 vectors)
+│   ├── spool/                    # Encrypted temporary buffer for unverified output
 │   ├── identity/
 │   │   ├── keyring.go            # PKI management and disk I/O
 │   │   ├── rollback.go           # Anti-rollback canary for LMS/XMSS counters (two copies, fsynced)
@@ -82,7 +83,6 @@ pqc-messenger/
 │   ├── phantom/                  # Per-operation workspace on /dev/shm (refuses to run without tmpfs)
 │   └── packet/
 │       ├── chunks.go             # Chunked AEAD payloads, padding, line limits, associated data
-│       ├── spool.go              # Encrypted temporary buffer for unverified output
 │       ├── envelope.go           # Envelope headers, versioning and key derivation
 │       ├── stateless.go          # One-shot sealed-sender file transfer (seal/open)
 │       ├── vault.go              # Personal vault (seal/open)
@@ -180,7 +180,20 @@ Launch the interactive engine by running `./pqpg` in your terminal. You will be 
 
 * **Option 1: Core Crypto Engine:** The native, pure-Go/Assembly ecosystem, including the M-of-N Shared Vault (Multi-platform).
 * **Option 2: OQS Extension Engine:** The hardware-accelerated `liboqs` C-FFI pipeline exclusively driving messaging, vaults, and detached signatures (Restricted to Linux/AMD64).
-* **Option 3: OpenPGP PQC Engine:** The interoperable `draft-ietf-openpgp-pqc` v6 compatibility node.
+* **Option 3: OpenPGP PQC Engine:** Standard OpenPGP v6 with RFC 9980 post-quantum keys (see *OpenPGP engine* below).
+
+### OpenPGP engine
+
+Option 3 reads and writes standard OpenPGP v6 files (RFC 9580) with RFC 9980 post-quantum keys:
+
+* **Keys:** menu 1 makes ML-DSA-65+Ed25519 with an ML-KEM-768+X25519 subkey; menu 2 makes ML-DSA-87+Ed448 with ML-KEM-1024+X448. They are saved to `<name>_openpgp_keys/` (`public_key.asc`, and `private_key.asc` protected with Argon2 and AES-256-GCM). PQPG never overwrites an existing key folder. Leaving the passphrase empty stores the private key unencrypted and must be confirmed by typing `UNPROTECTED`.
+* **Post-quantum only:** every key used for encrypting, decrypting, signing or verifying must consist only of RFC 9980 algorithms (ML-DSA/SLH-DSA signing key, ML-KEM encryption subkeys). Classical keys (RSA, Ed25519/X25519 primary keys, or a classical subkey) are refused.
+* **Encrypt & sign / decrypt & verify:** output is armored and not compressed (RFC 9580 advises against compression). Decryption holds the plaintext in an encrypted temporary file until the sender's signature verifies, so nothing is written for a forged, unsigned or damaged message. Compressed messages from other software are accepted up to 8 GiB decompressed.
+* **Cleartext signatures:** when verifying, paste the whole block from `-----BEGIN PGP SIGNED MESSAGE-----` to `-----END PGP SIGNATURE-----`. PQPG prints the text that was actually signed; text before or after the block is refused.
+* **Detached signatures:** `file.sig` next to the file; files are streamed, not loaded into memory.
+* When verifying, PQPG shows the sender key's fingerprint. Compare it with one you obtained from the sender in person or over another channel.
+
+Passphrases are not shown on screen while you type them (all engines).
 
 ### Application Workflows
 
@@ -246,7 +259,7 @@ AES-SIV-CMAC and RFC 8452 AES-GCM-SIV implementations utilize the high-performan
 The wide-block cryptographic primitives are based on the Skein hash function family designed by Bruce Schneier, Niels Ferguson, Stefan Lucks, Doug Whiting, Mihir Bellare, Tadayoshi Kohno, Jon Callas, and Jesse Walker. Implemented via Go adaptations.
 
 **ProtonMail (gopenpgp & go-crypto)**
-The OpenPGP compatibility compartment is powered by ProtonMail's highly audited `gopenpgp` (v3) library and their fork of the Go crypto library, providing strict compliance with the `draft-ietf-openpgp-pqc` specifications.
+The OpenPGP engine uses ProtonMail's `gopenpgp` v3 and their `go-crypto` fork, which implement RFC 9580 and RFC 9980 (`draft-ietf-openpgp-pqc`). PQPG's tests decrypt and verify the RFC 9980 appendix samples with it.
 
 **Multiple packages from [github.com/aead](https://github.com/aead) developed by Andreas Auernhammer**
 The Serpent block cipher, Ascon, and related high-performance symmetric packages.
