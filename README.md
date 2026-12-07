@@ -26,8 +26,12 @@ PQPG operates as a **One-Shot Encrypted & Signed File Transfer (sealed sender, n
 
 | Format | Current | Older files |
 | --- | --- | --- |
-| File transfer envelope (`.pqc`) | v2: the inner-header key and the payload key are both derived from the message key in one XOF call | v1 files still open, with a warning. v1 encrypted the payload with a fixed key anyone can compute (the XOF of an empty string), so treat the contents of any v1 file as exposed. The sender's signature still holds. |
-| Personal vault | v2: the payload always ends with a chunk that carries the padding | v1 vaults still open. v1 left out that chunk when the (compressed) data was an exact multiple of 64 KiB, and older PQPG then cut bytes off the end on opening. PQPG now restores the full data, and warns in the rare case (about 1 in 16 such vaults) where it cannot tell. |
+| File transfer envelope (`.pqc`) | v3: the message key also covers the KEM ciphertext and the recipient's public key, and hybrid signatures are domain separated | v2 files open normally. v1 files still open, with a warning: v1 encrypted the payload with a fixed key anyone can compute (the XOF of an empty string), so treat the contents of any v1 file as exposed. The sender's signature still holds. |
+| Personal vault | v3: every chunk authenticates the header, its position and whether it is the last one, so a changed header or a vault with chunks cut off the end is refused | v1 and v2 vaults still open, without those checks. v1 also left out the padding chunk when the (compressed) data was an exact multiple of 64 KiB, and older PQPG then cut bytes off the end on opening. PQPG now restores the full data, and warns in the rare case (about 1 in 16 such vaults) where it cannot tell. |
+| Shared vault | v2: same header and end authentication as vault v3, and a domain-separated key | v1 shared vaults still open, without those checks. |
+| Detached signature | v2 (`"v":2`): hybrid signatures are domain separated, so neither half is a valid signature on its own | Signatures without a version still verify. |
+
+When opening, PQPG holds decrypted data in a temporary file encrypted under a random key that exists only in memory, and writes the output only after everything has been verified. An envelope is decompressed only after the sender's signature checks out, and its message ID enters the replay cache only then. Output files never overwrite an existing file: PQPG picks `name (1)`, `name (2)`, and so on.
 
 The Double Ratchet messaging mode has been removed. Its messages can no longer be opened, and opening an older `sessions.db` deletes the stored ratchet state. The address book and replay cache in `sessions.db` are kept.
 
@@ -75,10 +79,14 @@ pqc-messenger/
 │   │   ├── keyring.go            # PKI management and disk I/O
 │   │   ├── rollback.go           # Anti-rollback canary for LMS/XMSS counters (two copies, fsynced)
 │   │   └── session.go            # AES-GCM encrypted BoltDB: address book and anti-replay cache
+│   ├── phantom/                  # Per-operation workspace on /dev/shm (refuses to run without tmpfs)
 │   └── packet/
+│       ├── chunks.go             # Chunked AEAD payloads, padding, line limits, associated data
+│       ├── spool.go              # Encrypted temporary buffer for unverified output
 │       ├── envelope.go           # Envelope headers, versioning and key derivation
 │       ├── stateless.go          # One-shot sealed-sender file transfer (seal/open)
-│       └── vault.go              # Personal vault (seal/open)
+│       ├── vault.go              # Personal vault (seal/open)
+│       └── shared.go             # Feldman VSS threshold vault (lock/unlock)
 ├── liboqs/                       # liboqs 0.16.0 source tree
 │   └── oqs_static_env/           # Prebuilt static liboqs.a (linux/amd64) + headers
 ├── go.mod                        # All third-party Go libraries (hpqc, lms-go, go-xmssmt, deoxysii, ...)
@@ -95,6 +103,7 @@ pqc-messenger/
 * **Go 1.27.4 or newer** (the minimum in `go.mod`).
 * A **C compiler** (`gcc` or `clang`), because CGO is required.
 * **CMake** and **Ninja**, only if you rebuild `liboqs` (Phase 1).
+* **Linux with a tmpfs `/dev/shm`** to run PQPG: identity operations use a workspace there and refuse to fall back to a disk directory.
 * Network access once, for `go mod download`. All Go dependencies are pinned in `go.mod` and verified against `go.sum`.
 
 ### Phase 1 (optional): Rebuild the static `liboqs` archive
