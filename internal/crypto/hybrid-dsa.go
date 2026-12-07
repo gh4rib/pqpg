@@ -42,7 +42,58 @@ func (h *hybridDSAAdapter) GenerateKeyPair() ([]byte, []byte, error) {
 	return pub, priv, nil
 }
 
+// domainHybridSignature starts the message both halves of a hybrid signature
+// sign; see boundMessage.
+const domainHybridSignature = "PQPG-Hybrid-Signature-v2"
+
+// boundMessage is what both halves of a hybrid signature sign:
+//
+//	"PQPG-Hybrid-Signature-v2" || 0x00 || Name() || 0x00 || message
+//
+// Naming the composite scheme binds each half to the pair, so neither half
+// can be stripped off and passed off as a signature of its scheme alone (no
+// PQPG protocol signs a message that starts with this label), nor combined
+// with another key's half.
+func (h *hybridDSAAdapter) boundMessage(message []byte) []byte {
+	name := h.Name()
+	m := make([]byte, 0, len(domainHybridSignature)+len(name)+2+len(message))
+	m = append(m, domainHybridSignature...)
+	m = append(m, 0)
+	m = append(m, name...)
+	m = append(m, 0)
+	return append(m, message...)
+}
+
+// Sign returns eccSig || pqSig, both over boundMessage(message).
 func (h *hybridDSAAdapter) Sign(privKey, message []byte) ([]byte, error) {
+	return h.sign(privKey, h.boundMessage(message))
+}
+
+// Verify checks a signature made by Sign: both halves must verify over
+// boundMessage(message).
+func (h *hybridDSAAdapter) Verify(pubKey, message, signature []byte) bool {
+	return h.verify(pubKey, h.boundMessage(message), signature)
+}
+
+// verifyLegacy checks a signature made before hybrid signatures were domain
+// separated, when both halves signed message itself.
+func (h *hybridDSAAdapter) verifyLegacy(pubKey, message, signature []byte) bool {
+	return h.verify(pubKey, message, signature)
+}
+
+// VerifyLegacy verifies a signature in the form PQPG wrote before hybrid
+// signatures were domain separated (envelopes v1/v2, detached signatures
+// without a version). For non-hybrid schemes, whose signatures did not
+// change, it is dsa.Verify. Use it only for files whose format version says
+// they predate the change: a current signature does not verify with it.
+func VerifyLegacy(dsa DSA, pubKey, message, signature []byte) bool {
+	if h, ok := dsa.(*hybridDSAAdapter); ok {
+		return h.verifyLegacy(pubKey, message, signature)
+	}
+	return dsa.Verify(pubKey, message, signature)
+}
+
+func (h *hybridDSAAdapter) sign(privKey, message []byte) ([]byte, error) {
 	_, eccPrivLen, _ := h.getECCLengths()
 	if len(privKey) < eccPrivLen {
 		return nil, errors.New("invalid hybrid private key length")
@@ -55,7 +106,7 @@ func (h *hybridDSAAdapter) Sign(privKey, message []byte) ([]byte, error) {
 	if h.eccCurve == "Ed25519" {
 		eccSig = ed25519.Sign(eccPriv, message)
 	} else {
-		// FIX: Ed448 strictly requires a context string per RFC 8032
+		// Ed448 takes a context string (RFC 8032); PQPG uses the empty one.
 		eccSig = ed448.Sign(eccPriv, message, "")
 	}
 
@@ -67,7 +118,7 @@ func (h *hybridDSAAdapter) Sign(privKey, message []byte) ([]byte, error) {
 	return append(eccSig, pqSig...), nil
 }
 
-func (h *hybridDSAAdapter) Verify(pubKey, message, signature []byte) bool {
+func (h *hybridDSAAdapter) verify(pubKey, message, signature []byte) bool {
 	eccPubLen, _, eccSigLen := h.getECCLengths()
 
 	if len(pubKey) < eccPubLen || len(signature) < eccSigLen {
@@ -83,7 +134,6 @@ func (h *hybridDSAAdapter) Verify(pubKey, message, signature []byte) bool {
 	if h.eccCurve == "Ed25519" {
 		classicalValid = ed25519.Verify(eccPub, message, eccSig)
 	} else {
-		// FIX: Pass the empty context string to match the Sign method
 		classicalValid = ed448.Verify(eccPub, message, eccSig, "")
 	}
 

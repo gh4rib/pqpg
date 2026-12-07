@@ -144,3 +144,55 @@ func mustB64(t *testing.T, s string) []byte {
 	}
 	return b
 }
+
+// TestDetachedSignatureVersions: new signatures carry "v":2 and use the
+// domain-separated hybrid form; relabelling one as version 1 (to have it
+// checked in the legacy form) fails, and so does an unknown version.
+func TestDetachedSignatureVersions(t *testing.T) {
+	bob, bobPub := loadTestIdentity(t, "bob") // hybrid DSA
+	msg := []byte("signed data")
+	sig, err := SignCleartextStream(bytes.NewReader(msg), bob, "SHAKE256")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := VerifyCleartextStream(bytes.NewReader(msg), sig, bobPub); err != nil {
+		t.Fatalf("current signature: %v", err)
+	}
+	relabel := func(edit func(string) string) string {
+		lines := strings.Split(sig, "\n")
+		var b64Body string
+		for _, l := range lines[1:] {
+			if l == DetachedFooter {
+				break
+			}
+			b64Body += l
+		}
+		raw := string(mustB64(t, b64Body))
+		edited := edit(raw)
+		if edited == raw {
+			t.Fatalf("edit changed nothing in %s", raw)
+		}
+		return DetachedHeader + "\n" + base64.StdEncoding.EncodeToString([]byte(edited)) + "\n" + DetachedFooter + "\n"
+	}
+	for name, edit := range map[string]func(string) string{
+		"as version 1":   func(s string) string { return strings.Replace(s, `"v": 2,`, ``, 1) },
+		"future version": func(s string) string { return strings.Replace(s, `"v": 2,`, `"v": 3,`, 1) },
+	} {
+		if err := VerifyCleartextStream(bytes.NewReader(msg), relabel(edit), bobPub); err == nil {
+			t.Errorf("signature relabelled %s verified", name)
+		}
+	}
+}
+
+// TestHybridSenderEnvelopeV3: Bob signs with a hybrid scheme; a v3 envelope
+// verifies only in the domain-separated form.
+func TestHybridSenderEnvelopeV3(t *testing.T) {
+	alice, alicePub := loadTestIdentity(t, "alice")
+	bob, bobPub := loadTestIdentity(t, "bob")
+	data := randomBytes(t, 1000)
+	env := sealStateless(t, bob, alicePub, data, "Zstd")
+	got, info, err := openStatelessInfo(newTestStore(t), alice, bobPub, env)
+	if err != nil || info.Version != EnvelopeVersion || !bytes.Equal(got, data) {
+		t.Fatalf("err=%v, version=%d", err, info.Version)
+	}
+}

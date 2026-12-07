@@ -13,7 +13,14 @@ import (
 	"github.com/gh4rib/pqpg/internal/identity"
 )
 
+// DetachedSignature is the JSON inside an armored detached signature.
+//
+// Version 2 (DetachedVersion) marks signatures made after hybrid signature
+// schemes were domain separated (see crypto.VerifyLegacy). Signatures with no
+// "v" field are version 1. Stateful (LMS/XMSS) signatures carry no version:
+// those schemes did not change.
 type DetachedSignature struct {
+	Version    int    `json:"v,omitempty"`
 	SenderName string `json:"sender_name"`
 	Timestamp  int64  `json:"timestamp"`
 	DSASuite   string `json:"dsa_suite"`
@@ -21,7 +28,12 @@ type DetachedSignature struct {
 	Signature  []byte `json:"signature"`
 }
 
-// SignCleartextStream hashes an open file stream and signs the digest.
+// DetachedVersion is the detached signature format SignCleartextStream writes.
+const DetachedVersion = 2
+
+// SignCleartextStream hashes in with hashSuite (domain separated) and signs
+// the 64-byte digest with senderKr's stateless DSA. It returns an armored
+// detached signature naming the sender, the suites and DetachedVersion.
 func SignCleartextStream(in io.Reader, senderKr *identity.Keyring, hashSuite string) (string, error) {
 	registry := crypto.NewRegistry()
 
@@ -51,6 +63,7 @@ func SignCleartextStream(in io.Reader, senderKr *identity.Keyring, hashSuite str
 	}
 
 	sigStruct := DetachedSignature{
+		Version:    DetachedVersion,
 		SenderName: senderKr.Profile.Name,
 		Timestamp:  time.Now().Unix(),
 		DSASuite:   senderKr.Profile.DSASuite,
@@ -58,7 +71,10 @@ func SignCleartextStream(in io.Reader, senderKr *identity.Keyring, hashSuite str
 		Signature:  sigBytes,
 	}
 
-	rawJSON, _ := json.MarshalIndent(sigStruct, "", "  ")
+	rawJSON, err := json.MarshalIndent(sigStruct, "", "  ")
+	if err != nil {
+		return "", err
+	}
 	b64Str := base64.StdEncoding.EncodeToString(rawJSON)
 
 	var sb strings.Builder
@@ -104,7 +120,9 @@ func parseDetachedArmor(armoredSig string, senderProf *identity.Profile) (Detach
 	return sigStruct, nil
 }
 
-// VerifyCleartextStream checks a raw file against a detached signature block.
+// VerifyCleartextStream checks in against an armored detached signature by
+// senderProf. The signature must name senderProf's DSA suite. Version 1
+// signatures (no "v") are checked in their legacy form.
 func VerifyCleartextStream(in io.Reader, armoredSig string, senderProf *identity.Profile) error {
 	registry := crypto.NewRegistry()
 
@@ -132,7 +150,16 @@ func VerifyCleartextStream(in io.Reader, armoredSig string, senderProf *identity
 		return err
 	}
 
-	if !dsa.Verify(senderProf.DSAPubKey, digest, sigStruct.Signature) {
+	var valid bool
+	switch sigStruct.Version {
+	case 0: // version 1: hybrid signatures were not domain separated
+		valid = crypto.VerifyLegacy(dsa, senderProf.DSAPubKey, digest, sigStruct.Signature)
+	case DetachedVersion:
+		valid = dsa.Verify(senderProf.DSAPubKey, digest, sigStruct.Signature)
+	default:
+		return fmt.Errorf("unsupported detached signature version %d", sigStruct.Version)
+	}
+	if !valid {
 		return errors.New("CRITICAL: FILE TAMPERED OR CORRUPTED. SIGNATURE INVALID")
 	}
 

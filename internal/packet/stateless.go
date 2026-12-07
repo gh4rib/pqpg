@@ -319,7 +319,12 @@ func StatelessOpen(in io.Reader, out io.Writer, sessionStore *identity.SessionSt
 		return info, err
 	}
 	digest := fiatShamirXOF.Derive(nil, XOFDeriveSize)
-	if !dsa.Verify(senderProf.DSAPubKey, digest, signature) {
+	// Before version 3, hybrid signatures were not domain separated.
+	verify := dsa.Verify
+	if version < 3 {
+		verify = func(pub, msg, sig []byte) bool { return crypto.VerifyLegacy(dsa, pub, msg, sig) }
+	}
+	if !verify(senderProf.DSAPubKey, digest, signature) {
 		return info, errors.New("CRITICAL ALARM: FIAT-SHAMIR BINDING TAMPERED")
 	}
 

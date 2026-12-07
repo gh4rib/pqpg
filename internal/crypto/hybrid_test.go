@@ -50,3 +50,70 @@ func TestHybridKEMRejectsLowOrderPoints(t *testing.T) {
 		})
 	}
 }
+
+func TestHybridDSADomainSeparation(t *testing.T) {
+	for _, name := range []string{"Hybrid-ML-DSA-65+Ed25519", "Hybrid-ML-DSA-87+Ed448"} {
+		t.Run(name, func(t *testing.T) {
+			dsa, err := NewRegistry().GetDSA(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			h := dsa.(*hybridDSAAdapter)
+			pub, priv, err := dsa.GenerateKeyPair()
+			if err != nil {
+				t.Fatal(err)
+			}
+			msg := []byte("a 64-byte digest would go here")
+
+			sig, err := dsa.Sign(priv, msg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !dsa.Verify(pub, msg, sig) {
+				t.Fatal("current signature does not verify")
+			}
+			if dsa.Verify(pub, []byte("other"), sig) {
+				t.Fatal("signature verifies another message")
+			}
+			if VerifyLegacy(dsa, pub, msg, sig) {
+				t.Error("current signature verifies as a legacy one")
+			}
+
+			// Stripping: the post-quantum half alone must not verify as a
+			// plain signature over the message under the same PQ key.
+			eccPubLen, _, eccSigLen := h.getECCLengths()
+			if h.pqDSA.Verify(pub[eccPubLen:], msg, sig[eccSigLen:]) {
+				t.Error("stripped PQ half verifies as a plain signature")
+			}
+
+			legacy, err := h.sign(priv, msg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !VerifyLegacy(dsa, pub, msg, legacy) {
+				t.Error("legacy signature does not verify with VerifyLegacy")
+			}
+			if dsa.Verify(pub, msg, legacy) {
+				t.Error("legacy signature verifies as a current one")
+			}
+		})
+	}
+}
+
+func TestVerifyLegacyIsVerifyForPlainSchemes(t *testing.T) {
+	dsa, err := NewRegistry().GetDSA("ML-DSA-65")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub, priv, err := dsa.GenerateKeyPair()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sig, err := dsa.Sign(priv, []byte("m"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !VerifyLegacy(dsa, pub, []byte("m"), sig) || VerifyLegacy(dsa, pub, []byte("n"), sig) {
+		t.Error("VerifyLegacy differs from Verify for ML-DSA-65")
+	}
+}
