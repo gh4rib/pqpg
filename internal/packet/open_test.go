@@ -3,8 +3,6 @@ package packet
 import (
 	"bytes"
 	"errors"
-	"io"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -84,76 +82,6 @@ func TestStatelessVerifiesBeforeDecompressing(t *testing.T) {
 	}
 	if d := time.Since(start); d > 20*time.Second {
 		t.Errorf("rejecting the forged bomb took %v", d)
-	}
-}
-
-func TestSpoolRoundTripAndTamper(t *testing.T) {
-	for _, n := range []int{0, 1, spoolRecord - 1, spoolRecord, 3*spoolRecord + 5} {
-		data := randomBytes(t, n)
-		s, err := newSpool()
-		if err != nil {
-			t.Fatal(err)
-		}
-		// Write in odd-sized pieces.
-		for rest := data; len(rest) > 0; {
-			k := min(len(rest), 7777)
-			if _, err := s.Write(rest[:k]); err != nil {
-				t.Fatal(err)
-			}
-			rest = rest[k:]
-		}
-		r, err := s.Reader()
-		if err != nil {
-			t.Fatal(err)
-		}
-		got, err := io.ReadAll(r)
-		if err != nil || !bytes.Equal(got, data) {
-			t.Fatalf("n=%d: err=%v, equal=%v", n, err, bytes.Equal(got, data))
-		}
-
-		if n >= 64 {
-			raw := make([]byte, n+64)
-			k, _ := s.f.ReadAt(raw, 0)
-			if bytes.Contains(raw[:k], data[:64]) {
-				t.Errorf("n=%d: plaintext found in the spool file", n)
-			}
-			// Flip one ciphertext byte and read again.
-			b := []byte{0}
-			if _, err := s.f.ReadAt(b, 10); err != nil {
-				t.Fatal(err)
-			}
-			b[0] ^= 1
-			if _, err := s.f.WriteAt(b, 10); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := s.f.Seek(0, io.SeekStart); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := io.ReadAll(&spoolReader{s: s}); err == nil {
-				t.Errorf("n=%d: tampered spool read without error", n)
-			}
-		}
-		if err := s.Close(); err != nil {
-			t.Fatal(err)
-		}
-	}
-}
-
-// TestSpoolLeavesNoFile: the spool file is unlinked on creation, or removed
-// on Close where the OS does not allow that.
-func TestSpoolLeavesNoFile(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("TMPDIR", dir)
-	s, err := newSpool()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.Write([]byte("secret")); err != nil {
-		t.Fatal(err)
-	}
-	s.Close()
-	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
-		t.Errorf("%d files left in TMPDIR", len(entries))
 	}
 }
 

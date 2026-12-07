@@ -1,4 +1,6 @@
-package packet
+// Package spool holds data that may not be released yet, such as decrypted
+// output whose signature has not been checked, in an encrypted temporary file.
+package spool
 
 import (
 	"crypto/aes"
@@ -13,18 +15,17 @@ import (
 	"github.com/gh4rib/pqpg/internal/crypto"
 )
 
-// spoolRecord is the plaintext size of one encrypted spool record.
-const spoolRecord = 64 * 1024
+// recordSize is the plaintext size of one encrypted record.
+const recordSize = 64 * 1024
 
-// spool holds data that may not be released yet (decrypted output whose
-// signature or last chunk has not been checked) in a temporary file.
+// File is a write-once, read-once buffer backed by a temporary file.
 //
 // Everything written to the file is encrypted with AES-256-GCM under a random
 // key that exists only in this process's memory, so no plaintext reaches the
 // disk and the file is useless once the process exits. Records are numbered
 // by their nonce and the reader checks their count, so a record that was
 // removed, reordered or changed on disk is an error.
-type spool struct {
+type File struct {
 	f       *os.File
 	name    string
 	aead    cipher.AEAD
@@ -33,7 +34,8 @@ type spool struct {
 	reading bool
 }
 
-func newSpool() (*spool, error) {
+// New creates an empty spool in os.TempDir. The caller must Close it.
+func New() (*File, error) {
 	key := make([]byte, 32)
 	if _, err := rand.Read(key); err != nil {
 		return nil, err
@@ -51,7 +53,7 @@ func newSpool() (*spool, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to allocate buffer file: %w", err)
 	}
-	s := &spool{f: f, name: f.Name(), aead: aead, buf: make([]byte, 0, spoolRecord)}
+	s := &File{f: f, name: f.Name(), aead: aead, buf: make([]byte, 0, recordSize)}
 	// Where the OS allows it, unlink the file now so it disappears even if
 	// PQPG is killed. Elsewhere Close removes it.
 	if os.Remove(s.name) == nil {
@@ -60,14 +62,14 @@ func newSpool() (*spool, error) {
 	return s, nil
 }
 
-func (s *spool) nonce(i uint64) []byte {
+func (s *File) nonce(i uint64) []byte {
 	n := make([]byte, s.aead.NonceSize())
 	binary.BigEndian.PutUint64(n[len(n)-8:], i)
 	return n
 }
 
 // Write buffers p, encrypting and writing out every full record.
-func (s *spool) Write(p []byte) (int, error) {
+func (s *File) Write(p []byte) (int, error) {
 	if s.reading {
 		return 0, errors.New("spool: write after read")
 	}
@@ -86,12 +88,12 @@ func (s *spool) Write(p []byte) (int, error) {
 	return written, nil
 }
 
-func (s *spool) flush() error {
+func (s *File) flush() error {
 	ct := s.aead.Seal(nil, s.nonce(s.records), s.buf, nil)
 	crypto.Wipe(s.buf)
 	s.buf = s.buf[:0]
 	var hdr [4]byte
-	binary.BigEndian.PutUint32(hdr[:], uint32(len(ct))) // #nosec G115 -- at most spoolRecord + 16
+	binary.BigEndian.PutUint32(hdr[:], uint32(len(ct))) // #nosec G115 -- at most recordSize + 16
 	if _, err := s.f.Write(hdr[:]); err != nil {
 		return err
 	}
@@ -104,7 +106,7 @@ func (s *spool) flush() error {
 
 // Reader ends writing and returns a reader of everything written. It may be
 // called once.
-func (s *spool) Reader() (io.Reader, error) {
+func (s *File) Reader() (io.Reader, error) {
 	if s.reading {
 		return nil, errors.New("spool: Reader called twice")
 	}
@@ -117,11 +119,11 @@ func (s *spool) Reader() (io.Reader, error) {
 	if _, err := s.f.Seek(0, io.SeekStart); err != nil {
 		return nil, err
 	}
-	return &spoolReader{s: s}, nil
+	return &reader{s: s}, nil
 }
 
 // Close deletes the file and drops the key.
-func (s *spool) Close() error {
+func (s *File) Close() error {
 	crypto.Wipe(s.buf[:cap(s.buf)])
 	err := s.f.Close()
 	if s.name != "" {
@@ -133,14 +135,14 @@ func (s *spool) Close() error {
 	return err
 }
 
-type spoolReader struct {
-	s       *spool
+type reader struct {
+	s       *File
 	next    uint64
 	plain   []byte
 	pending []byte
 }
 
-func (r *spoolReader) Read(p []byte) (int, error) {
+func (r *reader) Read(p []byte) (int, error) {
 	for len(r.pending) == 0 {
 		crypto.Wipe(r.plain)
 		r.plain = nil
@@ -152,7 +154,7 @@ func (r *spoolReader) Read(p []byte) (int, error) {
 			return 0, fmt.Errorf("buffer file damaged: %w", err)
 		}
 		n := binary.BigEndian.Uint32(hdr[:])
-		if int64(n) > int64(spoolRecord+r.s.aead.Overhead()) {
+		if int64(n) > int64(recordSize+r.s.aead.Overhead()) {
 			return 0, errors.New("buffer file damaged: record too long")
 		}
 		ct := make([]byte, n)

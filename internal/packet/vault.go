@@ -12,6 +12,7 @@ import (
 
 	"github.com/gh4rib/pqpg/internal/crypto"
 	"github.com/gh4rib/pqpg/internal/identity"
+	"github.com/gh4rib/pqpg/internal/spool"
 	"golang.org/x/crypto/hkdf"
 )
 
@@ -197,7 +198,7 @@ func VaultOpen(in io.Reader, out io.Writer, myKr *identity.Keyring) (info VaultI
 		return data, nil
 	}
 
-	payload, err := newSpool()
+	payload, err := spool.New()
 	if err != nil {
 		return info, err
 	}

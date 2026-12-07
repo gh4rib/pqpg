@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/gh4rib/pqpg/internal/crypto"
+	"github.com/gh4rib/pqpg/internal/spool"
 	"github.com/klauspost/compress/zstd"
 )
 
@@ -260,14 +261,14 @@ func stripPadding(last []byte) ([]byte, error) {
 // when the compressed stream is corrupt. commit, if not nil, runs after
 // decompression succeeds and before anything is written to out; an error from
 // it stops the release.
-func release(compression string, src *spool, out io.Writer, commit func() error) error {
+func release(compression string, src *spool.File, out io.Writer, commit func() error) error {
 	r, err := src.Reader()
 	if err != nil {
 		return err
 	}
 	plain := r
 	if compression != "None" && compression != "" {
-		dst, err := newSpool()
+		dst, err := spool.New()
 		if err != nil {
 			return err
 		}

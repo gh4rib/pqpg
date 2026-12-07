@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/gh4rib/pqpg/internal/crypto"
+	"github.com/gh4rib/pqpg/internal/spool"
 
 	"go.dedis.ch/kyber/v4"
 	"go.dedis.ch/kyber/v4/group/edwards25519"
@@ -298,7 +299,7 @@ func SharedVaultUnlock(in io.Reader, out io.Writer, encodedShares []string) erro
 	}
 	defer crypto.Wipe(msgKey)
 
-	payload, err := newSpool()
+	payload, err := spool.New()
 	if err != nil {
 		return err
 	}

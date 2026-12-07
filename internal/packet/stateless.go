@@ -13,6 +13,7 @@ import (
 
 	"github.com/gh4rib/pqpg/internal/crypto"
 	"github.com/gh4rib/pqpg/internal/identity"
+	"github.com/gh4rib/pqpg/internal/spool"
 )
 
 // StatelessSeal encrypts in to receiverProf and signs it with myKr, writing a
@@ -303,7 +304,7 @@ func StatelessOpen(in io.Reader, out io.Writer, sessionStore *identity.SessionSt
 	fiatShamirXOF.Write(outerBytes)
 	fiatShamirXOF.Write(innerCiphertext)
 
-	payload, err := newSpool()
+	payload, err := spool.New()
 	if err != nil {
 		return info, err
 	}
