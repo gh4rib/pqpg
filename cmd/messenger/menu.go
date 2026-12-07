@@ -174,11 +174,11 @@ func showOpenPGPMenu(reader *bufio.Reader) {
 
 	for {
 		fmt.Println("\n=========================================================================")
-		fmt.Println("         Proton OPENPGP COMPATIBILITY ENGINE (draft-ietf-openpgp-pqc)             ")
+		fmt.Println("        OPENPGP POST-QUANTUM ENGINE (RFC 9580 + RFC 9980, gopenpgp v3)            ")
 		fmt.Println("===========================================================================")
 		fmt.Println(" --- IDENTITY MANAGEMENT ---")
-		fmt.Println("  1) Generate OpenPGP Key (Standard: Kyber768+x25519 + ML-DSA-56+ed25519)")
-		fmt.Println("  2) Generate OpenPGP Key (High Security: Kyber1024+x448 + ML-DSA-87+ed448)")
+		fmt.Println("  1) Generate OpenPGP Key (Standard: ML-DSA-65+Ed25519, ML-KEM-768+X25519)")
+		fmt.Println("  2) Generate OpenPGP Key (High Security: ML-DSA-87+Ed448, ML-KEM-1024+X448)")
 		fmt.Println("\n --- ASYNCHRONOUS MESSAGING ---")
 		fmt.Println("  3) Encrypt & Sign File")
 		fmt.Println("  4) Decrypt & Verify File")
