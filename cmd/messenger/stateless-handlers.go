@@ -239,7 +239,7 @@ func handleStatelessReceive(reader *bufio.Reader) {
 		return
 	}
 
-	if info.Version < packet.EnvelopeVersion {
+	if info.Version == 1 {
 		fmt.Println("\n[!] WARNING: this file uses envelope format v1.")
 		fmt.Println("    PQPG versions before the v2 format encrypted the file contents with a")
 		fmt.Println("    fixed, publicly computable key. The sender is authentic and the file")
