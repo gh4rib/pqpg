@@ -2,11 +2,9 @@ package packet
 
 import (
 	"bufio"
-	"compress/gzip"
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/base64"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,14 +15,29 @@ import (
 
 	"github.com/gh4rib/pqpg/internal/crypto"
 	"github.com/gh4rib/pqpg/internal/identity"
-	"github.com/klauspost/compress/zstd"
 )
 
+// StatelessSeal encrypts in to receiverProf and signs it with myKr, writing a
+// sealed-sender envelope to out. The payload key comes from a fresh KEM
+// encapsulation to the receiver's public key; the sender's name and signature
+// suite travel only inside the encrypted inner header. The signature covers
+// the outer header, the inner header and every payload chunk, so nothing can
+// be removed, reordered or changed without failing verification.
 func StatelessSeal(in io.Reader, out io.Writer, myKr *identity.Keyring, receiverProf *identity.Profile, compression string) error {
 	registry := crypto.NewRegistry()
+	if err := checkCompression(compression); err != nil {
+		return err
+	}
+
+	dsa, err := registry.GetDSA(myKr.Profile.DSASuite)
+	if err != nil {
+		return fmt.Errorf("your identity cannot sign envelopes (stateful LMS/XMSS keys are for detached signatures only): %w", err)
+	}
 
 	msgID := make([]byte, MsgIDSize)
-	_, _ = io.ReadFull(rand.Reader, msgID)
+	if _, err := rand.Read(msgID); err != nil {
+		return err
+	}
 
 	kem, err := registry.GetKEM(receiverProf.KEMSuite)
 	if err != nil {
@@ -35,11 +48,6 @@ func StatelessSeal(in io.Reader, out io.Writer, myKr *identity.Keyring, receiver
 		return err
 	}
 	defer crypto.Wipe(ss) // HYGIENE
-
-	dsa, err := registry.GetDSA(myKr.Profile.DSASuite)
-	if err != nil {
-		return fmt.Errorf("your identity cannot sign envelopes (stateful LMS/XMSS keys are for detached signatures only): %w", err)
-	}
 
 	xof, err := registry.GetXOF(receiverProf.XOFSuite)
 	if err != nil {
@@ -64,8 +72,12 @@ func StatelessSeal(in io.Reader, out io.Writer, myKr *identity.Keyring, receiver
 
 	outerNonce := make([]byte, aead.NonceSize())
 	innerNonce := make([]byte, aead.NonceSize())
-	_, _ = io.ReadFull(rand.Reader, outerNonce)
-	_, _ = io.ReadFull(rand.Reader, innerNonce)
+	if _, err := rand.Read(outerNonce); err != nil {
+		return err
+	}
+	if _, err := rand.Read(innerNonce); err != nil {
+		return err
+	}
 
 	keyHint, err := deriveKeyHint(receiverProf.KEMPubKey, receiverProf.XOFSuite)
 	if err != nil {
@@ -82,8 +94,10 @@ func StatelessSeal(in io.Reader, out io.Writer, myKr *identity.Keyring, receiver
 		OuterNonce:     outerNonce,
 		IsStateless:    true,
 	}
-	outerBytes, _ := json.Marshal(outer)
-	fmt.Fprintf(out, "%s\n%s\n", OuterHeaderBoundary, base64.StdEncoding.EncodeToString(outerBytes))
+	outerBytes, err := json.Marshal(outer)
+	if err != nil {
+		return err
+	}
 
 	inner := InnerMetadata{
 		SenderName:  myKr.Profile.Name,
@@ -92,18 +106,23 @@ func StatelessSeal(in io.Reader, out io.Writer, myKr *identity.Keyring, receiver
 		Compression: compression,
 		InnerNonce:  innerNonce,
 	}
-	innerJSON, _ := json.Marshal(inner)
+	innerJSON, err := json.Marshal(inner)
+	if err != nil {
+		return err
+	}
 	innerPadded, err := padInnerHeader(innerJSON)
 	if err != nil {
 		return err
 	}
-
 	innerCiphertext, err := aead.Seal(headerKey, outerNonce, innerPadded, outerBytes)
 	if err != nil {
 		return fmt.Errorf("failed to seal inner envelope: %w", err)
 	}
 
-	fmt.Fprintf(out, "%s\n%s\n%s\n", InnerHeaderBoundary, base64.StdEncoding.EncodeToString(innerCiphertext), PayloadBoundary)
+	if _, err := fmt.Fprintf(out, "%s\n%s\n%s\n%s\n%s\n", OuterHeaderBoundary, base64.StdEncoding.EncodeToString(outerBytes),
+		InnerHeaderBoundary, base64.StdEncoding.EncodeToString(innerCiphertext), PayloadBoundary); err != nil {
+		return err
+	}
 
 	fiatShamirXOF, err := registry.GetXOF(outer.OuterXOFSuite)
 	if err != nil {
@@ -113,96 +132,24 @@ func StatelessSeal(in io.Reader, out io.Writer, myKr *identity.Keyring, receiver
 	fiatShamirXOF.Write(outerBytes)
 	fiatShamirXOF.Write(innerCiphertext)
 
-	compReader, compWriter := io.Pipe()
-	defer compReader.Close()
-
-	go func() {
-		var err error
-		defer func() { compWriter.CloseWithError(err) }()
-		switch compression {
-		case "Zstd":
-			zw, _ := zstd.NewWriter(compWriter)
-			_, err = io.Copy(zw, in)
-			zw.Close()
-		case "Gzip":
-			gw := gzip.NewWriter(compWriter)
-			_, err = io.Copy(gw, in)
-			gw.Close()
-		default:
-			_, err = io.Copy(compWriter, in)
-		}
-	}()
-
-	buf := make([]byte, ChunkSize)
-	var chunkIndex uint64 = 0
-
-	for {
-		n, readErr := io.ReadFull(compReader, buf)
-		if n > 0 {
-			if readErr == io.EOF || readErr == io.ErrUnexpectedEOF {
-				padLen := 4096 - (n % 4096)
-				if padLen < 2 {
-					padLen += 4096
-				}
-
-				padBuf := make([]byte, padLen)
-				_, _ = io.ReadFull(rand.Reader, padBuf)
-				binary.LittleEndian.PutUint16(padBuf[padLen-2:], uint16(padLen))
-
-				finalPlaintext := append(buf[:n], padBuf...)
-				chunkNonce := buildChunkNonce(innerNonce, chunkIndex)
-
-				ciphertext, err := aead.Seal(payloadKey, chunkNonce, finalPlaintext, nil)
-				if err != nil {
-					return fmt.Errorf("chunk encryption failed: %w", err)
-				}
-
-				fiatShamirXOF.Write(ciphertext)
-				fmt.Fprintf(out, "%s\n", base64.StdEncoding.EncodeToString(ciphertext))
-				chunkIndex++
-				break
-			} else {
-				chunkNonce := buildChunkNonce(innerNonce, chunkIndex)
-				ciphertext, err := aead.Seal(payloadKey, chunkNonce, buf[:n], nil)
-				if err != nil {
-					return fmt.Errorf("chunk encryption failed: %w", err)
-				}
-
-				fiatShamirXOF.Write(ciphertext)
-				fmt.Fprintf(out, "%s\n", base64.StdEncoding.EncodeToString(ciphertext))
-				chunkIndex++
-			}
-		}
-		if readErr == io.EOF {
-			padLen := 4096
-			padBuf := make([]byte, padLen)
-			_, _ = io.ReadFull(rand.Reader, padBuf)
-			binary.LittleEndian.PutUint16(padBuf[padLen-2:], uint16(padLen))
-
-			chunkNonce := buildChunkNonce(innerNonce, chunkIndex)
-			ciphertext, err := aead.Seal(payloadKey, chunkNonce, padBuf, nil)
-			if err != nil {
-				return fmt.Errorf("chunk encryption failed: %w", err)
-			}
-
-			fiatShamirXOF.Write(ciphertext)
-			fmt.Fprintf(out, "%s\n", base64.StdEncoding.EncodeToString(ciphertext))
-			chunkIndex++
-			break
-		}
-		if readErr != nil && readErr != io.ErrUnexpectedEOF {
-			return fmt.Errorf("compression stream interrupted: %v", readErr)
-		}
+	compressed, err := compressReader(compression, in)
+	if err != nil {
+		return err
+	}
+	defer compressed.Close()
+	onCT := func(c []byte) { fiatShamirXOF.Write(c) }
+	if err := sealChunks(compressed, out, aead, payloadKey, innerNonce, nil, onCT); err != nil {
+		return err
 	}
 
-	digest := fiatShamirXOF.Derive(nil, 64)
+	digest := fiatShamirXOF.Derive(nil, XOFDeriveSize)
 	sig, err := dsa.Sign(myKr.DSAPrivKey, digest)
 	if err != nil {
 		return err
 	}
 
-	fmt.Fprintf(out, "%s\n%s\n%s\n", SignatureBoundary, base64.StdEncoding.EncodeToString(sig), EndBoundary)
-	return nil
+	_, err = fmt.Fprintf(out, "%s\n%s\n%s\n", SignatureBoundary, base64.StdEncoding.EncodeToString(sig), EndBoundary)
+	return err
 }
 
 // OpenInfo describes an envelope that StatelessOpen opened.

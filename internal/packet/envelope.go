@@ -105,7 +105,9 @@ func padInnerHeader(data []byte) ([]byte, error) {
 	}
 	padded := make([]byte, InnerHeaderSize)
 	copy(padded, data)
-	_, _ = io.ReadFull(rand.Reader, padded[len(data):InnerHeaderSize-2])
+	if _, err := rand.Read(padded[len(data) : InnerHeaderSize-2]); err != nil {
+		return nil, err
+	}
 	binary.LittleEndian.PutUint16(padded[InnerHeaderSize-2:], uint16(len(data)))
 	return padded, nil
 }

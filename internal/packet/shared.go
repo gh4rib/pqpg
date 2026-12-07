@@ -2,10 +2,8 @@ package packet
 
 import (
 	"bufio"
-	"compress/gzip"
 	"crypto/rand"
 	"encoding/base64"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,7 +13,6 @@ import (
 	"strings"
 
 	"github.com/gh4rib/pqpg/internal/crypto"
-	"github.com/klauspost/compress/zstd"
 
 	"go.dedis.ch/kyber/v4"
 	"go.dedis.ch/kyber/v4/group/edwards25519"
@@ -48,7 +45,10 @@ func SharedVaultLock(in io.Reader, out io.Writer, aeadSuite, xofSuite, compressi
 	}
 	secretScalar := coeffs[0]
 
-	secBytes, _ := secretScalar.MarshalBinary()
+	secBytes, err := secretScalar.MarshalBinary()
+	if err != nil {
+		return nil, err
+	}
 	defer crypto.Wipe(secBytes) // HYGIENE
 
 	xof, err := registry.GetXOF(xofSuite)
@@ -63,7 +63,10 @@ func SharedVaultLock(in io.Reader, out io.Writer, aeadSuite, xofSuite, compressi
 	var commitments []string
 	for _, c := range coeffs {
 		pt := suite.Point().Mul(c, nil)
-		ptBytes, _ := pt.MarshalBinary()
+		ptBytes, err := pt.MarshalBinary()
+		if err != nil {
+			return nil, err
+		}
 		commitments = append(commitments, base64.StdEncoding.EncodeToString(ptBytes))
 	}
 
@@ -76,12 +79,23 @@ func SharedVaultLock(in io.Reader, out io.Writer, aeadSuite, xofSuite, compressi
 			y.Mul(y, x).Add(y, coeffs[j])
 		}
 
-		yBytes, _ := y.MarshalBinary()
+		yBytes, err := y.MarshalBinary()
+		if err != nil {
+			return nil, err
+		}
 		encodedShares = append(encodedShares, fmt.Sprintf("%d.%s", i, base64.StdEncoding.EncodeToString(yBytes)))
 	}
 
 	baseNonce := make([]byte, aead.NonceSize())
-	_, _ = io.ReadFull(rand.Reader, baseNonce)
+	if _, err := rand.Read(baseNonce); err != nil {
+		return nil, err
+	}
+
+	compressed, err := compressReader(compression, in)
+	if err != nil {
+		return nil, err
+	}
+	defer compressed.Close()
 
 	metadata := SharedMetadata{
 		AEADSuite:      aeadSuite,
@@ -90,89 +104,20 @@ func SharedVaultLock(in io.Reader, out io.Writer, aeadSuite, xofSuite, compressi
 		XOFSuite:       xofSuite,
 		VSSCommitments: commitments,
 	}
-
-	metaBytes, _ := json.Marshal(metadata)
-	fmt.Fprintf(out, "%s\n%s\n%s\n", SharedHeaderBoundary, base64.StdEncoding.EncodeToString(metaBytes), SharedPayloadBoundary)
-
-	compReader, compWriter := io.Pipe()
-	defer compReader.Close()
-
-	go func() {
-		var pipeErr error
-		defer func() { compWriter.CloseWithError(pipeErr) }()
-		switch compression {
-		case "Zstd":
-			zw, _ := zstd.NewWriter(compWriter)
-			_, pipeErr = io.Copy(zw, in)
-			zw.Close()
-		case "Gzip":
-			gw := gzip.NewWriter(compWriter)
-			_, pipeErr = io.Copy(gw, in)
-			gw.Close()
-		default:
-			_, pipeErr = io.Copy(compWriter, in)
-		}
-	}()
-
-	buf := make([]byte, ChunkSize)
-	var chunkIndex uint64 = 0
-
-	for {
-		n, readErr := io.ReadFull(compReader, buf)
-		if n > 0 {
-			if readErr == io.EOF || readErr == io.ErrUnexpectedEOF {
-				padLen := 4096 - (n % 4096)
-				if padLen < 2 {
-					padLen += 4096
-				}
-
-				padBuf := make([]byte, padLen)
-				_, _ = io.ReadFull(rand.Reader, padBuf)
-				binary.LittleEndian.PutUint16(padBuf[padLen-2:], uint16(padLen))
-
-				finalPlaintext := append(buf[:n], padBuf...)
-				chunkNonce := buildChunkNonce(baseNonce, chunkIndex)
-
-				ciphertext, errSeal := aead.Seal(msgKey, chunkNonce, finalPlaintext, nil)
-				if errSeal != nil {
-					return nil, fmt.Errorf("chunk encryption failed: %w", errSeal)
-				}
-
-				fmt.Fprintf(out, "%s\n", base64.StdEncoding.EncodeToString(ciphertext))
-				break
-			} else {
-				chunkNonce := buildChunkNonce(baseNonce, chunkIndex)
-				ciphertext, errSeal := aead.Seal(msgKey, chunkNonce, buf[:n], nil)
-				if errSeal != nil {
-					return nil, fmt.Errorf("chunk encryption failed: %w", errSeal)
-				}
-
-				fmt.Fprintf(out, "%s\n", base64.StdEncoding.EncodeToString(ciphertext))
-				chunkIndex++
-			}
-		}
-
-		if readErr == io.EOF {
-			padLen := 4096
-			padBuf := make([]byte, padLen)
-			_, _ = io.ReadFull(rand.Reader, padBuf)
-			binary.LittleEndian.PutUint16(padBuf[padLen-2:], uint16(padLen))
-
-			chunkNonce := buildChunkNonce(baseNonce, chunkIndex)
-			ciphertext, errSeal := aead.Seal(msgKey, chunkNonce, padBuf, nil)
-			if errSeal != nil {
-				return nil, fmt.Errorf("chunk encryption failed: %w", errSeal)
-			}
-
-			fmt.Fprintf(out, "%s\n", base64.StdEncoding.EncodeToString(ciphertext))
-			break
-		}
-		if readErr != nil && readErr != io.ErrUnexpectedEOF {
-			return nil, readErr
-		}
+	metaBytes, err := json.Marshal(metadata)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := fmt.Fprintf(out, "%s\n%s\n%s\n", SharedHeaderBoundary, base64.StdEncoding.EncodeToString(metaBytes), SharedPayloadBoundary); err != nil {
+		return nil, err
 	}
 
-	fmt.Fprintf(out, "%s\n", SharedEndBoundary)
+	if err := sealChunks(compressed, out, aead, msgKey, baseNonce, nil, nil); err != nil {
+		return nil, err
+	}
+	if _, err := fmt.Fprintf(out, "%s\n", SharedEndBoundary); err != nil {
+		return nil, err
+	}
 	return encodedShares, nil
 }
 
@@ -303,7 +248,10 @@ func SharedVaultUnlock(in io.Reader, out io.Writer, encodedShares []string) erro
 		return fmt.Errorf("failed to load cipher suite: %w", err)
 	}
 
-	secBytes, _ := secret.MarshalBinary()
+	secBytes, err := secret.MarshalBinary()
+	if err != nil {
+		return err
+	}
 	defer crypto.Wipe(secBytes)
 
 	xof, err := registry.GetXOF(metadata.XOFSuite)

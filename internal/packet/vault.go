@@ -2,11 +2,9 @@ package packet
 
 import (
 	"bufio"
-	"compress/gzip"
 	"crypto/rand"
 	"crypto/sha512"
 	"encoding/base64"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,7 +14,6 @@ import (
 
 	"github.com/gh4rib/pqpg/internal/crypto"
 	"github.com/gh4rib/pqpg/internal/identity"
-	"github.com/klauspost/compress/zstd"
 	"golang.org/x/crypto/hkdf"
 )
 
@@ -53,17 +50,20 @@ type VaultInfo struct {
 	AmbiguousEnd bool
 }
 
-// deriveVaultKey uses HKDF to guarantee that even fixed-length hashes (like SHA3-512)
-// can safely expand to output the massive 160-byte keys required by Threefish-1024.
-func deriveVaultKey(privKey, salt []byte, requiredLen int) []byte {
-	// We use SHA-512 as the underlying extraction hash for HKDF to guarantee
-	// sufficient entropy pool depth for massive post-quantum ciphers.
+// deriveVaultKey expands the identity's KEM private key and the vault's salt
+// into a requiredLen-byte vault key with HKDF-SHA-512 (so even 160-byte
+// Threefish-1024 keys come out of one derivation).
+func deriveVaultKey(privKey, salt []byte, requiredLen int) ([]byte, error) {
 	kdf := hkdf.New(sha512.New, privKey, salt, []byte(VaultKeyExpansionVersion))
 	vaultKey := make([]byte, requiredLen)
-	_, _ = io.ReadFull(kdf, vaultKey)
-	return vaultKey
+	if _, err := io.ReadFull(kdf, vaultKey); err != nil {
+		return nil, fmt.Errorf("vault key derivation: %w", err)
+	}
+	return vaultKey, nil
 }
 
+// VaultSeal encrypts in for myKr alone: the key is derived from myKr's KEM
+// private key and a random salt, so only the same identity can open it.
 func VaultSeal(in io.Reader, out io.Writer, myKr *identity.Keyring, compression string) error {
 	registry := crypto.NewRegistry()
 	aead, err := registry.GetAEAD(myKr.Profile.AEADSuite)
@@ -72,14 +72,25 @@ func VaultSeal(in io.Reader, out io.Writer, myKr *identity.Keyring, compression 
 	}
 
 	salt := make([]byte, SaltSize)
-	_, _ = io.ReadFull(rand.Reader, salt)
-
-	// DYNAMIC HKDF KEY EXPANSION
-	vaultKey := deriveVaultKey(myKr.KEMPrivKey, salt, aead.KeySize())
+	if _, err := rand.Read(salt); err != nil {
+		return err
+	}
+	vaultKey, err := deriveVaultKey(myKr.KEMPrivKey, salt, aead.KeySize())
+	if err != nil {
+		return err
+	}
 	defer crypto.Wipe(vaultKey) // HYGIENE
 
 	baseNonce := make([]byte, aead.NonceSize())
-	_, _ = io.ReadFull(rand.Reader, baseNonce)
+	if _, err := rand.Read(baseNonce); err != nil {
+		return err
+	}
+
+	compressed, err := compressReader(compression, in)
+	if err != nil {
+		return err
+	}
+	defer compressed.Close()
 
 	metadata := VaultMetadata{
 		Version:     VaultVersion,
@@ -89,66 +100,19 @@ func VaultSeal(in io.Reader, out io.Writer, myKr *identity.Keyring, compression 
 		Nonce:       baseNonce,
 		Salt:        salt,
 	}
-
-	metaBytes, _ := json.Marshal(metadata)
-	fmt.Fprintf(out, "%s\n%s\n%s\n", VaultHeaderBoundary, base64.StdEncoding.EncodeToString(metaBytes), VaultPayloadBoundary)
-
-	compReader, compWriter := io.Pipe()
-	defer compReader.Close()
-
-	go func() {
-		var pipeErr error
-		defer func() { compWriter.CloseWithError(pipeErr) }()
-		switch compression {
-		case "Zstd":
-			zw, _ := zstd.NewWriter(compWriter)
-			_, pipeErr = io.Copy(zw, in)
-			zw.Close()
-		case "Gzip":
-			gw := gzip.NewWriter(compWriter)
-			_, pipeErr = io.Copy(gw, in)
-			gw.Close()
-		default:
-			_, pipeErr = io.Copy(compWriter, in)
-		}
-	}()
-
-	// Every chunk but the last is ChunkSize bytes of data. The last chunk
-	// holds the remaining 0..ChunkSize-1 bytes followed by the padding, so a
-	// payload whose size is a multiple of ChunkSize ends with a chunk that
-	// is only padding.
-	buf := make([]byte, ChunkSize)
-	var chunkIndex uint64
-	for {
-		n, readErr := io.ReadFull(compReader, buf)
-		if readErr != nil && readErr != io.EOF && readErr != io.ErrUnexpectedEOF {
-			return readErr
-		}
-		final := readErr != nil // io.EOF or io.ErrUnexpectedEOF: n < ChunkSize
-		plaintext := buf[:n]
-		if final {
-			padLen := finalPadLen(n)
-			padBuf := make([]byte, padLen)
-			if _, err := io.ReadFull(rand.Reader, padBuf); err != nil {
-				return fmt.Errorf("padding: %w", err)
-			}
-			binary.LittleEndian.PutUint16(padBuf[padLen-2:], uint16(padLen)) // #nosec G115 -- finalPadLen is 2..4097
-			plaintext = append(plaintext, padBuf...)
-		}
-
-		ciphertext, errSeal := aead.Seal(vaultKey, buildChunkNonce(baseNonce, chunkIndex), plaintext, nil)
-		if errSeal != nil {
-			return fmt.Errorf("chunk encryption failed: %w", errSeal)
-		}
-		fmt.Fprintf(out, "%s\n", base64.StdEncoding.EncodeToString(ciphertext))
-		chunkIndex++
-		if final {
-			break
-		}
+	metaBytes, err := json.Marshal(metadata)
+	if err != nil {
+		return err
+	}
+	if _, err := fmt.Fprintf(out, "%s\n%s\n%s\n", VaultHeaderBoundary, base64.StdEncoding.EncodeToString(metaBytes), VaultPayloadBoundary); err != nil {
+		return err
 	}
 
-	fmt.Fprintf(out, "%s\n", VaultEndBoundary)
-	return nil
+	if err := sealChunks(compressed, out, aead, vaultKey, baseNonce, nil, nil); err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(out, "%s\n", VaultEndBoundary)
+	return err
 }
 
 // VaultOpen decrypts a personal vault sealed with myKr and writes the data to
@@ -194,7 +158,10 @@ func VaultOpen(in io.Reader, out io.Writer, myKr *identity.Keyring) (info VaultI
 	}
 
 	// DYNAMIC HKDF KEY EXPANSION
-	vaultKey := deriveVaultKey(myKr.KEMPrivKey, metadata.Salt, aead.KeySize())
+	vaultKey, err := deriveVaultKey(myKr.KEMPrivKey, metadata.Salt, aead.KeySize())
+	if err != nil {
+		return info, err
+	}
 	defer crypto.Wipe(vaultKey) // HYGIENE
 
 	tempFile, err := os.CreateTemp("", "pqpg-vault-buffer-*")
