@@ -9,6 +9,10 @@ import (
 	"golang.org/x/crypto/sha3"
 )
 
+// errLowOrderPoint is returned when the X25519/X448 public key or ciphertext
+// is a low-order point, which would make the ECDH shared secret all zeros.
+var errLowOrderPoint = errors.New("hybrid KEM: X25519/X448 point has low order")
+
 type hybridKEMAdapter struct {
 	pqKEM    KEM
 	eccCurve string // "X25519" or "X448"
@@ -30,12 +34,16 @@ func (h *hybridKEMAdapter) GenerateKeyPair() ([]byte, []byte, error) {
 	var eccPub, eccPriv []byte
 	if h.eccCurve == "X25519" {
 		var secret, public x25519.Key
-		_, _ = rand.Read(secret[:])
+		if _, err := rand.Read(secret[:]); err != nil {
+			return nil, nil, err
+		}
 		x25519.KeyGen(&public, &secret)
 		eccPub, eccPriv = public[:], secret[:]
 	} else {
 		var secret, public x448.Key
-		_, _ = rand.Read(secret[:])
+		if _, err := rand.Read(secret[:]); err != nil {
+			return nil, nil, err
+		}
 		x448.KeyGen(&public, &secret)
 		eccPub, eccPriv = public[:], secret[:]
 	}
@@ -62,17 +70,25 @@ func (h *hybridKEMAdapter) Encapsulate(pubKey []byte) ([]byte, []byte, error) {
 	var eccCT, eccSS []byte
 	if h.eccCurve == "X25519" {
 		var ephemPriv, ephemPub, peerPub, shared x25519.Key
-		_, _ = rand.Read(ephemPriv[:])
+		if _, err := rand.Read(ephemPriv[:]); err != nil {
+			return nil, nil, err
+		}
 		x25519.KeyGen(&ephemPub, &ephemPriv)
 		copy(peerPub[:], peerEccPub)
-		x25519.Shared(&shared, &ephemPriv, &peerPub)
+		if !x25519.Shared(&shared, &ephemPriv, &peerPub) {
+			return nil, nil, errLowOrderPoint
+		}
 		eccCT, eccSS = ephemPub[:], shared[:]
 	} else {
 		var ephemPriv, ephemPub, peerPub, shared x448.Key
-		_, _ = rand.Read(ephemPriv[:])
+		if _, err := rand.Read(ephemPriv[:]); err != nil {
+			return nil, nil, err
+		}
 		x448.KeyGen(&ephemPub, &ephemPriv)
 		copy(peerPub[:], peerEccPub)
-		x448.Shared(&shared, &ephemPriv, &peerPub)
+		if !x448.Shared(&shared, &ephemPriv, &peerPub) {
+			return nil, nil, errLowOrderPoint
+		}
 		eccCT, eccSS = ephemPub[:], shared[:]
 	}
 
@@ -112,13 +128,17 @@ func (h *hybridKEMAdapter) Decapsulate(ciphertext, privKey []byte) ([]byte, erro
 		var myPriv, peerPub, shared x25519.Key
 		copy(myPriv[:], myEccPriv)
 		copy(peerPub[:], eccCT)
-		x25519.Shared(&shared, &myPriv, &peerPub)
+		if !x25519.Shared(&shared, &myPriv, &peerPub) {
+			return nil, errLowOrderPoint
+		}
 		eccSS = shared[:]
 	} else {
 		var myPriv, peerPub, shared x448.Key
 		copy(myPriv[:], myEccPriv)
 		copy(peerPub[:], eccCT)
-		x448.Shared(&shared, &myPriv, &peerPub)
+		if !x448.Shared(&shared, &myPriv, &peerPub) {
+			return nil, errLowOrderPoint
+		}
 		eccSS = shared[:]
 	}
 
@@ -152,6 +172,6 @@ func (h *hybridKEMAdapter) CiphertextSize() int {
 }
 
 func (h *hybridKEMAdapter) SharedKeySize() int {
-	// Our SHA3-512 combiner always outputs a 32-byte shared secret
+	// The SHA3-512 combiner outputs a 64-byte shared secret.
 	return 64
 }
