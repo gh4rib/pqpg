@@ -152,7 +152,7 @@ func (r *spoolReader) Read(p []byte) (int, error) {
 			return 0, fmt.Errorf("buffer file damaged: %w", err)
 		}
 		n := binary.BigEndian.Uint32(hdr[:])
-		if n > spoolRecord+uint32(r.s.aead.Overhead()) {
+		if int64(n) > int64(spoolRecord+r.s.aead.Overhead()) {
 			return 0, errors.New("buffer file damaged: record too long")
 		}
 		ct := make([]byte, n)

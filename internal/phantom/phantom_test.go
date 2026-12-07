@@ -63,6 +63,23 @@ func TestWorkspaceCreateAndDestroy(t *testing.T) {
 	}
 }
 
+// TestDestroyDoesNotFollowSymlinks: a symlink in the workspace must not make
+// Destroy overwrite a file outside it.
+func TestDestroyDoesNotFollowSymlinks(t *testing.T) {
+	w := newTestWorkspace(t)
+	outside := filepath.Join(t.TempDir(), "keep.txt")
+	if err := os.WriteFile(outside, []byte("keep me"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(w.MountPoint, "link")); err != nil {
+		t.Fatal(err)
+	}
+	w.Destroy()
+	if b, _ := os.ReadFile(outside); string(b) != "keep me" {
+		t.Errorf("file outside the workspace changed: %q", b)
+	}
+}
+
 func TestUnlockAndLockRoundTrip(t *testing.T) {
 	w := newTestWorkspace(t)
 	root := t.TempDir()

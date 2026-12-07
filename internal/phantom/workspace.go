@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path/filepath"
 )
 
 // ramDiskBase is where workspaces are created.
@@ -42,33 +41,40 @@ func newWorkspaceIn(base string) (*Workspace, error) {
 }
 
 // Destroy overwrites every regular file in the workspace with zeros and
-// removes the workspace. Errors are ignored: it runs on the way out.
+// removes the workspace. Files are opened through an os.Root, so a symlink
+// placed in the workspace cannot redirect the overwrite outside it. Errors
+// are ignored: it runs on the way out.
 func (w *Workspace) Destroy() {
-	_ = filepath.WalkDir(w.MountPoint, func(path string, d fs.DirEntry, err error) error {
-		if err != nil || !d.Type().IsRegular() {
-			return nil
-		}
-		info, err := d.Info()
-		if err != nil {
-			return nil
-		}
-		f, err := os.OpenFile(path, os.O_WRONLY, 0) // #nosec G304 -- inside our own workspace
-		if err != nil {
-			return nil
-		}
-		zeros := make([]byte, 64*1024)
-		for left := info.Size(); left > 0; {
-			n := int64(len(zeros))
-			if left < n {
-				n = left
+	if root, err := os.OpenRoot(w.MountPoint); err == nil {
+		_ = fs.WalkDir(root.FS(), ".", func(path string, d fs.DirEntry, err error) error {
+			if err != nil || !d.Type().IsRegular() {
+				return nil
 			}
-			if _, err := f.Write(zeros[:n]); err != nil {
-				break
-			}
-			left -= n
-		}
-		_ = f.Close()
-		return nil
-	})
+			zeroFile(root, path)
+			return nil
+		})
+		_ = root.Close()
+	}
 	_ = os.RemoveAll(w.MountPoint)
+}
+
+// zeroFile overwrites the regular file at path inside root with zeros.
+func zeroFile(root *os.Root, path string) {
+	f, err := root.OpenFile(path, os.O_WRONLY, 0)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		return
+	}
+	zeros := make([]byte, 64*1024)
+	for left := info.Size(); left > 0; {
+		n := min(left, int64(len(zeros)))
+		if _, err := f.Write(zeros[:n]); err != nil {
+			return
+		}
+		left -= n
+	}
 }
