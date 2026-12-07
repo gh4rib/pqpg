@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"crypto/subtle"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -63,14 +64,14 @@ func handleOQSIdentityGeneration(reader *bufio.Reader) {
 	comment := readInput(reader)
 
 	fmt.Print("Enter an Identity Protection Passphrase: ")
-	pass1 := readInput(reader)
+	pass1 := string(readSecret(reader))
 	if len(pass1) < 4 {
 		fmt.Println("[-] Passphrase too short for absolute safety. Aborting.")
 		return
 	}
 	fmt.Print("Confirm Identity Protection Passphrase: ")
-	pass2 := readInput(reader)
-	if pass1 != pass2 {
+	pass2 := string(readSecret(reader))
+	if subtle.ConstantTimeCompare([]byte(pass1), []byte(pass2)) != 1 {
 		fmt.Println("[-] Passphrases do not match. Aborting.")
 		return
 	}

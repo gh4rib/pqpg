@@ -14,7 +14,7 @@ func handleImportContact(reader *bufio.Reader) {
 	privPath := readInput(reader)
 
 	fmt.Print("Enter Passphrase to unlock your private database: ")
-	passphrase := readInput(reader)
+	passphrase := string(readSecret(reader))
 
 	// --- PHANTOM PIPELINE ---
 	fmt.Println("\n[*] Negotiating ephemeral tmpfs mount with OS Kernel...")

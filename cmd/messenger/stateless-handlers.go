@@ -19,7 +19,7 @@ func handleStatelessSend(reader *bufio.Reader) {
 	privPath := readInput(reader)
 
 	fmt.Print("Enter Passphrase to unlock your private key: ")
-	passphrase := readInput(reader)
+	passphrase := string(readSecret(reader))
 
 	// =========================================================================
 	// THE PHANTOM PIPELINE INITIATION
@@ -146,7 +146,7 @@ func handleStatelessReceive(reader *bufio.Reader) {
 	privPath := readInput(reader)
 
 	fmt.Print("Enter Passphrase to unlock your private key: ")
-	passphrase := readInput(reader)
+	passphrase := string(readSecret(reader))
 
 	// =========================================================================
 	// THE PHANTOM PIPELINE INITIATION

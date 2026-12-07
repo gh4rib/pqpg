@@ -16,7 +16,7 @@ func handleStatefulDetachedSign(reader *bufio.Reader) {
 	privPath := readInput(reader)
 
 	fmt.Print("Enter Passphrase to unlock your private key: ")
-	passphrase := readInput(reader)
+	passphrase := string(readSecret(reader))
 
 	prof, err := identity.LoadProfile(privPath)
 	if err != nil {

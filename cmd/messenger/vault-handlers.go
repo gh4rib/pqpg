@@ -16,7 +16,7 @@ func handleVaultLock(reader *bufio.Reader) {
 	privPath := readInput(reader)
 
 	fmt.Print("Enter Passphrase to unlock your private key: ")
-	passphrase := readInput(reader)
+	passphrase := string(readSecret(reader))
 
 	// =========================================================================
 	// THE PHANTOM PIPELINE INITIATION
@@ -106,7 +106,7 @@ func handleVaultUnlock(reader *bufio.Reader) {
 	privPath := readInput(reader)
 
 	fmt.Print("Enter Passphrase to unlock your private key: ")
-	passphrase := readInput(reader)
+	passphrase := string(readSecret(reader))
 
 	// =========================================================================
 	// THE PHANTOM PIPELINE INITIATION
