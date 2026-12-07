@@ -16,8 +16,9 @@ import (
 // Its exact serialized bytes are the associated data of the inner header, so
 // any change to it makes the inner header fail to open.
 //
-// Version 2 (EnvelopeVersion) is the current format. Version 1 envelopes have
-// no "v" field; see deriveEnvelopeKeys for how they differ.
+// Version 3 (EnvelopeVersion) is the current format. Version 1 envelopes have
+// no "v" field; see deriveMessageKey and deriveEnvelopeKeys for how the
+// versions differ.
 type OuterMetadata struct {
 	Version        int    `json:"v,omitempty"`
 	MessageID      []byte `json:"message_id"`
@@ -30,19 +31,70 @@ type OuterMetadata struct {
 }
 
 // EnvelopeVersion is the envelope format StatelessSeal writes.
-const EnvelopeVersion = 2
+const EnvelopeVersion = 3
 
-// Key-derivation labels for the envelope header and payload keys.
+// Domain-separation labels of the envelope formats.
 const (
+	domainMessageKeyV1   = "PQPG-Stateless-MasterKey" // versions 1 and 2
+	domainMessageKeyV3   = "PQPG-Stateless-MasterKey-v3"
 	domainEnvelopeKeysV1 = "PQPG-SealedSender-Keys"
 	domainEnvelopeKeysV2 = "PQPG-SealedSender-Keys-v2"
+	domainEnvelopeKeysV3 = "PQPG-SealedSender-Keys-v3"
+	domainSignatureV1    = "PQPG-v1-FiatShamir-" // versions 1 and 2
+	domainSignatureV3    = "PQPG-Envelope-v3-Signature"
 )
+
+// writeLenPrefixed absorbs len(b) as 8 big-endian bytes, then b, so that a
+// sequence of fields has exactly one encoding.
+func writeLenPrefixed(xof crypto.XOF, b []byte) {
+	var n [8]byte
+	binary.BigEndian.PutUint64(n[:], uint64(len(b)))
+	xof.Write(n[:])
+	xof.Write(b)
+}
+
+// deriveMessageKey derives an envelope's 64-byte message key from the KEM
+// shared secret.
+//
+// Version 3 also absorbs the KEM ciphertext and the receiver's KEM public key
+// (each length-prefixed), so the key is bound to the exact encapsulation and
+// recipient: with the hybrid KEM, whose own combiner hashes both shared
+// secrets and both ciphertexts, the envelope key covers everything rule 7 of
+// CLAUDE.md lists. Versions 1 and 2 absorb only the label and the secret.
+func deriveMessageKey(version int, xofSuite string, ss, kemCiphertext, receiverPub []byte) ([]byte, error) {
+	xof, err := crypto.NewRegistry().GetXOF(xofSuite)
+	if err != nil {
+		return nil, err
+	}
+	switch version {
+	case EnvelopeVersion:
+		xof.Write([]byte(domainMessageKeyV3))
+		writeLenPrefixed(xof, ss)
+		writeLenPrefixed(xof, kemCiphertext)
+		writeLenPrefixed(xof, receiverPub)
+	case 1, 2:
+		xof.Write([]byte(domainMessageKeyV1))
+		xof.Write(ss)
+	default:
+		return nil, fmt.Errorf("unsupported envelope version %d", version)
+	}
+	return xof.Derive(nil, XOFDeriveSize), nil
+}
+
+// signatureLabel is the label that starts an envelope's signature transcript.
+func signatureLabel(version int) string {
+	if version >= 3 {
+		return domainSignatureV3
+	}
+	return domainSignatureV1
+}
 
 // deriveEnvelopeKeys derives the inner-header key and the payload key of an
 // envelope from its message key.
 //
-// Version 2 squeezes 2*keySize bytes from one XOF call over the label and
-// messageKey and splits them, so both keys depend on the secret.
+// Versions 2 and 3 squeeze 2*keySize bytes from one XOF call over the label
+// and messageKey and split them, so both keys depend on the secret. They
+// differ only in the label.
 //
 // Version 1 called Derive twice on the same XOF instance. Derive resets the
 // instance, so the second call hashed nothing and the version 1 payload key
@@ -55,8 +107,12 @@ func deriveEnvelopeKeys(version int, xofSuite string, messageKey []byte, keySize
 		return nil, nil, err
 	}
 	switch version {
-	case EnvelopeVersion:
-		xof.Write([]byte(domainEnvelopeKeysV2))
+	case 2, 3:
+		label := domainEnvelopeKeysV3
+		if version == 2 {
+			label = domainEnvelopeKeysV2
+		}
+		xof.Write([]byte(label))
 		xof.Write(messageKey)
 		both := xof.Derive(nil, 2*keySize)
 		headerKey = append([]byte(nil), both[:keySize]...)

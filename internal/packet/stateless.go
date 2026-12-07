@@ -53,13 +53,10 @@ func statelessSeal(in io.Reader, out io.Writer, myKr *identity.Keyring, receiver
 	}
 	defer crypto.Wipe(ss) // HYGIENE
 
-	xof, err := registry.GetXOF(receiverProf.XOFSuite)
+	messageKey, err := deriveMessageKey(EnvelopeVersion, receiverProf.XOFSuite, ss, ct, receiverProf.KEMPubKey)
 	if err != nil {
 		return err
 	}
-	xof.Write([]byte("PQPG-Stateless-MasterKey"))
-	xof.Write(ss)
-	messageKey := xof.Derive(nil, XOFDeriveSize)
 	defer crypto.Wipe(messageKey) // HYGIENE
 
 	aead, err := registry.GetAEAD(receiverProf.AEADSuite)
@@ -132,7 +129,7 @@ func statelessSeal(in io.Reader, out io.Writer, myKr *identity.Keyring, receiver
 	if err != nil {
 		return err
 	}
-	fiatShamirXOF.Write([]byte("PQPG-v1-FiatShamir-"))
+	fiatShamirXOF.Write([]byte(signatureLabel(EnvelopeVersion)))
 	fiatShamirXOF.Write(outerBytes)
 	fiatShamirXOF.Write(innerCiphertext)
 
@@ -206,7 +203,7 @@ func StatelessOpen(in io.Reader, out io.Writer, sessionStore *identity.SessionSt
 			return info, errors.New("unsupported envelope: this is a Double Ratchet message, and Double Ratchet support was removed")
 		}
 	}
-	if version != 1 && version != EnvelopeVersion {
+	if version < 1 || version > EnvelopeVersion {
 		return info, fmt.Errorf("unsupported envelope version %d", version)
 	}
 	info.Version = version
@@ -248,13 +245,10 @@ func StatelessOpen(in io.Reader, out io.Writer, sessionStore *identity.SessionSt
 	}
 	defer crypto.Wipe(ss)
 
-	xof, err := registry.GetXOF(outer.OuterXOFSuite)
+	messageKey, err := deriveMessageKey(version, outer.OuterXOFSuite, ss, outer.KEMCiphertext, receiverKr.Profile.KEMPubKey)
 	if err != nil {
 		return info, err
 	}
-	xof.Write([]byte("PQPG-Stateless-MasterKey"))
-	xof.Write(ss)
-	messageKey := xof.Derive(nil, XOFDeriveSize)
 	defer crypto.Wipe(messageKey)
 
 	aead, err := registry.GetAEAD(outer.OuterAEADSuite)
@@ -305,7 +299,7 @@ func StatelessOpen(in io.Reader, out io.Writer, sessionStore *identity.SessionSt
 	if err != nil {
 		return info, err
 	}
-	fiatShamirXOF.Write([]byte("PQPG-v1-FiatShamir-"))
+	fiatShamirXOF.Write([]byte(signatureLabel(version)))
 	fiatShamirXOF.Write(outerBytes)
 	fiatShamirXOF.Write(innerCiphertext)
 

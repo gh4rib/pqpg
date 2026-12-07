@@ -67,8 +67,39 @@ func TestEnvelopeKeysV1PayloadKeyIsConstant(t *testing.T) {
 			t.Errorf("%s: version 1 payload key is not the expected constant", suite)
 		}
 	}
-	if _, _, err := deriveEnvelopeKeys(3, "SHAKE256", make([]byte, 64), 32); err == nil {
+	if _, _, err := deriveEnvelopeKeys(EnvelopeVersion+1, "SHAKE256", make([]byte, 64), 32); err == nil {
 		t.Error("unknown version accepted")
+	}
+}
+
+// TestMessageKeyV3BindsCiphertextAndRecipient: from version 3 the message
+// key depends on the KEM ciphertext and the receiver's public key, not only
+// on the shared secret; the field boundaries are unambiguous.
+func TestMessageKeyV3BindsCiphertextAndRecipient(t *testing.T) {
+	ss, ct, pk := []byte("shared-secret"), []byte("kem-ciphertext"), []byte("receiver-public-key")
+	key := func(version int, ss, ct, pk []byte) []byte {
+		t.Helper()
+		k, err := deriveMessageKey(version, "SHAKE256", ss, ct, pk)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return k
+	}
+	base := key(EnvelopeVersion, ss, ct, pk)
+	for name, other := range map[string][]byte{
+		"other ciphertext": key(EnvelopeVersion, ss, []byte("kem-ciphertexT"), pk),
+		"other recipient":  key(EnvelopeVersion, ss, ct, []byte("receiver-public-keY")),
+		"other secret":     key(EnvelopeVersion, []byte("shared-secreT"), ct, pk),
+		"moved boundary":   key(EnvelopeVersion, append(ss, ct[0]), ct[1:], pk),
+		"version 2":        key(2, ss, ct, pk),
+	} {
+		if bytes.Equal(base, other) {
+			t.Errorf("%s: same message key", name)
+		}
+	}
+	// Versions 1 and 2 ignore the ciphertext and the key.
+	if !bytes.Equal(key(2, ss, ct, pk), key(2, ss, nil, nil)) || !bytes.Equal(key(1, ss, ct, pk), key(2, ss, nil, nil)) {
+		t.Error("version 1/2 message key changed")
 	}
 }
 
@@ -100,7 +131,7 @@ func withOuterHeader(t *testing.T, env []byte, edit func(map[string]any)) []byte
 	return []byte(strings.Join(lines, "\n"))
 }
 
-func TestStatelessWritesVersion2(t *testing.T) {
+func TestStatelessWritesCurrentVersion(t *testing.T) {
 	alice, alicePub := loadTestIdentity(t, "alice")
 	bob, bobPub := loadTestIdentity(t, "bob")
 	env := sealStateless(t, alice, bobPub, []byte("hello"), "None")
@@ -157,7 +188,8 @@ func TestStatelessRejectsVersionChange(t *testing.T) {
 
 	cases := map[string]func(map[string]any){
 		"downgrade to v1": func(m map[string]any) { delete(m, "v") },
-		"v3":              func(m map[string]any) { m["v"] = 3 },
+		"downgrade to v2": func(m map[string]any) { m["v"] = 2 },
+		"future version":  func(m map[string]any) { m["v"] = EnvelopeVersion + 1 },
 		"ratchet flag":    func(m map[string]any) { delete(m, "v"); m["is_stateless"] = false },
 	}
 	for name, edit := range cases {
