@@ -28,8 +28,9 @@ go.work.sum
 .env
 
 # Editor/IDE
-# .idea/
-# .vscode/
+.idea/
+.vscode/
+.claude/
 
 # PQPG build outputs (README build guide)
 pqpg-linux-*
