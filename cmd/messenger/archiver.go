@@ -36,7 +36,7 @@ func resolveInputPath(reader *bufio.Reader, promptMsg string) (string, error) {
 	outPath := filepath.Clean(inputPath) + ".tar.gz"
 	fmt.Printf("[*] Bundling directory into %s (Maximum GZIP Compression). Please wait...\n", outPath)
 
-	err = createTarball(inputPath, outPath)
+	outPath, err = createTarball(inputPath, outPath)
 	if err != nil {
 		return "", fmt.Errorf("archiving failed: %w", err)
 	}
@@ -45,32 +45,46 @@ func resolveInputPath(reader *bufio.Reader, promptMsg string) (string, error) {
 	return outPath, nil
 }
 
-// createTarball builds a standard .tar.gz file using maximum compression.
-func createTarball(sourceDir, targetFilePath string) error {
-	outFile, err := os.Create(targetFilePath)
+// createTarball builds a .tar.gz of sourceDir with maximum compression. It
+// never overwrites an existing file (see createOutputFile) and returns the
+// name it wrote. On error the partial archive is removed.
+func createTarball(sourceDir, targetFilePath string) (path string, err error) {
+	outFile, path, err := createOutputFile(targetFilePath)
 	if err != nil {
-		return err
+		return "", err
 	}
-	defer outFile.Close()
+	defer func() {
+		if cerr := outFile.Close(); err == nil {
+			err = cerr
+		}
+		if err != nil {
+			os.Remove(path)
+		}
+	}()
 
 	// Use highest compression to save disk space before Post-Quantum encryption expands it
 	gw, err := gzip.NewWriterLevel(outFile, gzip.BestCompression)
 	if err != nil {
-		return err
+		return path, err
 	}
-	defer gw.Close()
-
 	tw := tar.NewWriter(gw)
-	defer tw.Close()
-
 	sourceBase := filepath.Base(sourceDir)
 
-	return filepath.Walk(sourceDir, func(file string, fi os.FileInfo, err error) error {
+	err = filepath.Walk(sourceDir, func(file string, fi os.FileInfo, err error) error {
 		if err != nil {
 			return err
 		}
+		if file == path {
+			return nil // the archive itself, if it is inside sourceDir
+		}
 
-		header, err := tar.FileInfoHeader(fi, fi.Name())
+		link := ""
+		if fi.Mode()&os.ModeSymlink != 0 {
+			if link, err = os.Readlink(file); err != nil {
+				return err
+			}
+		}
+		header, err := tar.FileInfoHeader(fi, link)
 		if err != nil {
 			return err
 		}
@@ -91,16 +105,22 @@ func createTarball(sourceDir, targetFilePath string) error {
 		if err := tw.WriteHeader(header); err != nil {
 			return err
 		}
-
-		if !fi.IsDir() {
-			f, err := os.Open(file)
-			if err != nil {
-				return err
-			}
-			defer f.Close()
-			_, err = io.Copy(tw, f)
+		if !fi.Mode().IsRegular() {
+			return nil // directories, symlinks and devices have no body
+		}
+		f, err := os.Open(file) // #nosec G304 -- inside the directory the user chose
+		if err != nil {
 			return err
 		}
-		return nil
+		defer f.Close()
+		_, err = io.Copy(tw, f)
+		return err
 	})
+	if err != nil {
+		return path, err
+	}
+	if err := tw.Close(); err != nil {
+		return path, err
+	}
+	return path, gw.Close()
 }

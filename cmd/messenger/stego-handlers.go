@@ -85,7 +85,7 @@ func handleStegoExtract(reader *bufio.Reader) {
 	carrierPath := readInput(reader)
 
 	outFilename := "extracted_payload.asc"
-	outFile, err := os.Create(outFilename)
+	outFile, outFilename, err := createOutputFile(outFilename)
 	if err != nil {
 		fmt.Printf("[-] Failed to allocate extraction file: %v\n", err)
 		return

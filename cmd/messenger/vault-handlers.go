@@ -78,7 +78,7 @@ func handleVaultLock(reader *bufio.Reader) {
 	}
 
 	outboxName := filePath + ".pq_vault"
-	outFile, err := os.Create(outboxName)
+	outFile, outboxName, err := createOutputFile(outboxName)
 	if err != nil {
 		fmt.Printf("[-] Failed to allocate vault file: %v\n", err)
 		return
@@ -89,6 +89,8 @@ func handleVaultLock(reader *bufio.Reader) {
 
 	err = packet.VaultSeal(inFile, outFile, myKr, compression)
 	if err != nil {
+		outFile.Close()
+		os.Remove(outboxName)
 		fmt.Printf("[-] Vault encryption failed: %v\n", err)
 		return
 	}
@@ -143,7 +145,7 @@ func handleVaultUnlock(reader *bufio.Reader) {
 	defer inFile.Close()
 
 	outFilename := strings.TrimSuffix(ascPath, ".pq_vault")
-	outFile, err := os.Create(outFilename)
+	outFile, outFilename, err := createOutputFile(outFilename)
 	if err != nil {
 		fmt.Printf("[-] Failed to allocate restored file: %v\n", err)
 		return

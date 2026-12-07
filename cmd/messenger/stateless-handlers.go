@@ -119,7 +119,7 @@ func handleStatelessSend(reader *bufio.Reader) {
 
 	baseFilename := filepath.Base(filePath)
 	outboxName := fmt.Sprintf("stateless_%s.asc", baseFilename)
-	outFile, err := os.Create(outboxName)
+	outFile, outboxName, err := createOutputFile(outboxName)
 	if err != nil {
 		fmt.Printf("[-] Failed to create stateless stream: %v\n", err)
 		return
@@ -129,6 +129,8 @@ func handleStatelessSend(reader *bufio.Reader) {
 	fmt.Println("[*] Sealing Post-Quantum Stateless Envelope...")
 	err = packet.StatelessSeal(inFile, outFile, senderKr, receiverProf, compression)
 	if err != nil {
+		outFile.Close()
+		os.Remove(outboxName)
 		fmt.Printf("[-] Encryption interrupted: %v\n", err)
 		return
 	}
@@ -215,7 +217,7 @@ func handleStatelessReceive(reader *bufio.Reader) {
 	}
 	outFilename := fmt.Sprintf("inbox_stateless_%s", cleanName)
 
-	outFile, err := os.Create(outFilename)
+	outFile, outFilename, err := createOutputFile(outFilename)
 	if err != nil {
 		fmt.Printf("[-] Failed to allocate output file: %v\n", err)
 		sessionStore.Close()

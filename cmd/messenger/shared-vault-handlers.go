@@ -91,7 +91,7 @@ func handleSharedVaultLock(reader *bufio.Reader) {
 	}
 
 	outboxName := filePath + ".pq_shared"
-	outFile, err := os.Create(outboxName)
+	outFile, outboxName, err := createOutputFile(outboxName)
 	if err != nil {
 		fmt.Printf("[-] Failed to allocate vault file: %v\n", err)
 		return
@@ -101,6 +101,8 @@ func handleSharedVaultLock(reader *bufio.Reader) {
 	fmt.Println("[*] Generating Master Key and plotting Feldman VSS Polynomial on Ed25519...")
 	shares, err := packet.SharedVaultLock(inFile, outFile, aeadSuite, xofSuite, compression, parts, threshold)
 	if err != nil {
+		outFile.Close()
+		os.Remove(outboxName)
 		fmt.Printf("[-] Shared Vault encryption failed: %v\n", err)
 		return
 	}
@@ -143,7 +145,7 @@ func handleSharedVaultUnlock(reader *bufio.Reader) {
 	}
 
 	outFilename := strings.TrimSuffix(ascPath, ".pq_shared")
-	outFile, err := os.Create(outFilename)
+	outFile, outFilename, err := createOutputFile(outFilename)
 	if err != nil {
 		fmt.Printf("[-] Failed to allocate restored file: %v\n", err)
 		return

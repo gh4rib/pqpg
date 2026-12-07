@@ -68,7 +68,7 @@ func handlePGPEncryptSign(reader *bufio.Reader, engine *openpgp_pqc.OpenPGPEngin
 	defer inFile.Close()
 
 	outPath := filePath + ".pgp"
-	outFile, err := os.Create(outPath)
+	outFile, outPath, err := createOutputFile(outPath)
 	if err != nil {
 		fmt.Printf("[-] Cannot create output file: %v\n", err)
 		return
@@ -78,6 +78,8 @@ func handlePGPEncryptSign(reader *bufio.Reader, engine *openpgp_pqc.OpenPGPEngin
 	fmt.Println("[*] Encrypting and Signing Stream...")
 	err = engine.EncryptAndSignStream(inFile, outFile, string(recipientPub), string(myPriv), myPass)
 	if err != nil {
+		outFile.Close()
+		os.Remove(outPath)
 		fmt.Printf("[-] Failed: %v\n", err)
 		return
 	}
@@ -108,7 +110,7 @@ func handlePGPDecryptVerify(reader *bufio.Reader, engine *openpgp_pqc.OpenPGPEng
 
 	outPath := "decrypted_" + filepath.Base(filePath)
 	outPath = strings.TrimSuffix(outPath, ".pgp")
-	outFile, err := os.Create(outPath)
+	outFile, outPath, err := createOutputFile(outPath)
 	if err != nil {
 		fmt.Printf("[-] Cannot create output file: %v\n", err)
 		return
