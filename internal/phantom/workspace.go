@@ -1,62 +1,74 @@
 package phantom
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 )
 
-// Workspace represents the ephemeral RAM-disk mount.
+// ramDiskBase is where workspaces are created.
+const ramDiskBase = "/dev/shm"
+
+// Workspace is a private directory on a RAM-backed file system that holds
+// decrypted-at-rest copies of an identity's files for one operation.
+//
+// RAM-backed means tmpfs: its pages can still be written to swap, and Go
+// may leave copies of secrets in memory it has freed. Destroy overwrites and
+// removes the files on a best-effort basis.
 type Workspace struct {
 	MountPoint string
 }
 
-// NewWorkspace negotiates a strict, RAM-backed directory using Linux's native /dev/shm.
+// NewWorkspace creates a workspace under /dev/shm. It refuses to run when
+// /dev/shm is missing or not tmpfs, rather than falling back to a disk
+// directory.
 func NewWorkspace() (*Workspace, error) {
-	// Check if the native OS RAM-disk is available
-	ramDiskBase := "/dev/shm"
-	if _, err := os.Stat(ramDiskBase); os.IsNotExist(err) {
-		// Fallback to standard OS Temp if /dev/shm doesn't exist (e.g., macOS/Windows)
-		// Note: This loses the hardware-level RAM guarantee on non-Linux systems.
-		fmt.Println("[-] Warning: /dev/shm not found. Falling back to standard OS temp directory.")
-		ramDiskBase = os.TempDir()
-	}
-
-	// Generate a collision-proof, randomized directory name
-	b := make([]byte, 16)
-	_, _ = rand.Read(b)
-	dirName := "pqpg_phantom_" + hex.EncodeToString(b)
-	phantomDir := filepath.Join(ramDiskBase, dirName)
-
-	// Create the directory with absolute 0700 permissions.
-	// 0700 guarantees ONLY the user running PQPG can read, write, or execute inside it.
-	if err := os.MkdirAll(phantomDir, 0700); err != nil {
-		return nil, fmt.Errorf("failed to create phantom RAM directory: %v", err)
-	}
-
-	return &Workspace{MountPoint: phantomDir}, nil
+	return newWorkspaceIn(ramDiskBase)
 }
 
-// Destroy shreds the RAM-disk contents and deletes the directory.
-func (w *Workspace) Destroy() {
-	// 1. Aggressively zero-out all files before deleting them
-	files, err := os.ReadDir(w.MountPoint)
-	if err == nil {
-		for _, f := range files {
-			path := filepath.Join(w.MountPoint, f.Name())
-			info, err := os.Stat(path)
-			if err == nil && !info.IsDir() {
-				// Overwrite the file's exact size with zeros in RAM
-				zeros := make([]byte, info.Size())
-				_ = os.WriteFile(path, zeros, 0600)
-			}
-			// Delete the shredded file
-			_ = os.RemoveAll(path)
-		}
+func newWorkspaceIn(base string) (*Workspace, error) {
+	if err := checkRAMBacked(base); err != nil {
+		return nil, fmt.Errorf("refusing to create the phantom workspace: %w", err)
 	}
+	// MkdirTemp picks a random name, creates the directory exclusively
+	// (so a directory planted in the shared /dev/shm is never reused) and
+	// gives it mode 0700.
+	dir, err := os.MkdirTemp(base, "pqpg_phantom_*")
+	if err != nil {
+		return nil, fmt.Errorf("failed to create phantom RAM directory: %w", err)
+	}
+	return &Workspace{MountPoint: dir}, nil
+}
 
-	// 2. Purge the parent directory itself
+// Destroy overwrites every regular file in the workspace with zeros and
+// removes the workspace. Errors are ignored: it runs on the way out.
+func (w *Workspace) Destroy() {
+	_ = filepath.WalkDir(w.MountPoint, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || !d.Type().IsRegular() {
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			return nil
+		}
+		f, err := os.OpenFile(path, os.O_WRONLY, 0) // #nosec G304 -- inside our own workspace
+		if err != nil {
+			return nil
+		}
+		zeros := make([]byte, 64*1024)
+		for left := info.Size(); left > 0; {
+			n := int64(len(zeros))
+			if left < n {
+				n = left
+			}
+			if _, err := f.Write(zeros[:n]); err != nil {
+				break
+			}
+			left -= n
+		}
+		_ = f.Close()
+		return nil
+	})
 	_ = os.RemoveAll(w.MountPoint)
 }

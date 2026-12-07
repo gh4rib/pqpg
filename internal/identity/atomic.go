@@ -59,3 +59,9 @@ func syncDir(dir string) error {
 	}
 	return nil
 }
+
+// WriteFileAtomic is writeFileAtomic for other packages (the phantom
+// workspace writes sessions.db back with it).
+func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
+	return writeFileAtomic(path, data, perm)
+}

@@ -250,7 +250,9 @@ func handleStatelessReceive(reader *bufio.Reader) {
 	fmt.Println("[*] Verification Complete. Synchronizing Anti-Replay Cache to persistent storage...")
 	err = phantom.LockRAMToVault(workspace.MountPoint, privPath)
 	if err != nil {
-		fmt.Printf("[-] Warning: Failed to sync database back to SSD: %v\n", err)
+		fmt.Printf("[-] ERROR: the anti-replay cache could not be saved: %v\n", err)
+		fmt.Printf("[!] The file is authentic and was written to %s, but PQPG will not\n", outFilename)
+		fmt.Println("    recognise this envelope if it is presented again. Fix the problem above.")
 		return
 	}
 
