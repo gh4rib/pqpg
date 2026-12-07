@@ -289,3 +289,26 @@ func release(compression string, src *spool, out io.Writer, commit func() error)
 	_, err = io.Copy(out, plain)
 	return err
 }
+
+// streamAD returns the chunk associated data of the formats that authenticate
+// their header and end (vault v3, shared vault v2):
+//
+//	label || len(header) (8 bytes, big endian) || header || index (8 bytes) || final (1 byte)
+//
+// header is the exact JSON header as it appears (base64-decoded) in the file,
+// so changing any header field makes every chunk fail. The final flag makes a
+// file whose last chunks were cut off fail too: its new last chunk was sealed
+// as not final.
+func streamAD(label string, header []byte) chunkADFunc {
+	return func(index uint64, final bool) []byte {
+		ad := make([]byte, 0, len(label)+len(header)+17)
+		ad = append(ad, label...)
+		ad = binary.BigEndian.AppendUint64(ad, uint64(len(header)))
+		ad = append(ad, header...)
+		ad = binary.BigEndian.AppendUint64(ad, index)
+		if final {
+			return append(ad, 1)
+		}
+		return append(ad, 0)
+	}
+}

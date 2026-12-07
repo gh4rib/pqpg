@@ -121,9 +121,9 @@ func TestVaultRejectsTampering(t *testing.T) {
 		t.Errorf("another identity opened the vault: err=%v", err)
 	}
 
-	future := bytes.Replace(vault, []byte(lines[start-2]), []byte(retagVault(t, lines[start-2], 3)), 1)
+	future := bytes.Replace(vault, []byte(lines[start-2]), []byte(retagVault(t, lines[start-2], VaultVersion+1)), 1)
 	if _, _, err := openVault(alice, future); err == nil {
-		t.Error("vault version 3 accepted")
+		t.Errorf("vault version %d accepted", VaultVersion+1)
 	}
 }
 

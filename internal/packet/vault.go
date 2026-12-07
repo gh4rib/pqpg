@@ -17,9 +17,14 @@ import (
 
 // VaultMetadata is the cleartext header of a personal vault file.
 //
-// Version 2 (VaultVersion) always ends the payload with a chunk that carries
-// the padding. Version 1 files have no "v" field and omit that chunk when the
-// (compressed) data is an exact multiple of ChunkSize; see VaultOpen.
+// Version 3 (VaultVersion) authenticates the header and the end of the
+// payload: every chunk's associated data is streamAD(domainVaultChunkV3,
+// header). Versions 1 and 2 use no associated data, so their header can be
+// changed and their last chunks cut off unnoticed whenever what is left still
+// ends in valid-looking padding. Version 2 always ends the payload with a
+// chunk that carries the padding. Version 1 files have no "v" field and omit
+// that chunk when the (compressed) data is an exact multiple of ChunkSize;
+// see VaultOpen.
 type VaultMetadata struct {
 	Version     int    `json:"v,omitempty"`
 	AEADSuite   string `json:"aead_suite"`
@@ -30,7 +35,10 @@ type VaultMetadata struct {
 }
 
 // VaultVersion is the vault format VaultSeal writes.
-const VaultVersion = 2
+const VaultVersion = 3
+
+// domainVaultChunkV3 labels the chunk associated data of vault version 3.
+const domainVaultChunkV3 = "PQPG-Vault-v3-Chunk"
 
 // VaultInfo describes a vault that VaultOpen opened.
 type VaultInfo struct {
@@ -106,7 +114,7 @@ func VaultSeal(in io.Reader, out io.Writer, myKr *identity.Keyring, compression 
 		return err
 	}
 
-	if err := sealChunks(compressed, out, aead, vaultKey, baseNonce, nil, nil); err != nil {
+	if err := sealChunks(compressed, out, aead, vaultKey, baseNonce, streamAD(domainVaultChunkV3, metaBytes), nil); err != nil {
 		return err
 	}
 	_, err = fmt.Fprintf(out, "%s\n", VaultEndBoundary)
@@ -133,11 +141,15 @@ func VaultOpen(in io.Reader, out io.Writer, myKr *identity.Keyring) (info VaultI
 		return info, fmt.Errorf("invalid vault header: %w", err)
 	}
 
+	var ad chunkADFunc
 	switch metadata.Version {
 	case 0:
 		info.Version = 1
+	case 2:
+		info.Version = 2
 	case VaultVersion:
 		info.Version = VaultVersion
+		ad = streamAD(domainVaultChunkV3, metaBytes)
 	default:
 		return info, fmt.Errorf("unsupported vault version %d", metadata.Version)
 	}
@@ -190,7 +202,7 @@ func VaultOpen(in io.Reader, out io.Writer, myKr *identity.Keyring) (info VaultI
 		return info, err
 	}
 	defer payload.Close()
-	if err := openChunks(reader, VaultEndBoundary, aead, vaultKey, metadata.Nonce, nil, nil, finish, payload); err != nil {
+	if err := openChunks(reader, VaultEndBoundary, aead, vaultKey, metadata.Nonce, ad, nil, finish, payload); err != nil {
 		return VaultInfo{Version: info.Version}, err
 	}
 	if err := release(metadata.Compression, payload, out, nil); err != nil {

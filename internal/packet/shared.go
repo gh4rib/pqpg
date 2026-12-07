@@ -17,7 +17,15 @@ import (
 	"go.dedis.ch/kyber/v4/group/edwards25519"
 )
 
+// SharedMetadata is the cleartext header of a shared (threshold) vault.
+//
+// Version 2 (SharedVaultVersion) derives the key with a domain label and
+// authenticates the header and the end of the payload: every chunk's
+// associated data is streamAD(domainSharedChunkV2, header), so the suites,
+// nonce, compression and VSS commitments cannot be changed and chunks cannot
+// be cut off. Version 1 files have no "v" field and none of this.
 type SharedMetadata struct {
+	Version        int      `json:"v,omitempty"`
 	AEADSuite      string   `json:"aead_suite"`
 	Compression    string   `json:"compression"`
 	XOFSuite       string   `json:"xof_suite"`
@@ -25,6 +33,35 @@ type SharedMetadata struct {
 	VSSCommitments []string `json:"vss_commitments"`
 }
 
+// SharedVaultVersion is the shared vault format SharedVaultLock writes.
+const SharedVaultVersion = 2
+
+const (
+	domainSharedKeyV2   = "PQPG-Shared-Vault-Key-v2"
+	domainSharedChunkV2 = "PQPG-Shared-Vault-v2-Chunk"
+)
+
+// deriveSharedKey derives the vault key from the reconstructed secret scalar.
+func deriveSharedKey(version int, xofSuite string, secret []byte, keySize int) ([]byte, error) {
+	xof, err := crypto.NewRegistry().GetXOF(xofSuite)
+	if err != nil {
+		return nil, err
+	}
+	switch version {
+	case SharedVaultVersion:
+		xof.Write([]byte(domainSharedKeyV2))
+		return xof.Derive(secret, keySize), nil
+	case 1:
+		return xof.Derive(secret, keySize), nil
+	}
+	return nil, fmt.Errorf("unsupported shared vault version %d", version)
+}
+
+// SharedVaultLock encrypts in under a fresh random key and splits that key
+// into parts Feldman VSS shares on Ed25519, any threshold of which unlock the
+// vault. The shares are returned, not written to out; whoever holds threshold
+// of them can decrypt, and the commitments in the header let each share be
+// checked before use.
 func SharedVaultLock(in io.Reader, out io.Writer, aeadSuite, xofSuite, compression string, parts, threshold int) ([]string, error) {
 	if threshold > parts || threshold < 2 {
 		return nil, errors.New("invalid VSS parameters")
@@ -50,13 +87,10 @@ func SharedVaultLock(in io.Reader, out io.Writer, aeadSuite, xofSuite, compressi
 	}
 	defer crypto.Wipe(secBytes) // HYGIENE
 
-	xof, err := registry.GetXOF(xofSuite)
+	msgKey, err := deriveSharedKey(SharedVaultVersion, xofSuite, secBytes, aead.KeySize())
 	if err != nil {
 		return nil, err
 	}
-
-	// DYNAMIC KEY SIZING
-	msgKey := xof.Derive(secBytes, aead.KeySize())
 	defer crypto.Wipe(msgKey) // HYGIENE
 
 	var commitments []string
@@ -97,6 +131,7 @@ func SharedVaultLock(in io.Reader, out io.Writer, aeadSuite, xofSuite, compressi
 	defer compressed.Close()
 
 	metadata := SharedMetadata{
+		Version:        SharedVaultVersion,
 		AEADSuite:      aeadSuite,
 		Compression:    compression,
 		Nonce:          baseNonce,
@@ -111,7 +146,7 @@ func SharedVaultLock(in io.Reader, out io.Writer, aeadSuite, xofSuite, compressi
 		return nil, err
 	}
 
-	if err := sealChunks(compressed, out, aead, msgKey, baseNonce, nil, nil); err != nil {
+	if err := sealChunks(compressed, out, aead, msgKey, baseNonce, streamAD(domainSharedChunkV2, metaBytes), nil); err != nil {
 		return nil, err
 	}
 	if _, err := fmt.Fprintf(out, "%s\n", SharedEndBoundary); err != nil {
@@ -135,6 +170,16 @@ func SharedVaultUnlock(in io.Reader, out io.Writer, encodedShares []string) erro
 	if err := json.Unmarshal(metaBytes, &metadata); err != nil {
 		return fmt.Errorf("invalid shared vault header: %w", err)
 	}
+	version := metadata.Version
+	var ad chunkADFunc
+	switch version {
+	case 0:
+		version = 1
+	case SharedVaultVersion:
+		ad = streamAD(domainSharedChunkV2, metaBytes)
+	default:
+		return fmt.Errorf("unsupported shared vault version %d", version)
+	}
 	if err := checkCompression(metadata.Compression); err != nil {
 		return err
 	}
@@ -144,7 +189,8 @@ func SharedVaultUnlock(in io.Reader, out io.Writer, encodedShares []string) erro
 
 	suite := edwards25519.NewBlakeSHA256Ed25519()
 
-	// The commitments come from the (unauthenticated) header: each must be
+	// The commitments are only authenticated (version 2) once a chunk
+	// opens, which needs the key they help reconstruct: each must be
 	// a valid point, and there must be at least two (threshold >= 2).
 	if len(metadata.VSSCommitments) < 2 {
 		return errors.New("corrupt shared vault header: too few VSS commitments")
@@ -246,13 +292,10 @@ func SharedVaultUnlock(in io.Reader, out io.Writer, encodedShares []string) erro
 	}
 	defer crypto.Wipe(secBytes)
 
-	xof, err := registry.GetXOF(metadata.XOFSuite)
+	msgKey, err := deriveSharedKey(version, metadata.XOFSuite, secBytes, aead.KeySize())
 	if err != nil {
 		return fmt.Errorf("shared vault names an unsupported XOF: %w", err)
 	}
-
-	// DYNAMIC KEY SIZING
-	msgKey := xof.Derive(secBytes, aead.KeySize())
 	defer crypto.Wipe(msgKey)
 
 	payload, err := newSpool()
@@ -260,7 +303,7 @@ func SharedVaultUnlock(in io.Reader, out io.Writer, encodedShares []string) erro
 		return err
 	}
 	defer payload.Close()
-	if err := openChunks(reader, SharedEndBoundary, aead, msgKey, metadata.Nonce, nil, nil, stripPadding, payload); err != nil {
+	if err := openChunks(reader, SharedEndBoundary, aead, msgKey, metadata.Nonce, ad, nil, stripPadding, payload); err != nil {
 		return err
 	}
 	return release(metadata.Compression, payload, out, nil)
