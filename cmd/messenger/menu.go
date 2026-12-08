@@ -96,7 +96,7 @@ func showOQSMenu(reader *bufio.Reader) {
 		fmt.Println("             PQPG: Open-Quantum Safe ENGINE (liboqs 0.16.0)                ")
 		fmt.Println("==================================================================================================")
 		fmt.Println("\n --- PKI & IDENTITY MANAGEMENT ---")
-		fmt.Println("  1) Establish an Identity (121-Suite OQS Hybrid Profiler)")
+		fmt.Println("  1) Establish an Identity (choose an OQS suite)")
 		fmt.Println("  2) View Local Keyring")
 
 		fmt.Println("\n --- FILE TRANSFERS (ONE-SHOT, SEALED SENDER) ---")
@@ -111,7 +111,7 @@ func showOQSMenu(reader *bufio.Reader) {
 		fmt.Println("  9) Generate Detached Signature (.pqc_sig)")
 		fmt.Println("  10) Verify Detached Signature")
 
-		fmt.Println("\n --- RELEASE ENGINEERING (FIPS 205 STATEFUL SIGNATURES) ---")
+		fmt.Println("\n --- RELEASE ENGINEERING (SP 800-208 STATEFUL SIGNATURES) ---")
 		fmt.Println(" 11) Generate Stateful Signature (.lms_sig / .xmss_sig)")
 		fmt.Println(" 12) Verify Stateful Signature")
 
