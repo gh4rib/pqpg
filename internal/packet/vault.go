@@ -52,6 +52,9 @@ func deriveVaultKey(privKey, salt []byte, requiredLen int) ([]byte, error) {
 // VaultSeal encrypts in for myKr alone: the key is derived from myKr's KEM
 // private key and a random salt, so only the same identity can open it.
 func VaultSeal(in io.Reader, out io.Writer, myKr *identity.Keyring, compression string) error {
+	if err := checkUsable(&myKr.Profile, "your"); err != nil {
+		return err
+	}
 	registry := crypto.NewRegistry()
 	aead, err := registry.GetAEAD(myKr.Profile.AEADSuite)
 	if err != nil {

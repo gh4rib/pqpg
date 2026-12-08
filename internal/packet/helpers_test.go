@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/gh4rib/pqpg/internal/identity"
 )
@@ -63,6 +64,8 @@ func loadTestIdentity(t testing.TB, name string) (*identity.Keyring, *identity.P
 			pub, err := identity.GenerateIdentity(identity.NewIdentity{
 				Name: n, Email: n + "@example.invalid", Comment: "pqpg test identity",
 				KEMSuite: s[0], DSASuite: s[1], AEADSuite: s[2], XOFSuite: s[3],
+				// Created a day ago, so tests can date revocations in the past.
+				Now: time.Now().Add(-24 * time.Hour),
 			}, testIDsDir, testPassphrase)
 			if err != nil {
 				testIDsErr = err

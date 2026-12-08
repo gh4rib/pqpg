@@ -204,13 +204,13 @@ func PGPInspect(path, knownDir string) (openpgp_pqc.KeyInfo, error) {
 	return openpgp_pqc.InspectKey(data, known, time.Now())
 }
 
-// PGPUpdate lists the key files an operation replaced and the backups of
+// KeyUpdate lists the key files an operation replaced and the backups of
 // their previous contents.
-type PGPUpdate struct {
+type KeyUpdate struct {
 	Updated, Backups []string
 }
 
-func (u *PGPUpdate) replace(path string, data []byte) error {
+func (u *KeyUpdate) replace(path string, data []byte) error {
 	backup, err := ReplaceKeyFile(path, data)
 	if err != nil {
 		return err
@@ -224,23 +224,23 @@ func (u *PGPUpdate) replace(path string, data []byte) error {
 // reason and text, and writes the revocation into the folder's public and
 // private key files (each replaced atomically, the old one kept as a
 // backup). Publish the updated public key so others stop using the key.
-func PGPRevoke(engine *openpgp_pqc.OpenPGPEngine, dir string, passphrase []byte, reason openpgp_pqc.RevocationReason, text string) (PGPUpdate, error) {
+func PGPRevoke(engine *openpgp_pqc.OpenPGPEngine, dir string, passphrase []byte, reason openpgp_pqc.RevocationReason, text string) (KeyUpdate, error) {
 	priv, err := ReadKeyFile(filepath.Join(dir, PGPPrivateFile))
 	if err != nil {
-		return PGPUpdate{}, err
+		return KeyUpdate{}, err
 	}
 	defer crypto.Wipe(priv)
 	cert, err := engine.Revoke(priv, passphrase, reason, text)
 	if err != nil {
-		return PGPUpdate{}, err
+		return KeyUpdate{}, err
 	}
 	return applyToFolder(dir, cert)
 }
 
 // applyToFolder applies a revocation certificate to the public key and,
 // if present, the private key of a key folder.
-func applyToFolder(dir string, cert []byte) (PGPUpdate, error) {
-	var u PGPUpdate
+func applyToFolder(dir string, cert []byte) (KeyUpdate, error) {
+	var u KeyUpdate
 	for _, name := range []string{PGPPublicFile, PGPPrivateFile} {
 		path := filepath.Join(dir, name)
 		if name == PGPPrivateFile && !fileExists(path) {
@@ -253,7 +253,7 @@ func applyToFolder(dir string, cert []byte) (PGPUpdate, error) {
 	return u, nil
 }
 
-func applyToFile(u *PGPUpdate, path string, cert []byte) error {
+func applyToFile(u *KeyUpdate, path string, cert []byte) error {
 	key, err := ReadKeyFile(path)
 	if err != nil {
 		return err
@@ -271,15 +271,15 @@ func applyToFile(u *PGPUpdate, path string, cert []byte) error {
 // key: keyPath is a key file, or a key folder whose public and private key
 // files are both updated. Only revocations made by the key itself are
 // taken; files are replaced atomically and the old ones kept as backups.
-func PGPApplyRevocation(keyPath, certPath string) (PGPUpdate, error) {
+func PGPApplyRevocation(keyPath, certPath string) (KeyUpdate, error) {
 	cert, err := ReadKeyFile(certPath)
 	if err != nil {
-		return PGPUpdate{}, err
+		return KeyUpdate{}, err
 	}
 	if fi, err := os.Stat(keyPath); err == nil && fi.IsDir() {
 		return applyToFolder(keyPath, cert)
 	}
-	var u PGPUpdate
+	var u KeyUpdate
 	return u, applyToFile(&u, keyPath, cert)
 }
 
@@ -288,28 +288,28 @@ func PGPApplyRevocation(keyPath, certPath string) (PGPUpdate, error) {
 // replaces targetPath with the certified key, keeping a backup. targetPath
 // must hold a public key: the certified key is public, and replacing a
 // private key file with it would lose the private key.
-func PGPCertify(engine *openpgp_pqc.OpenPGPEngine, targetPath, userID, signerPrivPath string, passphrase []byte) (PGPUpdate, error) {
+func PGPCertify(engine *openpgp_pqc.OpenPGPEngine, targetPath, userID, signerPrivPath string, passphrase []byte) (KeyUpdate, error) {
 	target, err := ReadKeyFile(targetPath)
 	if err != nil {
-		return PGPUpdate{}, err
+		return KeyUpdate{}, err
 	}
 	info, err := openpgp_pqc.InspectKey(target, nil, time.Now())
 	if err != nil {
-		return PGPUpdate{}, err
+		return KeyUpdate{}, err
 	}
 	if info.Private {
-		return PGPUpdate{}, fmt.Errorf("%s holds a private key: certify the public key file", targetPath)
+		return KeyUpdate{}, fmt.Errorf("%s holds a private key: certify the public key file", targetPath)
 	}
 	priv, err := ReadKeyFile(signerPrivPath)
 	if err != nil {
-		return PGPUpdate{}, err
+		return KeyUpdate{}, err
 	}
 	defer crypto.Wipe(priv)
 	certified, err := engine.Certify(target, userID, priv, passphrase)
 	if err != nil {
-		return PGPUpdate{}, err
+		return KeyUpdate{}, err
 	}
-	var u PGPUpdate
+	var u KeyUpdate
 	return u, u.replace(targetPath, certified)
 }
 

@@ -12,10 +12,14 @@ import (
 )
 
 // Files of an identity folder keys_<name>: public/PublicKeyFile, and
-// private/PublicKeyFile plus private/PrivateKeyFile.
+// private/PublicKeyFile, private/PrivateKeyFile and private/RevocationFile.
 const (
 	PublicKeyFile  = "public_key.asc"
 	PrivateKeyFile = "private_key.asc"
+	// RevocationFile is a revocation certificate made at generation: the
+	// primary key and a hard revocation ("no reason"), to publish if the
+	// private key or its passphrase is lost.
+	RevocationFile = "revocation.asc"
 )
 
 // Profile is a verified v2 public key (internal/pqkey) and what PQPG reads
@@ -126,13 +130,15 @@ var compressionPrefs = []string{"Zstd", "Gzip", "None"}
 
 // GenerateIdentity generates the keys of req, builds and self-signs its v2
 // public key and writes outDir/keys_<name> (spaces in name become '_'):
-// public/public_key.asc, private/public_key.asc and private/private_key.asc,
-// the private keys encrypted under passphrase with the suite's AEAD. Every
-// file and folder is created exclusively and synced to disk.
+// public/public_key.asc, private/public_key.asc, private/private_key.asc
+// (the private keys encrypted under passphrase with the suite's AEAD) and
+// private/revocation.asc (see RevocationFile). Every file and folder is
+// created exclusively and synced to disk.
 //
-// A stateful (LMS/XMSS) primary key spends one-time signatures on its
-// self-signatures; the advanced private key is written before the public
-// key, and its counter is then committed to the anti-rollback canaries.
+// A stateful (LMS/XMSS) primary key spends one-time signatures on its three
+// self-signatures and the revocation certificate; the advanced private key
+// is written before anything signed, and its counter is then committed to
+// the anti-rollback canaries.
 func GenerateIdentity(req NewIdentity, outDir, passphrase string) (*Profile, error) {
 	registry := crypto.NewRegistry()
 	if err := registry.CheckSuite(req.KEMSuite, req.DSASuite, req.AEADSuite, req.XOFSuite); err != nil {
@@ -210,7 +216,15 @@ func GenerateIdentity(req NewIdentity, outDir, passphrase string) (*Profile, err
 	if err != nil {
 		return nil, fmt.Errorf("the new key does not verify: %w", err)
 	}
-	privDir, err := saveToDisk(outDir, prof, kemPriv, dsaPriv, passphrase)
+	rev, err := k.NewRevocation(pqkey.ReasonNone, "", nk.Created, sign)
+	if err != nil {
+		return nil, fmt.Errorf("revocation certificate: %w", err)
+	}
+	revCert, err := pqkey.Armor(k.RevocationCertificate(rev))
+	if err != nil {
+		return nil, err
+	}
+	privDir, err := saveToDisk(outDir, prof, kemPriv, dsaPriv, revCert, passphrase)
 	if err != nil {
 		return nil, err
 	}
@@ -232,10 +246,9 @@ func GenerateIdentity(req NewIdentity, outDir, passphrase string) (*Profile, err
 }
 
 // saveToDisk writes a new identity folder and returns its private folder.
-// The private key goes first, so a crash never leaves a public key whose
-// self-signatures spent one-time keys that no saved private key accounts
-// for.
-func saveToDisk(dir string, prof *Profile, kemPriv, dsaPriv []byte, passphrase string) (string, error) {
+// The private key goes first, so a crash never leaves a signature whose
+// one-time key no saved private key accounts for.
+func saveToDisk(dir string, prof *Profile, kemPriv, dsaPriv, revCert []byte, passphrase string) (string, error) {
 	base := filepath.Join(dir, "keys_"+strings.ReplaceAll(prof.Name, " ", "_"))
 	privDir, pubDir := filepath.Join(base, "private"), filepath.Join(base, "public")
 	if err := os.Mkdir(base, 0o755); err != nil { // #nosec G301 -- holds the public folder
@@ -261,6 +274,7 @@ func saveToDisk(dir string, prof *Profile, kemPriv, dsaPriv []byte, passphrase s
 		perm os.FileMode
 	}{
 		{filepath.Join(privDir, PrivateKeyFile), []byte(armoredPriv), 0o600},
+		{filepath.Join(privDir, RevocationFile), revCert, 0o600},
 		{filepath.Join(privDir, PublicKeyFile), pub, 0o600},
 		{filepath.Join(pubDir, PublicKeyFile), pub, 0o644},
 	} {

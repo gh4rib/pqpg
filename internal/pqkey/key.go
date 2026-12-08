@@ -486,9 +486,22 @@ func (i Info) UsableNow(now time.Time) error {
 	return nil
 }
 
-// Revoke makes a key revocation signature with sign, the primary key's
-// signer, and adds it to k.
+// Revoke makes a key revocation signature (see NewRevocation) and adds it
+// to k.
 func (k *Key) Revoke(reason RevocationReason, text string, at time.Time, sign SignFunc) (*Signature, error) {
+	s, err := k.NewRevocation(reason, text, at, sign)
+	if err != nil {
+		return nil, err
+	}
+	k.Revocations = append(k.Revocations, s)
+	return s, nil
+}
+
+// NewRevocation makes a key revocation signature with sign, the primary
+// key's signer, and checks that it verifies, without adding it to k: what a
+// revocation certificate made in advance holds (see RevocationCertificate).
+// sign is called once.
+func (k *Key) NewRevocation(reason RevocationReason, text string, at time.Time, sign SignFunc) (*Signature, error) {
 	if strings.ContainsFunc(text, func(r rune) bool { return r < ' ' && r != '\t' }) {
 		return nil, errors.New("the revocation text must be a single line")
 	}
@@ -499,7 +512,6 @@ func (k *Key) Revoke(reason RevocationReason, text string, at time.Time, sign Si
 	if err := s.verify(k.Primary, "", nil); err != nil {
 		return nil, fmt.Errorf("the signer is not this key's: %w", err)
 	}
-	k.Revocations = append(k.Revocations, s)
 	return s, nil
 }
 

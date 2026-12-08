@@ -32,8 +32,12 @@ const DetachedVersion = 2
 
 // SignCleartextStream hashes in with hashSuite (domain separated) and signs
 // the 64-byte digest with senderKr's stateless DSA. It returns an armored
-// detached signature naming the sender, the suites and DetachedVersion.
+// detached signature naming the sender, the suites and DetachedVersion. A
+// revoked or expired key does not sign.
 func SignCleartextStream(in io.Reader, senderKr *identity.Keyring, hashSuite string) (string, error) {
+	if err := checkUsable(&senderKr.Profile, "your"); err != nil {
+		return "", err
+	}
 	registry := crypto.NewRegistry()
 
 	hasher, err := registry.GetXOF(hashSuite)
@@ -74,20 +78,7 @@ func SignCleartextStream(in io.Reader, senderKr *identity.Keyring, hashSuite str
 	if err != nil {
 		return "", err
 	}
-	b64Str := base64.StdEncoding.EncodeToString(rawJSON)
-
-	var sb strings.Builder
-	sb.WriteString(DetachedHeader + "\n")
-	for i := 0; i < len(b64Str); i += 64 {
-		end := i + 64
-		if end > len(b64Str) {
-			end = len(b64Str)
-		}
-		sb.WriteString(b64Str[i:end] + "\n")
-	}
-	sb.WriteString(DetachedFooter + "\n")
-
-	return sb.String(), nil
+	return armorDetached(rawJSON), nil
 }
 
 // parseDetachedArmor decodes an armored detached signature (stateless or
@@ -121,7 +112,10 @@ func parseDetachedArmor(armoredSig string, senderProf *identity.Profile) (Detach
 
 // VerifyCleartextStream checks in against an armored detached signature by
 // senderProf. The signature must be version DetachedVersion and name
-// senderProf's DSA suite.
+// senderProf's DSA suite, and the key must have been valid at the
+// signature's timestamp. Version 2 does not sign the timestamp, so a hard
+// revocation voids every signature, while a soft one or the expiry can be
+// dodged by a signer who edits it.
 func VerifyCleartextStream(in io.Reader, armoredSig string, senderProf *identity.Profile) error {
 	registry := crypto.NewRegistry()
 
@@ -154,6 +148,11 @@ func VerifyCleartextStream(in io.Reader, armoredSig string, senderProf *identity
 
 	if !dsa.Verify(senderProf.DSAPubKey, digest, sigStruct.Signature) {
 		return errors.New("CRITICAL: FILE TAMPERED OR CORRUPTED. SIGNATURE INVALID")
+	}
+	// Detached signature v2 does not sign its timestamp; a hard revocation
+	// voids it whatever the timestamp says.
+	if err := checkSignedAt(senderProf, sigStruct.Timestamp); err != nil {
+		return err
 	}
 
 	return nil

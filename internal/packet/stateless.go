@@ -21,7 +21,8 @@ import (
 // encapsulation to the receiver's public key; the sender's name and signature
 // suite travel only inside the encrypted inner header. The signature covers
 // the outer header, the inner header and every payload chunk, so nothing can
-// be removed, reordered or changed without failing verification.
+// be removed, reordered or changed without failing verification. Neither key
+// may be revoked or expired.
 func StatelessSeal(in io.Reader, out io.Writer, myKr *identity.Keyring, receiverProf *identity.Profile, compression string) error {
 	return statelessSeal(in, out, myKr, receiverProf, compression, false)
 }
@@ -31,6 +32,12 @@ func StatelessSeal(in io.Reader, out io.Writer, myKr *identity.Keyring, receiver
 func statelessSeal(in io.Reader, out io.Writer, myKr *identity.Keyring, receiverProf *identity.Profile, compression string, precompressed bool) error {
 	registry := crypto.NewRegistry()
 	if err := checkCompression(compression); err != nil {
+		return err
+	}
+	if err := checkUsable(&myKr.Profile, "your"); err != nil {
+		return err
+	}
+	if err := checkUsable(receiverProf, "the recipient's"); err != nil {
 		return err
 	}
 
@@ -162,7 +169,8 @@ func statelessSeal(in io.Reader, out io.Writer, myKr *identity.Keyring, receiver
 // receiverKr and writes the plaintext to out.
 //
 // The envelope must use receiverKr's own AEAD and XOF suites and the sender
-// profile's DSA suite. Decrypted data is held in an encrypted spool (see
+// profile's DSA suite, and the sender's key must have been valid at the
+// signed timestamp (not expired, no revocation voiding it). Decrypted data is held in an encrypted spool (see
 // spool) until the sender's signature over the whole envelope verifies; only
 // then is it decompressed, so an unauthenticated envelope cannot make
 // StatelessOpen inflate a decompression bomb. The message ID is checked
@@ -304,6 +312,10 @@ func StatelessOpen(in io.Reader, out io.Writer, sessionStore *identity.SessionSt
 	digest := fiatShamirXOF.Derive(nil, XOFDeriveSize)
 	if !dsa.Verify(senderProf.DSAPubKey, digest, signature) {
 		return errors.New("CRITICAL ALARM: FIAT-SHAMIR BINDING TAMPERED")
+	}
+	// The timestamp is in the signed inner header.
+	if err := checkSignedAt(senderProf, inner.Timestamp); err != nil {
+		return err
 	}
 
 	// Verified. Decompress, record the message ID, then release.

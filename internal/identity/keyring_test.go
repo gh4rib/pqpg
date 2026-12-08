@@ -92,6 +92,7 @@ func TestGenerateIdentity(t *testing.T) {
 		"public/public_key.asc":   0o644,
 		"private/public_key.asc":  0o600,
 		"private/private_key.asc": 0o600,
+		"private/revocation.asc":  0o600,
 		"private":                 0o700 | os.ModeDir,
 	}
 	for f, mode := range files {
@@ -117,6 +118,28 @@ func TestGenerateIdentity(t *testing.T) {
 	}
 	if _, err := LoadKeyring(filepath.Join(base, "private"), "wrong"); err == nil {
 		t.Error("wrong passphrase accepted")
+	}
+
+	// The revocation certificate is not applied, and revokes a copy of
+	// the key (hard: every signature is void).
+	if len(p.Info.Revocations) != 0 {
+		t.Error("the new key is revoked")
+	}
+	cert, _ := os.ReadFile(filepath.Join(base, "private", RevocationFile))
+	raw, err := pqkey.Dearmor(cert)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k := *p.Key
+	if n, err := k.ApplyRevocationCertificate(raw); err != nil || n != 1 {
+		t.Fatalf("apply the certificate: %d, %v", n, err)
+	}
+	revoked, err := ProfileFromKey(&k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := revoked.Info.Revocations; len(r) != 1 || r[0].Reason != pqkey.ReasonNone || !revoked.Info.Revoked(p.Info.Created) {
+		t.Errorf("revocations %+v", r)
 	}
 
 	// Never overwrites.
@@ -167,8 +190,8 @@ func TestStatefulGeneration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if counter != 3 {
-		t.Fatalf("counter %d after generation, want 3 (three self-signatures)", counter)
+	if counter != 4 {
+		t.Fatalf("counter %d after generation, want 4 (three self-signatures and the revocation certificate)", counter)
 	}
 	paths := CanaryPaths(privDir, stateDir, p.Fingerprint)
 	for _, path := range paths {

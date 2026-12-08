@@ -40,7 +40,7 @@ func readMessagePassword(reader *bufio.Reader) ([]byte, bool) {
 }
 
 // printUpdate reports replaced key files and their backups.
-func printUpdate(u app.PGPUpdate) {
+func printUpdate(u app.KeyUpdate) {
 	for i, p := range u.Updated {
 		fmt.Printf("[+] Updated %s (previous version kept as %s)\n", p, u.Backups[i])
 	}

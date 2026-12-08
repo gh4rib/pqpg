@@ -10,6 +10,7 @@ import (
 
 	"github.com/gh4rib/pqpg/internal/crypto"
 	"github.com/gh4rib/pqpg/internal/identity"
+	"github.com/gh4rib/pqpg/internal/pqkey"
 )
 
 // statefulSuites are small, fast parameter sets of both stateful schemes.
@@ -286,5 +287,32 @@ func TestStatefulRejectsWrongPassphraseAndStatelessKeys(t *testing.T) {
 	copyDir(t, filepath.Join(testIdentityDir(t, "alice"), "private"), priv)
 	if _, err := SignStatefulDetached(bytes.NewReader([]byte("x")), priv, testPassphrase, StatefulSignOptions{}); err == nil {
 		t.Error("a stateless identity signed through the stateful path")
+	}
+}
+
+// TestStatefulVerifyHonoursRevocation: once the signer's key is revoked
+// for compromise, its earlier signatures no longer verify; and a revoked key
+// signs nothing more.
+func TestStatefulVerifyHonoursRevocation(t *testing.T) {
+	id := newStatefulID(t, statefulSuites[0])
+	msg := []byte("release 2.0")
+	sig := id.mustSign(t, msg)
+	k, err := identity.Revoke(id.privDir, testPassphrase, id.opts(), pqkey.ReasonCompromised, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := identity.ProfileFromKey(k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := VerifyStatefulCleartextStream(bytes.NewReader(msg), sig, p); !errors.Is(err, pqkey.ErrRevoked) {
+		t.Errorf("signature by a key revoked for compromise: %v", err)
+	}
+	armored, _ := p.Armored()
+	if err := os.WriteFile(filepath.Join(id.privDir, identity.PublicKeyFile), armored, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := id.sign(t, msg, id.opts()); !errors.Is(err, pqkey.ErrRevoked) {
+		t.Errorf("a revoked stateful key signed: %v", err)
 	}
 }
