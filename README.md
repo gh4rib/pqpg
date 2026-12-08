@@ -78,13 +78,14 @@ pqc-messenger/
 ├── cmd/
 │   └── messenger/
 │       ├── main.go               # Top-level Subsystem Routing (Core, OQS, OpenPGP)
-│       ├── archive.go            # On-the-fly Directory Tarball & Compression Engine
 │       ├── openpgp-handlers.go   # CLI orchestration for the isolated OpenPGP v6 compartment
 │       ├── identity-handlers.go  # Identity generation for the Core and OQS engines
 │       ├── suite-menu.go         # Suite chooser built from the suite table
 │       ├── oqs-handlers.go       # liboqs diagnostics and the OQS identity entry point
-│       └── *-handlers.go
+│       └── *-handlers.go         # Prompts and output only; the work is done in internal/app
 ├── internal/
+│   ├── app/                      # Operations behind the menus (no prompts): sessions, send/receive, vaults,
+│   │                             # signatures, identities, stego, OpenPGP; never overwrites an existing file
 │   ├── crypto/
 │   │   ├── registry.go           # Dynamic Namespace Router (Hpqc-, Oqs-, Hybrid-), CheckSuite
 │   │   ├── ids.go, ids_table.go  # Algorithm registries (public-key, AEAD, hash, compression)
