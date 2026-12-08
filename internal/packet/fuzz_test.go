@@ -71,26 +71,6 @@ func FuzzVaultOpen(f *testing.F) {
 	})
 }
 
-func FuzzSharedVaultUnlock(f *testing.F) {
-	var v bytes.Buffer
-	shares, err := SharedVaultLock(bytes.NewReader([]byte("fuzz seed shared")), &v, "AES-256-GCM", "SHAKE256", "Zstd", 3, 2)
-	if err != nil {
-		f.Fatal(err)
-	}
-	f.Add(v.Bytes(), shares[0], shares[1])
-	f.Add(v.Bytes(), shares[0], shares[0])
-	f.Add(v.Bytes(), "0.AAAA", "x.y")
-	f.Add([]byte(SharedHeaderBoundary+"\n"+b64(`{"aead_suite":"AES-256-GCM","xof_suite":"nope","vss_commitments":["AA=="]}`)+"\n"+SharedPayloadBoundary+"\n"), shares[0], shares[1])
-
-	f.Fuzz(func(t *testing.T, data []byte, s1, s2 string) {
-		var out bytes.Buffer
-		err := SharedVaultUnlock(bytes.NewReader(data), &out, []string{s1, s2})
-		if err != nil && out.Len() != 0 {
-			t.Fatalf("error %v with %d bytes of output", err, out.Len())
-		}
-	})
-}
-
 func FuzzVerifyDetached(f *testing.F) {
 	alice, alicePub := loadTestIdentity(f, "alice")
 	msg := []byte("fuzz seed message")

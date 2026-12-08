@@ -108,49 +108,6 @@ func TestStatelessSealRefusesStatefulIdentity(t *testing.T) {
 	}
 }
 
-func TestSharedVaultRejectsMalformedShares(t *testing.T) {
-	var v bytes.Buffer
-	shares, err := SharedVaultLock(strings.NewReader("shared secret data"), &v, "AES-256-GCM", "SHAKE256", "None", 3, 2)
-	if err != nil {
-		t.Fatal(err)
-	}
-	vault := v.Bytes()
-	unlock := func(shares ...string) error {
-		var out bytes.Buffer
-		err := SharedVaultUnlock(bytes.NewReader(vault), &out, shares)
-		if err != nil && out.Len() != 0 {
-			t.Fatalf("error with output: %v", err)
-		}
-		return err
-	}
-	if err := unlock(shares[0], shares[2]); err != nil {
-		t.Fatalf("two genuine shares: %v", err)
-	}
-	idx0 := "0." + strings.SplitN(shares[0], ".", 2)[1]
-	for name, s := range map[string][]string{
-		"too few":         {shares[0]},
-		"repeated index":  {shares[0], shares[0]},
-		"index zero":      {shares[0], idx0},
-		"bad index":       {shares[0], "x." + strings.SplitN(shares[1], ".", 2)[1]},
-		"bad scalar":      {shares[0], "2.AAAA"},
-		"no separator":    {shares[0], "garbage"},
-		"forged share":    {shares[0], "2." + strings.SplitN(shares[2], ".", 2)[1]},
-		"not base64 at y": {shares[0], "2.!!!"},
-	} {
-		if err := unlock(s...); err == nil {
-			t.Errorf("%s: unlocked", name)
-		}
-	}
-
-	lines := strings.Split(string(vault), "\n")
-	i := envelopeLine(t, lines, SharedHeaderBoundary, 0)
-	lines[i] = withOuterHeaderJSON(t, lines[i], func(m map[string]any) { m["xof_suite"] = "No-Such-XOF" })
-	bad := strings.Join(lines, "\n")
-	if err := SharedVaultUnlock(strings.NewReader(bad), &bytes.Buffer{}, shares[:2]); err == nil {
-		t.Error("unknown XOF accepted")
-	}
-}
-
 func TestExtractFromImageRefusesHugeDimensions(t *testing.T) {
 	// A valid PNG signature and IHDR chunk claiming 100000 x 100000 pixels,
 	// which image.Decode would try to allocate (40 GB).

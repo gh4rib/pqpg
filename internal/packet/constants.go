@@ -15,11 +15,7 @@ const (
 	DomainVault             = "PQPG-Local-Vault-" + ProtocolVersion
 )
 
-const (
-	SharedHeaderBoundary  = "-----BEGIN SHARED VAULT HEADER-----"
-	SharedPayloadBoundary = "-----BEGIN SHARED VAULT PAYLOAD-----"
-	SharedEndBoundary     = "-----END SHARED VAULT-----"
-)
+const ()
 
 const (
 	OuterHeaderBoundary = "-----BEGIN PQC OUTER ENVELOPE-----"

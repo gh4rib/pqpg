@@ -36,11 +36,12 @@ func TestEngineMenusShareNumbers(t *testing.T) {
 			}
 		}
 	}
-	if _, ok := core.find("9"); !ok {
-		t.Error("the Core menu lacks the shared vault")
-	}
-	if _, ok := oqs.find("9"); ok {
-		t.Error("the OQS menu offers the shared vault")
+	for _, m := range []menu{core, oqs} {
+		for _, gone := range []string{"9", "10"} { // the removed shared vault
+			if _, ok := m.find(gone); ok {
+				t.Errorf("%s offers option %s", m.title, gone)
+			}
+		}
 	}
 }
 

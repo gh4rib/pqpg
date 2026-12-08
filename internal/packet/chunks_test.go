@@ -32,9 +32,6 @@ func TestSealersRefuseUnknownCompression(t *testing.T) {
 	if err := VaultSeal(strings.NewReader("x"), &out, alice, "lz77"); err == nil {
 		t.Error("VaultSeal accepted compression lz77")
 	}
-	if _, err := SharedVaultLock(strings.NewReader("x"), &out, "AES-256-GCM", "SHAKE256", "lz77", 3, 2); err == nil {
-		t.Error("SharedVaultLock accepted compression lz77")
-	}
 }
 
 // TestSealersReportWriteErrors: a full disk used to produce a truncated file
@@ -49,9 +46,6 @@ func TestSealersReportWriteErrors(t *testing.T) {
 		}
 		if err := VaultSeal(bytes.NewReader(data), &failingWriter{limit}, alice, "None"); !errors.Is(err, errDiskFull) {
 			t.Errorf("VaultSeal, writer fails after %d bytes: %v", limit, err)
-		}
-		if _, err := SharedVaultLock(bytes.NewReader(data), &failingWriter{limit}, "AES-256-GCM", "SHAKE256", "None", 3, 2); !errors.Is(err, errDiskFull) {
-			t.Errorf("SharedVaultLock, writer fails after %d bytes: %v", limit, err)
 		}
 	}
 }

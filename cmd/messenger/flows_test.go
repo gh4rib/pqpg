@@ -15,7 +15,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 
@@ -200,24 +199,6 @@ func TestCoreFlows(t *testing.T) {
 		}
 		out = runFlow(t, handleVaultUnlock, lines("keys_Bob/private", testPass, "secret.txt.pq_vault"))
 		mustContain(t, out, "[-] CRITICAL: Vault Authentication failed")
-	})
-
-	t.Run("shared vault", func(t *testing.T) {
-		data := []byte("shared secret")
-		writeFile(t, "shared.txt", data)
-		out := runFlow(t, handleSharedVaultLock, lines("shared.txt", "3", "2", "2", "2", "1"))
-		mustContain(t, out, "SHARED VAULT LOCKED", "saved to 'shared.txt.pq_shared'")
-		shares := regexp.MustCompile(`Share \d+: (\S+)`).FindAllStringSubmatch(out, -1)
-		if len(shares) != 3 {
-			t.Fatalf("%d shares printed", len(shares))
-		}
-		out = runFlow(t, handleSharedVaultUnlock, lines("shared.txt.pq_shared", "2", shares[0][1], shares[2][1]))
-		mustContain(t, out, "[+] VAULT OPENED", "restored to: shared (1).txt")
-		if !bytes.Equal(mustRead(t, "shared (1).txt"), data) {
-			t.Fatal("shared vault output differs")
-		}
-		out = runFlow(t, handleSharedVaultUnlock, lines("shared.txt.pq_shared", "2", shares[0][1], shares[0][1]))
-		mustContain(t, out, "[-] CRITICAL: Vault Unlock failed")
 	})
 
 	t.Run("detached signature", func(t *testing.T) {

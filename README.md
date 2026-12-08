@@ -1,8 +1,8 @@
 # PQPG (Post-Quantum Privacy Guard)
 
-By utilizing Cloudflare's `circl` library, the **Open Quantum Safe (`liboqs`) C-FFI engine**, Katzenpost's **`hpqc` (Hybrid Post-Quantum Cryptography) engine**, and EPFL's `kyber` abstract algebra engine, PQPG implements the latest FIPS 203, 204, and 205 post-quantum standards alongside an exhaustive, mathematically absolute composite hybrid architecture. It guarantees absolute data confidentiality and metadata anonymity against both traditional and quantum adversaries.
+By utilizing Cloudflare's `circl` library, the **Open Quantum Safe (`liboqs`) C-FFI engine**, Katzenpost's **`hpqc` (Hybrid Post-Quantum Cryptography) engine**, PQPG implements the latest FIPS 203, 204, and 205 post-quantum standards alongside an exhaustive, mathematically absolute composite hybrid architecture. It guarantees absolute data confidentiality and metadata anonymity against both traditional and quantum adversaries.
 
-PQPG operates as a **One-Shot Encrypted & Signed File Transfer (sealed sender, no forward secrecy)**, a **Personal Post-Quantum Vault**, a **Trustless Distributed Vault (Feldman VSS)**, and an **Interoperable OpenPGP Node**, allowing users to wrap local files, directories, and networks inside an impenetrable quantum-resistant armor.
+PQPG operates as a **One-Shot Encrypted & Signed File Transfer (sealed sender, no forward secrecy)**, a **Personal Post-Quantum Vault**, and an **Interoperable OpenPGP Node**, allowing users to wrap local files, directories, and networks inside an impenetrable quantum-resistant armor.
 
 ---
 
@@ -17,7 +17,6 @@ PQPG operates as a **One-Shot Encrypted & Signed File Transfer (sealed sender, n
 * **Misuse-Resistant & Extended-Nonce AEADs:** The file-transfer and vault formats integrate CAESAR-winning **Deoxys-II**, RFC 8452 **AES-GCM-SIV**, and extended 24-byte nonce stream ciphers (**XChaCha20**, **XAES-GCM**). This mathematically eliminates the risk of nonce-reuse attacks, state-desynchronization leakage, and birthday-bound collisions on massive payloads.
 * **OpenPGP Post-Quantum Engine:** Standard OpenPGP v6 (RFC 9580) with the post-quantum composite algorithms of RFC 9980 (`draft-ietf-openpgp-pqc`), through ProtonMail's `gopenpgp` v3: ML-DSA-65+Ed25519 with ML-KEM-768+X25519, or ML-DSA-87+Ed448 with ML-KEM-1024+X448. Its files interoperate with other implementations of these standards. It accepts only post-quantum keys and keeps its keys separate from the native engines.
 * **Stateful Post-Quantum Root Identities (LMS/XMSS):** Stateful hash-based signatures (RFC 8554 / RFC 8391, NIST SP 800-208) for software release engineering, through `lms-go` and `go-xmssmt`.
-* **Trustless Distributed Vaults:** Implements Feldman’s Verifiable Secret Sharing (VSS) over the Ed25519 scalar field. Generates M-of-N Shamir shares bound to ECC commitments, mathematically proving share validity and preventing malicious dealers from destroying vaults.
 * **Cryptographic Memory Hygiene & Rainbow Table Immunity:** Secures local keyrings using dynamic Argon2id salt rotation to neutralize pre-computed Rainbow Tables. Guarantees that all highly sensitive private key byte-slices (and C-FFI allocated buffers) are explicitly shredded from RAM immediately after cryptographic operations conclude.
 
 ---
@@ -28,7 +27,6 @@ PQPG operates as a **One-Shot Encrypted & Signed File Transfer (sealed sender, n
 | --- | --- |
 | File transfer envelope (`.pqc`) | v3: the message key covers the KEM shared secret, the KEM ciphertext and the recipient's public key, and hybrid signatures are domain separated |
 | Personal vault | v3: every chunk authenticates the header, its position and whether it is the last one, so a changed header or a vault with chunks cut off the end is refused |
-| Shared vault | v2: same header and end authentication as the personal vault, and a domain-separated key. v1 shared vaults still open, without those checks. |
 | Detached signature | v2 (`"v":2`): hybrid signatures are domain separated, so neither half is a valid signature on its own |
 
 PQPG opens only these versions. Files written before key format v2 (older envelopes, vaults and detached signatures) are refused: they could only be opened with v1 identities, which PQPG no longer reads.
@@ -113,7 +111,6 @@ pqc-messenger/
 │       ├── envelope.go           # Envelope headers, versioning and key derivation
 │       ├── stateless.go          # One-shot sealed-sender file transfer (seal/open)
 │       ├── vault.go              # Personal vault (seal/open)
-│       └── shared.go             # Feldman VSS threshold vault (lock/unlock)
 ├── liboqs/                       # liboqs 0.16.0 source tree
 │   └── oqs_static_env/           # Prebuilt static liboqs.a (linux/amd64) + headers
 ├── go.mod                        # All third-party Go libraries (hpqc, lms-go, go-xmssmt, deoxysii, ...)
@@ -205,12 +202,12 @@ Run it with `./pqpg-linux-amd64`.
 
 Launch the interactive engine by running `./pqpg` in your terminal. The first menu chooses an engine; each entry shows how many suites it offers and how many identities in the current directory use it:
 
-* **1: CIRCL/HPQC engine:** the native pure-Go engine, including the M-of-N shared vault (every platform).
+* **1: CIRCL/HPQC engine:** the native pure-Go engine (every platform).
 * **2: Open Quantum Safe engine:** the same operations over `liboqs` (Linux). On other platforms the entry is marked unavailable, with the reason.
 * **3: OpenPGP engine:** standard OpenPGP v6 with RFC 9980 post-quantum keys (see *OpenPGP engine* below).
 * **4: Browse all suites** of both native engines, and **5: the cryptographic encyclopedia**.
 
-Menus are built from tables: an option that cannot run here is still listed, marked `[unavailable: reason]` (for example, every operation that unpacks a private key needs `/dev/shm` to be a tmpfs). An operation has the same number in the Core and OQS menus: 1 generate an identity, 2 list identities, 3 browse the engine's suites, 4 import a contact, 5/6 send/receive, 7/8 personal vault, 9/10 shared vault (Core only), 11/12 detached signatures, 13/14 stateful signatures, 15/16 steganography, 98 liboqs diagnostics (OQS only).
+Menus are built from tables: an option that cannot run here is still listed, marked `[unavailable: reason]` (for example, every operation that unpacks a private key needs `/dev/shm` to be a tmpfs). An operation has the same number in the Core and OQS menus: 1 generate an identity, 2 list identities, 3 browse the engine's suites, 4 import a contact, 5/6 send/receive, 7/8 personal vault, 11/12 detached signatures, 13/14 stateful signatures, 15/16 steganography, 98 liboqs diagnostics (OQS only).
 
 **Picking keys:** whenever an operation needs your key or a signer's key, PQPG lists the identities in the `keys_*` folders of the current directory; type a number, or a path to a key folder elsewhere. Keys that cannot do the operation are marked with the reason (a LMS/XMSS key cannot send files, a stateless key cannot make stateful signatures).
 
@@ -272,14 +269,6 @@ Generate a `.lms_sig` or `.xmss_sig` file for software release engineering. LMS 
 
 The canary is stored twice: `pqpg_system_canary.asc` next to the key, and `$XDG_STATE_HOME/pqpg/` (default `~/.local/state/pqpg/`). Restoring the key folder from a backup does not roll back the second copy. Restoring your whole home directory defeats both, so do not restore stateful keys from backups. If a key that has already signed has no canary at all, PQPG stops and asks you to type `ACCEPT` before trusting the key's current counter.
 
-### Advanced Capabilities (Exclusive to Core Engine)
-
-The following feature relies on the `kyber` abstract algebra engine and is offered only in the **CIRCL/HPQC engine** menu (options 9 and 10).
-
-#### 6. M-of-N Shared Vault (Feldman VSS Threshold)
-
-Distribute a vault across multiple stakeholders. The engine plots a secret polynomial over the Ed25519 scalar field and outputs `N` shares. Upon restoration, the engine mathematically proves share authenticity before executing Lagrange interpolation to restore the data.
-
 ---
 
 ## Acknowledgements & Upstream Projects
@@ -292,9 +281,6 @@ This library contains highly optimized, native CGO/Assembly Golang implementatio
 
 **Open Quantum Safe (liboqs)**
 The C-FFI pipeline providing hardware-accelerated Stateful Hash-Based Signatures (LMS/XMSS) and experimental MPC-in-the-head/Multivariate algorithms by statically linking `liboqs`, the premier C library for prototyping quantum-resistant cryptography.
-
-**EPFL Advanced Cryptography Group (Kyber)**
-Threshold cryptography and Feldman VSS operations rely on the `go.dedis.ch/kyber` abstract algebra suite, providing the vital Elliptic Curve scalar math required for verifiable group commitments.
 
 **Oasis Protocol & Deoxys-II**
 The CAESAR competition-winning Deoxys-II algorithm is powered by the highly audited implementations developed for the Oasis network core, bringing Misuse-Resistant Authenticated Encryption (MRAE) to PQPG.

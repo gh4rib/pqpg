@@ -90,16 +90,6 @@ func engineMenu(e crypto.Engine) menu {
 		},
 		backKey: "99", back: "Back to the engine chooser",
 	}
-	if e == crypto.EngineCore {
-		// The shared vault uses CIRCL's Ed25519 group (Feldman VSS), not the
-		// engine's keys; it has always lived in the Core menu. Numbers stay
-		// the same in both menus, so OQS skips 9 and 10.
-		shared := menuSection{title: "SHARED VAULT (M-OF-N, FELDMAN VSS)", items: []menuItem{
-			{key: "9", label: "Lock with M-of-N shares", run: handleSharedVaultLock},
-			{key: "10", label: "Unlock with shares", run: handleSharedVaultUnlock},
-		}}
-		m.sections = append(m.sections[:3], append([]menuSection{shared}, m.sections[3:]...)...)
-	}
 	if e == crypto.EngineOQS {
 		m.sections = append(m.sections, menuSection{title: "DIAGNOSTICS", items: []menuItem{
 			{key: "98", label: "List the liboqs algorithms compiled in", run: func(*bufio.Reader) { handleOQSDiagnostics() }},

@@ -138,4 +138,3 @@ func retagVault(t *testing.T, metaLine string, version int) string {
 	raw, _ = json.Marshal(m)
 	return base64.StdEncoding.EncodeToString(raw)
 }
-

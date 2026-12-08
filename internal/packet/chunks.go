@@ -292,7 +292,7 @@ func release(compression string, src *spool.File, out io.Writer, commit func() e
 }
 
 // streamAD returns the chunk associated data of the formats that authenticate
-// their header and end (vault v3, shared vault v2):
+// their header and end (vault v3):
 //
 //	label || len(header) (8 bytes, big endian) || header || index (8 bytes) || final (1 byte)
 //

@@ -21,7 +21,6 @@ require (
 	github.com/secure-io/siv-go v0.0.0-20180922214919-5ff40651e2c4
 	github.com/trailofbits/lms-go v0.0.0-20250218220503-d2f2806cebf9
 	github.com/zeebo/blake3 v0.2.4
-	go.dedis.ch/kyber/v4 v4.0.2
 	go.etcd.io/bbolt v1.5.0
 	golang.org/x/crypto v0.60.0
 	golang.org/x/image v0.48.0
@@ -52,7 +51,6 @@ require (
 	github.com/shurlinet/go-hqc v0.1.1 // indirect
 	github.com/spaolacci/murmur3 v1.1.0 // indirect
 	github.com/zeebo/assert v1.3.1 // indirect
-	go.dedis.ch/fixbuf v1.0.3 // indirect
 	golang.org/x/sync v0.21.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
 )

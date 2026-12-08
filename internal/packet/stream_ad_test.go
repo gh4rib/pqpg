@@ -100,42 +100,6 @@ func TestVaultV3AuthenticatesHeader(t *testing.T) {
 	}
 }
 
-func TestSharedVaultV2RejectsTruncationAndHeaderChanges(t *testing.T) {
-	var v bytes.Buffer
-	data := randomBytes(t, 2*ChunkSize)
-	shares, err := SharedVaultLock(bytes.NewReader(data), &v, "AES-256-GCM", "SHAKE256", "None", 3, 2)
-	if err != nil {
-		t.Fatal(err)
-	}
-	unlock := func(lines []string) ([]byte, error) {
-		var out bytes.Buffer
-		err := SharedVaultUnlock(strings.NewReader(strings.Join(lines, "\n")), &out, shares[:2])
-		return out.Bytes(), err
-	}
-	lines := strings.Split(v.String(), "\n")
-	if got, err := unlock(lines); err != nil || !bytes.Equal(got, data) {
-		t.Fatalf("unchanged vault: %v", err)
-	}
-	if !strings.Contains(string(mustB64(t, lines[envelopeLine(t, lines, SharedHeaderBoundary, 0)])), `"v":2`) {
-		t.Fatal("shared vault header has no \"v\":2")
-	}
-
-	start, end := chunkRange(t, lines, SharedPayloadBoundary, SharedEndBoundary)
-	for name, c := range truncations(lines, start, end) {
-		if got, err := unlock(c); err == nil || len(got) != 0 {
-			t.Errorf("truncated %s: err=%v, %d bytes", name, err, len(got))
-		}
-	}
-	for name, edit := range map[string]func(string) string{
-		"compression": func(h string) string { return strings.Replace(h, `"compression":"None"`, `"compression":""`, 1) },
-		"downgrade":   func(h string) string { return strings.Replace(h, `"v":2,`, ``, 1) },
-	} {
-		if got, err := unlock(editHeaderLine(t, lines, SharedHeaderBoundary, edit)); err == nil || len(got) != 0 {
-			t.Errorf("%s: err=%v, %d bytes", name, err, len(got))
-		}
-	}
-}
-
 func mustB64(t *testing.T, s string) []byte {
 	t.Helper()
 	b, err := base64.StdEncoding.DecodeString(s)

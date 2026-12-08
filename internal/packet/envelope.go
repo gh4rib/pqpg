@@ -185,7 +185,7 @@ func finalPadLen(n int) int {
 }
 
 // stripFinalPadding removes the padding from the last decrypted chunk of an
-// envelope, vault or shared vault. It returns false when the trailing length
+// envelope or vault. It returns false when the trailing length
 // field is not one the sealer could have written for this chunk.
 func stripFinalPadding(chunk []byte) ([]byte, bool) {
 	if len(chunk) < 2 {
