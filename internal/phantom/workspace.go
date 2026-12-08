@@ -26,6 +26,13 @@ func NewWorkspace() (*Workspace, error) {
 	return newWorkspaceIn(ramDiskBase)
 }
 
+// Check reports why NewWorkspace would refuse to run (/dev/shm missing or
+// not tmpfs), or nil. It creates nothing. The answer can change before the
+// next NewWorkspace, which checks again.
+func Check() error {
+	return checkRAMBacked(ramDiskBase)
+}
+
 func newWorkspaceIn(base string) (*Workspace, error) {
 	if err := checkRAMBacked(base); err != nil {
 		return nil, fmt.Errorf("refusing to create the phantom workspace: %w", err)
