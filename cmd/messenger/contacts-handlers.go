@@ -9,7 +9,7 @@ import (
 )
 
 func handleImportContact(reader *bufio.Reader) {
-	s, ok := unlockIdentity(reader, "./keys_alice/private")
+	s, ok := unlockIdentity(reader, useAny)
 	if !ok {
 		return
 	}

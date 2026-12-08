@@ -1,11 +1,9 @@
 package main
 
 import (
-	"bufio"
 	"fmt"
 	"strings"
 
-	"github.com/gh4rib/pqpg/internal/crypto"
 	"github.com/gh4rib/pqpg/internal/oqs"
 )
 
@@ -41,9 +39,4 @@ func handleOQSDiagnostics() {
 
 	fmt.Println("\n=======================================================")
 	fmt.Println("[+] Diagnostics Complete. Ready for Post-Quantum Operations.")
-}
-
-// handleOQSIdentityGeneration creates an identity from an OQS engine suite.
-func handleOQSIdentityGeneration(reader *bufio.Reader) {
-	generateIdentity(reader, crypto.EngineOQS)
 }

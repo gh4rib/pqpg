@@ -8,7 +8,7 @@ import (
 )
 
 func handleDetachedSign(reader *bufio.Reader) {
-	s, ok := unlockIdentity(reader, "./keys_alice/private")
+	s, ok := unlockIdentity(reader, useDetached)
 	if !ok {
 		return
 	}
@@ -52,10 +52,8 @@ func handleDetachedSign(reader *bufio.Reader) {
 }
 
 func handleDetachedVerify(reader *bufio.Reader) {
-	fmt.Print("\nEnter path to SENDER'S public folder (e.g., ./keys_bob/public): ")
-	signer, err := app.LoadProfile(readInput(reader))
-	if err != nil {
-		fmt.Printf("[-] Failed to load sender public keys: %v\n", err)
+	signer, ok := pickPublicProfile(reader, useDetached, "SIGNER'S")
+	if !ok {
 		return
 	}
 

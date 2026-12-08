@@ -12,8 +12,10 @@ import (
 )
 
 func handleStatefulDetachedSign(reader *bufio.Reader) {
-	fmt.Print("\nEnter path to YOUR private folder (e.g., ./keys_alice/private): ")
-	privPath := readInput(reader)
+	privPath, ok := pickKeyFolder(reader, useStateful, "private", "YOUR")
+	if !ok {
+		return
+	}
 	fmt.Print("Enter Passphrase to unlock your private key: ")
 	pass := readSecret(reader)
 	defer crypto.Wipe(pass)
@@ -26,7 +28,7 @@ func handleStatefulDetachedSign(reader *bufio.Reader) {
 	scheme := app.StatefulScheme(prof)
 	if scheme == "" {
 		fmt.Println("[-] CRITICAL: Your identity does not use a Stateful Hash-Based Signature scheme.")
-		fmt.Println("    Please use standard Detached Signing (Option 9) for Lattice/Stateless keys.")
+		fmt.Println("    Please use detached signing (option 11) for Lattice/Stateless keys.")
 		return
 	}
 	stateDir, err := app.StateDir()
@@ -74,16 +76,14 @@ func handleStatefulDetachedSign(reader *bufio.Reader) {
 }
 
 func handleStatefulDetachedVerify(reader *bufio.Reader) {
-	fmt.Print("\nEnter path to SENDER'S public folder (e.g., ./keys_bob/public): ")
-	signer, err := app.LoadProfile(readInput(reader))
-	if err != nil {
-		fmt.Printf("[-] Failed to load sender public keys: %v\n", err)
+	signer, ok := pickPublicProfile(reader, useStateful, "SIGNER'S")
+	if !ok {
 		return
 	}
 	scheme := app.StatefulScheme(signer)
 	if scheme == "" {
 		fmt.Println("[-] The sender's identity is not a Stateful Release Engineer profile.")
-		fmt.Println("    Please use standard Detached Verification (Option 10).")
+		fmt.Println("    Please use detached verification (option 12).")
 		return
 	}
 

@@ -4,217 +4,137 @@ import (
 	"bufio"
 	"fmt"
 
+	"github.com/gh4rib/pqpg/internal/app"
+	"github.com/gh4rib/pqpg/internal/crypto"
 	openpgp_pqc "github.com/gh4rib/pqpg/internal/openpgp-pqc"
 )
 
-func showCoreMenu(reader *bufio.Reader) {
-	for {
-		fmt.Println("===========================================================================")
-		fmt.Println("             PQPG: POST-QUANTUM PRIVACY GUARD ENGINE (Native)              ")
-		fmt.Println("===========================================================================")
-		fmt.Println(" --- IDENTITY & KEY MANAGEMENT ---")
-		fmt.Println("  1) Generate New Identity (Standard PKI Setup)")
-		fmt.Println("  2) View Local Keyring")
-
-		fmt.Println("\n --- FILE TRANSFERS (ONE-SHOT, SEALED SENDER) ---")
-		fmt.Println("  3) Encrypt & Sign a File (Send)")
-		fmt.Println("  4) Decrypt & Verify a File (Receive)")
-
-		fmt.Println("\n --- LOCAL VAULT STORAGE ---")
-		fmt.Println("  5) Lock File into Personal Vault")
-		fmt.Println("  6) Unlock Personal Vault")
-
-		fmt.Println("\n --- DISTRIBUTED THRESHOLD STORAGE ---")
-		fmt.Println("  7) Lock M-of-N Shared Vault (Feldman VSS)")
-		fmt.Println("  8) Unlock M-of-N Shared Vault")
-
-		fmt.Println("\n --- CLEAR-TEXT SIGNATURES ---")
-		fmt.Println(" 9) Sign Massive File (Detached)")
-		fmt.Println(" 10) Verify Massive File (Detached)")
-
-		fmt.Println("\n --- NETWORK EVASION (STEGANOGRAPHY) ---")
-		fmt.Println(" 11) Inject Envelope into Image or Audio Carrier")
-		fmt.Println(" 12) Extract Envelope from Image or Audio Carrier")
-
-		fmt.Println("\n --- CONTACTS ---")
-		fmt.Println(" 15) Import Contact to Address Book")
-
-		fmt.Println("\n --- STATEFUL SIGNATURES (RELEASE ENGINEER) ---")
-		fmt.Println(" 17) Sign Release Artifact (Stateful LMS/XMSS)")
-		fmt.Println(" 18) Verify Release Artifact (Stateful LMS/XMSS)")
-
-		fmt.Println("\n --- SYSTEM ---")
-		fmt.Println(" 99) Exit")
-		fmt.Println("===========================================================================")
-		fmt.Print("Select an option: ")
-
-		option := readInput(reader)
-
-		switch option {
-		case "1":
-			handleGenerateIdentity(reader)
-		case "2":
-			handleViewKeyrings()
-		case "3":
-			handleStatelessSend(reader)
-		case "4":
-			handleStatelessReceive(reader)
-		case "5":
-			handleVaultLock(reader)
-		case "6":
-			handleVaultUnlock(reader)
-		case "7":
-			handleSharedVaultLock(reader)
-		case "8":
-			handleSharedVaultUnlock(reader)
-		case "9":
-			handleDetachedSign(reader)
-		case "10":
-			handleDetachedVerify(reader)
-		case "11":
-			handleStegoInject(reader)
-		case "12":
-			handleStegoExtract(reader)
-		case "15":
-			handleImportContact(reader)
-		case "17":
-			handleStatefulDetachedSign(reader)
-		case "18":
-			handleStatefulDetachedVerify(reader)
-		case "99":
-			fmt.Println("[*] Returning to the engine chooser menu.")
-			return
-		default:
-			fmt.Println("[-] Invalid option. Please select a valid number from the menu.")
-		}
+// mainMenu chooses an engine. Each engine entry shows how many suites it
+// offers and how many local identities use it.
+func mainMenu() menu {
+	return menu{
+		title: "PQPG: POST-QUANTUM PRIVACY GUARD",
+		notes: []string{"Keys and files of one engine cannot be used with another."},
+		sections: []menuSection{
+			{title: "ENGINES", items: []menuItem{
+				{key: "1", label: engineLabel(crypto.EngineCore, "CIRCL/HPQC engine     [pure Go, every platform]"),
+					run: func(r *bufio.Reader) { runMenu(r, engineMenu(crypto.EngineCore)) }},
+				{key: "2", label: engineLabel(crypto.EngineOQS, "Open Quantum Safe     [liboqs, Linux]"),
+					run:         func(r *bufio.Reader) { runMenu(r, engineMenu(crypto.EngineOQS)) },
+					unavailable: oqsUnavailable},
+				{key: "3", label: "OpenPGP engine        [RFC 9580 + RFC 9980, interoperable]",
+					run: func(r *bufio.Reader) { runMenu(r, openPGPMenu()) }},
+			}},
+			{title: "REFERENCE", items: []menuItem{
+				{key: "4", label: "Browse all suites (filter by algorithm, category, standard)",
+					run: func(r *bufio.Reader) { browseSuites(r, 0) }},
+				{key: "5", label: "Cryptographic encyclopedia (algorithm standards and origins)", run: showEncyclopedia},
+			}},
+		},
+		backKey: "99", back: "Exit",
 	}
 }
 
-func showOQSMenu(reader *bufio.Reader) {
-	for {
-		fmt.Println("\n================================================================================================")
-		fmt.Println("             PQPG: Open-Quantum Safe ENGINE (liboqs 0.16.0)                ")
-		fmt.Println("==================================================================================================")
-		fmt.Println("\n --- PKI & IDENTITY MANAGEMENT ---")
-		fmt.Println("  1) Establish an Identity (choose an OQS suite)")
-		fmt.Println("  2) View Local Keyring")
-
-		fmt.Println("\n --- FILE TRANSFERS (ONE-SHOT, SEALED SENDER) ---")
-		fmt.Println("  3) Seal Payload (Direct KEM Encapsulation)")
-		fmt.Println("  4) Open Payload")
-
-		fmt.Println("\n --- PERSONAL POST-QUANTUM VAULT ---")
-		fmt.Println("  7) Personal Vault: Lock (File/Directory)")
-		fmt.Println("  8) Personal Vault: Unlock")
-
-		fmt.Println("\n --- DETACHED SIGNATURES (STATELESS) ---")
-		fmt.Println("  9) Generate Detached Signature (.pqc_sig)")
-		fmt.Println("  10) Verify Detached Signature")
-
-		fmt.Println("\n --- RELEASE ENGINEERING (SP 800-208 STATEFUL SIGNATURES) ---")
-		fmt.Println(" 11) Generate Stateful Signature (.lms_sig / .xmss_sig)")
-		fmt.Println(" 12) Verify Stateful Signature")
-
-		fmt.Println("\n --- NETWORK EVASION (STEGANOGRAPHY) ---")
-		fmt.Println(" 13) Inject Envelope into Image or Audio Carrier")
-		fmt.Println(" 14) Extract Envelope from Image or Audio Carrier")
-
-		fmt.Println("\n --- CONTACTS ---")
-		fmt.Println(" 15) Import Contact to Address Book")
-
-		fmt.Println("\n --- SYSTEM DIAGNOSTICS ---")
-		fmt.Println(" 98) Diagnostics: Verify liboqs C-FFI Engine & Algorithms")
-
-		fmt.Println("\n --- SYSTEM ---")
-		fmt.Println(" 99) Return to Core Engine Chooser")
-		fmt.Println("==================================================================================================")
-		fmt.Print("Select an option [1-99]: ")
-
-		option := readInput(reader)
-
-		switch option {
-		case "1":
-			handleOQSIdentityGeneration(reader)
-		case "2":
-			handleViewKeyrings()
-		case "3":
-			handleStatelessSend(reader)
-		case "4":
-			handleStatelessReceive(reader)
-		case "7":
-			handleVaultLock(reader)
-		case "8":
-			handleVaultUnlock(reader)
-		case "9":
-			handleDetachedSign(reader)
-		case "10":
-			handleDetachedVerify(reader)
-		case "11":
-			handleStatefulDetachedSign(reader)
-		case "12":
-			handleStatefulDetachedVerify(reader)
-		case "13":
-			handleStegoInject(reader)
-		case "14":
-			handleStegoExtract(reader)
-		case "15":
-			handleImportContact(reader)
-		case "98":
-			handleOQSDiagnostics()
-		case "99":
-			fmt.Println("[*] Returning to the engine chooser menu.")
-			return
+// engineLabel appends the engine's suite count and local identity count.
+func engineLabel(e crypto.Engine, label string) string {
+	n := 0
+	if ids, err := app.ListIdentities("."); err == nil {
+		for _, id := range ids {
+			if id.InSuite && id.Suite.Engine == e {
+				n++
+			}
 		}
-
 	}
+	return fmt.Sprintf("%s  %d suites, %d local keys", label, len(crypto.Suites(e)), n)
 }
 
-func showOpenPGPMenu(reader *bufio.Reader) {
+// engineMenu is the operations menu of the Core and OQS engines. Both
+// engines share the file formats; they differ in the suites offered. An
+// operation has the same number in both menus.
+func engineMenu(e crypto.Engine) menu {
+	title := "CIRCL/HPQC ENGINE (pure Go)"
+	if e == crypto.EngineOQS {
+		title = "OPEN QUANTUM SAFE ENGINE (liboqs 0.16.0)"
+	}
+	m := menu{
+		title: title,
+		notes: []string{"Keys are picked from the keys_* folders here; you can also type a path."},
+		sections: []menuSection{
+			{title: "IDENTITIES AND KEYS", items: []menuItem{
+				{key: "1", label: "Generate an identity (choose a suite)",
+					run: func(r *bufio.Reader) { generateIdentity(r, e) }, unavailable: needsRAMWorkspace},
+				{key: "2", label: "List local identities", run: func(*bufio.Reader) { handleViewKeyrings() }},
+				{key: "3", label: "Browse this engine's suites", run: func(r *bufio.Reader) { browseSuites(r, e) }},
+				{key: "4", label: "Import a contact into your address book", run: handleImportContact, unavailable: needsRAMWorkspace},
+			}},
+			{title: "FILES (ONE-SHOT, SEALED SENDER)", items: []menuItem{
+				{key: "5", label: "Encrypt and sign a file or folder (send)", run: handleStatelessSend, unavailable: needsRAMWorkspace},
+				{key: "6", label: "Decrypt and verify a file (receive)", run: handleStatelessReceive, unavailable: needsRAMWorkspace},
+			}},
+			{title: "PERSONAL VAULT", items: []menuItem{
+				{key: "7", label: "Lock a file or folder", run: handleVaultLock, unavailable: needsRAMWorkspace},
+				{key: "8", label: "Unlock a vault", run: handleVaultUnlock, unavailable: needsRAMWorkspace},
+			}},
+			{title: "DETACHED SIGNATURES", items: []menuItem{
+				{key: "11", label: "Sign a file (.pqc_sig)", run: handleDetachedSign, unavailable: needsRAMWorkspace},
+				{key: "12", label: "Verify a signature", run: handleDetachedVerify},
+			}},
+			{title: "STATEFUL SIGNATURES (LMS/XMSS, SP 800-208)", items: []menuItem{
+				{key: "13", label: "Sign a release artifact (.lms_sig / .xmss_sig)", run: handleStatefulDetachedSign},
+				{key: "14", label: "Verify a release signature", run: handleStatefulDetachedVerify},
+			}},
+			{title: "STEGANOGRAPHY", items: []menuItem{
+				{key: "15", label: "Hide a file in an image or audio carrier", run: handleStegoInject},
+				{key: "16", label: "Extract a file from a carrier", run: handleStegoExtract},
+			}},
+		},
+		backKey: "99", back: "Back to the engine chooser",
+	}
+	if e == crypto.EngineCore {
+		// The shared vault uses CIRCL's Ed25519 group (Feldman VSS), not the
+		// engine's keys; it has always lived in the Core menu. Numbers stay
+		// the same in both menus, so OQS skips 9 and 10.
+		shared := menuSection{title: "SHARED VAULT (M-OF-N, FELDMAN VSS)", items: []menuItem{
+			{key: "9", label: "Lock with M-of-N shares", run: handleSharedVaultLock},
+			{key: "10", label: "Unlock with shares", run: handleSharedVaultUnlock},
+		}}
+		m.sections = append(m.sections[:3], append([]menuSection{shared}, m.sections[3:]...)...)
+	}
+	if e == crypto.EngineOQS {
+		m.sections = append(m.sections, menuSection{title: "DIAGNOSTICS", items: []menuItem{
+			{key: "98", label: "List the liboqs algorithms compiled in", run: func(*bufio.Reader) { handleOQSDiagnostics() }},
+		}})
+	}
+	return m
+}
+
+// openPGPMenu is the menu of the interoperable OpenPGP engine.
+func openPGPMenu() menu {
 	engine := openpgp_pqc.NewEngine()
-
-	for {
-		fmt.Println("\n=========================================================================")
-		fmt.Println("        OPENPGP POST-QUANTUM ENGINE (RFC 9580 + RFC 9980, gopenpgp v3)            ")
-		fmt.Println("===========================================================================")
-		fmt.Println(" --- IDENTITY MANAGEMENT ---")
-		fmt.Println("  1) Generate OpenPGP Key (Standard: ML-DSA-65+Ed25519, ML-KEM-768+X25519)")
-		fmt.Println("  2) Generate OpenPGP Key (High Security: ML-DSA-87+Ed448, ML-KEM-1024+X448)")
-		fmt.Println("\n --- ASYNCHRONOUS MESSAGING ---")
-		fmt.Println("  3) Encrypt & Sign File")
-		fmt.Println("  4) Decrypt & Verify File")
-		fmt.Println("\n --- SPECIALIZED SIGNATURES ---")
-		fmt.Println("  5) Create Cleartext Signed Message")
-		fmt.Println("  6) Verify Cleartext Signed Message")
-		fmt.Println("  7) Create Detached Signature (.sig)")
-		fmt.Println("  8) Verify Detached Signature")
-		fmt.Println("\n 99) Return to Main Engine Selection")
-		fmt.Println("===========================================================================")
-		fmt.Print("Select an option: ")
-
-		choice := readInput(reader)
-
-		switch choice {
-		case "1":
-			handlePGPGenerateKey(reader, engine, false)
-		case "2":
-			handlePGPGenerateKey(reader, engine, true)
-		case "3":
-			handlePGPEncryptSign(reader, engine)
-		case "4":
-			handlePGPDecryptVerify(reader, engine)
-		case "5":
-			handlePGPCleartextSign(reader, engine)
-		case "6":
-			handlePGPCleartextVerify(reader, engine)
-		case "7":
-			handlePGPDetachedSign(reader, engine)
-		case "8":
-			handlePGPDetachedVerify(reader, engine)
-		case "99":
-			fmt.Println("[*] Returning to the engine chooser menu.")
-			return
-		default:
-			fmt.Println("[-] Invalid selection.")
-		}
+	with := func(f func(*bufio.Reader, *openpgp_pqc.OpenPGPEngine)) func(*bufio.Reader) {
+		return func(r *bufio.Reader) { f(r, engine) }
+	}
+	return menu{
+		title: "OPENPGP POST-QUANTUM ENGINE (RFC 9580 + RFC 9980, gopenpgp v3)",
+		notes: []string{"Post-quantum v6 keys only; classical and mixed keys are refused."},
+		sections: []menuSection{
+			{title: "KEYS", items: []menuItem{
+				{key: "1", label: "Generate a key: ML-DSA-65+Ed25519, ML-KEM-768+X25519",
+					run: func(r *bufio.Reader) { handlePGPGenerateKey(r, engine, false) }},
+				{key: "2", label: "Generate a key: ML-DSA-87+Ed448, ML-KEM-1024+X448",
+					run: func(r *bufio.Reader) { handlePGPGenerateKey(r, engine, true) }},
+			}},
+			{title: "MESSAGES", items: []menuItem{
+				{key: "3", label: "Encrypt and sign a file", run: with(handlePGPEncryptSign)},
+				{key: "4", label: "Decrypt and verify a file", run: with(handlePGPDecryptVerify)},
+			}},
+			{title: "SIGNATURES", items: []menuItem{
+				{key: "5", label: "Create a cleartext signed message", run: with(handlePGPCleartextSign)},
+				{key: "6", label: "Verify a cleartext signed message", run: with(handlePGPCleartextVerify)},
+				{key: "7", label: "Create a detached signature (.sig)", run: with(handlePGPDetachedSign)},
+				{key: "8", label: "Verify a detached signature", run: with(handlePGPDetachedVerify)},
+			}},
+		},
+		backKey: "99", back: "Back to the engine chooser",
 	}
 }

@@ -6,7 +6,7 @@ import (
 )
 
 func handleVaultLock(reader *bufio.Reader) {
-	s, ok := unlockIdentity(reader, "./keys_alice/private")
+	s, ok := unlockIdentity(reader, useAny)
 	if !ok {
 		return
 	}
@@ -30,7 +30,7 @@ func handleVaultLock(reader *bufio.Reader) {
 }
 
 func handleVaultUnlock(reader *bufio.Reader) {
-	s, ok := unlockIdentity(reader, "./keys_alice/private")
+	s, ok := unlockIdentity(reader, useAny)
 	if !ok {
 		return
 	}

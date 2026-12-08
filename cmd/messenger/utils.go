@@ -46,12 +46,14 @@ func readInput(reader *bufio.Reader) string {
 	return line
 }
 
-// unlockIdentity asks for a private folder and its passphrase and unlocks
-// the identity in a RAM workspace. It prints why on failure. The caller
-// must Close the session.
-func unlockIdentity(reader *bufio.Reader, example string) (*app.Session, bool) {
-	fmt.Printf("\nEnter path to YOUR private folder (e.g., %s): ", example)
-	privPath := readInput(reader)
+// unlockIdentity lets the user pick their key for use, asks for its
+// passphrase and unlocks the identity in a RAM workspace. It prints why on
+// failure. The caller must Close the session.
+func unlockIdentity(reader *bufio.Reader, use keyUse) (*app.Session, bool) {
+	privPath, ok := pickKeyFolder(reader, use, "private", "YOUR")
+	if !ok {
+		return nil, false
+	}
 	fmt.Print("Enter Passphrase to unlock your private key: ")
 	pass := readSecret(reader)
 	defer crypto.Wipe(pass)

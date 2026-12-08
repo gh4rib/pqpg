@@ -38,7 +38,7 @@ func TestSuiteMenuListsEverySuite(t *testing.T) {
 	for _, e := range []crypto.Engine{crypto.EngineCore, crypto.EngineOQS} {
 		list := crypto.Suites(e)
 		var b bytes.Buffer
-		printSuiteMenu(&b, e, list)
+		printSuiteMenu(&b, e, list, len(list), "")
 		out := b.String()
 		for _, s := range list {
 			k, g, a, h := s.Names()

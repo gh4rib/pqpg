@@ -72,8 +72,8 @@ func generateIdentity(reader *bufio.Reader, engine crypto.Engine) {
 		fmt.Println(" Its security rests on the hash function alone, and every signature")
 		fmt.Println(" uses up one of a fixed number of one-time keys.")
 		fmt.Println("\n [!] LIMITATIONS:")
-		fmt.Println("  - You cannot send encrypted files (Option 3): they need a stateless signature.")
-		fmt.Println("  - You can still receive and decrypt files sent to you (Option 4).")
+		fmt.Println("  - You cannot send encrypted files (option 5): they need a stateless signature.")
+		fmt.Println("  - You can still receive and decrypt files sent to you (option 6).")
 		fmt.Println("  - You can issue release signatures (stateful signing menu).")
 		fmt.Println("=====================================================================")
 

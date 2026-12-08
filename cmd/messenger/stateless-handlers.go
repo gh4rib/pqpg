@@ -9,7 +9,7 @@ import (
 )
 
 func handleStatelessSend(reader *bufio.Reader) {
-	s, ok := unlockIdentity(reader, "./keys_alice/private")
+	s, ok := unlockIdentity(reader, useSend)
 	if !ok {
 		return
 	}
@@ -19,7 +19,7 @@ func handleStatelessSend(reader *bufio.Reader) {
 		fmt.Println("\n[-] CRITICAL ARCHITECTURE HALT: Stateful Keys Cannot Sign Envelopes.")
 		fmt.Printf("    Your identity uses %s, a stateful hash-based signature scheme.\n", s.Profile().DSASuite)
 		fmt.Println("    To prevent one-time key reuse, these keys are restricted to stateful")
-		fmt.Println("    detached signatures (Option 17 in the core menu, 11 in the OQS menu).")
+		fmt.Println("    detached signatures (option 13 of the engine menu).")
 		fmt.Println("    Generate a stateless identity (e.g., ML-DSA or Falcon) to send files.")
 		return
 	}
@@ -49,7 +49,7 @@ func handleStatelessSend(reader *bufio.Reader) {
 }
 
 func handleStatelessReceive(reader *bufio.Reader) {
-	s, ok := unlockIdentity(reader, "./keys_bob/private")
+	s, ok := unlockIdentity(reader, useAny)
 	if !ok {
 		return
 	}

@@ -135,7 +135,7 @@ func TestCoreFlows(t *testing.T) {
 
 	t.Run("wrong suite engine is refused", func(t *testing.T) {
 		oqs := crypto.Suites(crypto.EngineOQS)[0]
-		out := generate(t, "Carol", fmt.Sprint(oqs.ID))
+		out := runFlow(t, handleGenerateIdentity, lines("Carol", "carol@example.invalid", "", testPass, testPass, fmt.Sprint(oqs.ID), "q"))
 		mustContain(t, out, "belongs to the oqs engine")
 		if _, err := os.Stat("keys_Carol"); err == nil {
 			t.Fatal("keys_Carol was created")
@@ -252,6 +252,26 @@ func TestCoreFlows(t *testing.T) {
 		// A stateless identity is sent to the other menu.
 		out = runFlow(t, handleStatefulDetachedSign, lines("keys_Alice/private", testPass))
 		mustContain(t, out, "does not use a Stateful Hash-Based Signature scheme")
+	})
+
+	t.Run("key picker", func(t *testing.T) {
+		// keys_Alice, keys_Bob and keys_Rel, listed in that order.
+		out := runFlow(t, handleStatelessSend, lines("3"))
+		mustContain(t, out, " 1) Alice <alice@example.invalid>",
+			"3) Rel <rel@example.invalid>", "[unavailable: LMS/XMSS keys cannot sign envelopes]",
+			"cannot be used here: LMS/XMSS keys cannot sign envelopes")
+		out = runFlow(t, handleStatefulDetachedSign, lines("1"))
+		mustContain(t, out, "cannot be used here: not an LMS/XMSS key")
+		out = runFlow(t, handleDetachedSign, lines("9"))
+		mustContain(t, out, "Invalid selection")
+
+		// Picking by number works like typing the folder.
+		out = runFlow(t, handleDetachedSign, lines("1", testPass, "msg.txt", "2"))
+		mustContain(t, out, "Detached signature saved to 'msg.txt (1).pqc_sig'")
+		out = runFlow(t, handleDetachedVerify, lines("1", "msg.txt", "msg.txt (1).pqc_sig"))
+		mustContain(t, out, "VERIFICATION SUCCESSFUL")
+		out = runFlow(t, handleStatefulDetachedVerify, lines("1"))
+		mustContain(t, out, "cannot be used here: not an LMS/XMSS key")
 	})
 
 	t.Run("steganography", func(t *testing.T) {
