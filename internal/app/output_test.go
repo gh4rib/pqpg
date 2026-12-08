@@ -1,4 +1,4 @@
-package main
+package app
 
 import (
 	"os"
@@ -14,7 +14,7 @@ func TestCreateOutputFileNeverOverwrites(t *testing.T) {
 	}
 	want := []string{"secret (1).txt", "secret (2).txt"}
 	for _, w := range want {
-		f, got, err := createOutputFile(name)
+		f, got, err := CreateOutputFile(name)
 		if err != nil {
 			t.Fatal(err)
 		}

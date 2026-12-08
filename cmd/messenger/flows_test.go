@@ -114,6 +114,25 @@ func TestCoreFlows(t *testing.T) {
 		mustContain(t, out, "Alice <alice@example.invalid>", "Bob <bob@example.invalid>", "Suite:       "+stateless+" (core engine)")
 	})
 
+	t.Run("existing identity is never overwritten", func(t *testing.T) {
+		key := filepath.Join("keys_Alice", "private", "private_key.asc")
+		before, err := os.ReadFile(key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := runFlow(t, handleGenerateIdentity, lines("Alice"))
+		mustContain(t, out, "PQPG never overwrites keys")
+		if strings.Contains(out, "[+] Identity created") {
+			t.Fatal("a second Alice was generated")
+		}
+		after, err := os.ReadFile(key)
+		if err != nil || string(after) != string(before) {
+			t.Fatal("Alice's key changed")
+		}
+		out = runFlow(t, handleGenerateIdentity, lines("../evil"))
+		mustContain(t, out, "no slashes")
+	})
+
 	t.Run("wrong suite engine is refused", func(t *testing.T) {
 		oqs := crypto.Suites(crypto.EngineOQS)[0]
 		out := generate(t, "Carol", fmt.Sprint(oqs.ID))

@@ -39,32 +39,3 @@ func TestReadSecretFromPipe(t *testing.T) {
 		t.Errorf("readSecret = %q", got)
 	}
 }
-
-func TestKeyDirName(t *testing.T) {
-	for in, want := range map[string]string{
-		"Alice Smith":      "Alice_Smith_openpgp_keys",
-		"../../etc/passwd": "etcpasswd_openpgp_keys",
-		"..":               "openpgp_openpgp_keys",
-		"":                 "openpgp_openpgp_keys",
-		"a/b\\c":           "abc_openpgp_keys",
-		"Ålesund-2.0":      "Ålesund-2.0_openpgp_keys",
-	} {
-		if got := keyDirName(in); got != want {
-			t.Errorf("keyDirName(%q) = %q, want %q", in, got, want)
-		}
-	}
-}
-
-func TestDecryptedName(t *testing.T) {
-	for in, want := range map[string]string{
-		"dir/report.pdf.pgp": "decrypted_report.pdf",
-		"a.gpg":              "decrypted_a",
-		"msg.asc":            "decrypted_msg",
-		".pgp":               "decrypted_.pgp",
-		"plain":              "decrypted_plain",
-	} {
-		if got := decryptedName(in); got != want {
-			t.Errorf("decryptedName(%q) = %q, want %q", in, got, want)
-		}
-	}
-}

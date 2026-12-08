@@ -92,24 +92,3 @@ func readNewPassphrase(reader *bufio.Reader, what string) (pass []byte, ok bool)
 	}
 	return pass, true
 }
-
-// maxKeyFile limits the size of key and signature files read into memory.
-// The largest RFC 9980 keys (SLH-DSA-SHAKE-256s) are about 150 KiB armored.
-const maxKeyFile = 4 << 20
-
-// readSmallFile reads a key or signature file of at most maxKeyFile bytes.
-func readSmallFile(path string) ([]byte, error) {
-	f, err := os.Open(path) // #nosec G304 -- path chosen by the user
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, maxKeyFile+1))
-	if err != nil {
-		return nil, err
-	}
-	if len(data) > maxKeyFile {
-		return nil, fmt.Errorf("%s is larger than %d MiB; not a key file", path, maxKeyFile>>20)
-	}
-	return data, nil
-}

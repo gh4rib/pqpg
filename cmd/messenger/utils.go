@@ -4,9 +4,12 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 
+	"github.com/gh4rib/pqpg/internal/app"
+	"github.com/gh4rib/pqpg/internal/crypto"
 	"github.com/gh4rib/pqpg/internal/identity"
 )
 
@@ -43,19 +46,41 @@ func readInput(reader *bufio.Reader) string {
 	return line
 }
 
-// selectContact gracefully handles the Address Book UX, allowing fallback to manual path entry.
-func selectContact(reader *bufio.Reader, sessionStore *identity.SessionStore, role string) (*identity.Profile, error) {
-	contacts, err := sessionStore.ListContacts()
-	var invalid *identity.InvalidContactsError
-	if errors.As(err, &invalid) {
-		fmt.Printf("[!] WARNING: %v. They are hidden; re-import those contacts from a trusted copy.\n", invalid)
-		err = nil
+// unlockIdentity asks for a private folder and its passphrase and unlocks
+// the identity in a RAM workspace. It prints why on failure. The caller
+// must Close the session.
+func unlockIdentity(reader *bufio.Reader, example string) (*app.Session, bool) {
+	fmt.Printf("\nEnter path to YOUR private folder (e.g., %s): ", example)
+	privPath := readInput(reader)
+	fmt.Print("Enter Passphrase to unlock your private key: ")
+	pass := readSecret(reader)
+	defer crypto.Wipe(pass)
+
+	fmt.Println("\n[*] Unpacking your identity into a RAM workspace...")
+	s, err := app.Unlock(privPath, pass)
+	var denied *app.AccessDeniedError
+	switch {
+	case errors.As(err, &denied):
+		fmt.Printf("[-] Access Denied: %v\n", denied.Err)
+		return nil, false
+	case err != nil:
+		fmt.Printf("[-] %v\n", err)
+		return nil, false
+	}
+	return s, true
+}
+
+// selectContact lets the user pick a contact from the address book, or
+// enter the path of a public folder.
+func selectContact(reader *bufio.Reader, s *app.Session, role string) (*identity.Profile, error) {
+	contacts, hidden, err := s.Contacts()
+	if hidden != nil {
+		fmt.Printf("[!] WARNING: %v. They are hidden; re-import those contacts from a trusted copy.\n", hidden)
 	}
 	if err != nil || len(contacts) == 0 {
 		fmt.Println("[-] Address book is empty.")
 		fmt.Printf("Enter path to %s'S public folder manually (e.g., ./keys_bob/public): ", role)
-		pubPath := readInput(reader)
-		return identity.LoadProfile(pubPath)
+		return app.LoadProfile(readInput(reader))
 	}
 
 	fmt.Println("\n--- ADDRESS BOOK ---")
@@ -65,17 +90,58 @@ func selectContact(reader *bufio.Reader, sessionStore *identity.SessionStore, ro
 	fmt.Println(" 0) Enter path manually")
 	fmt.Printf("Select %s [0-%d]: ", role, len(contacts))
 
-	choiceStr := readInput(reader)
-	choice, err := strconv.Atoi(choiceStr)
+	choice, err := strconv.Atoi(readInput(reader))
 	if err != nil || choice < 0 || choice > len(contacts) {
 		return nil, errors.New("invalid selection")
 	}
-
 	if choice == 0 {
 		fmt.Printf("Enter path to %s'S public folder manually: ", role)
-		pubPath := readInput(reader)
-		return identity.LoadProfile(pubPath)
+		return app.LoadProfile(readInput(reader))
+	}
+	return &contacts[choice-1], nil
+}
+
+// resolveInputPath asks for a path. A directory is bundled into a .tar.gz
+// first, if the user agrees. It returns the file to process.
+func resolveInputPath(reader *bufio.Reader, promptMsg string) (string, error) {
+	fmt.Print(promptMsg)
+	inputPath := readInput(reader)
+
+	info, err := os.Stat(inputPath)
+	if err != nil {
+		return "", fmt.Errorf("failed to access path: %w", err)
+	}
+	if !info.IsDir() {
+		return inputPath, nil
 	}
 
-	return &contacts[choice-1], nil
+	fmt.Printf("\n[*] '%s' is a Directory.\n", inputPath)
+	fmt.Print("[?] Do you want PQPG to automatically bundle it into a compressed archive (.tar.gz)? (y/N): ")
+	if strings.ToLower(readInput(reader)) != "y" {
+		return "", fmt.Errorf("operation aborted: directories cannot be encrypted natively without archiving")
+	}
+	fmt.Println("[*] Bundling the directory into a .tar.gz (maximum gzip compression). Please wait...")
+	outPath, err := app.BundleDirectory(inputPath)
+	if err != nil {
+		return "", fmt.Errorf("archiving failed: %w", err)
+	}
+	fmt.Printf("[+] Archive created successfully: %s\n", outPath)
+	return outPath, nil
+}
+
+// chooseCompression asks for the compression codec of an envelope or vault.
+func chooseCompression(reader *bufio.Reader) string {
+	fmt.Println("\nSelect Data Compression Profile:")
+	fmt.Println(" 1) None (Best for already compressed files like .mp4, .zip, .kdbx)")
+	fmt.Println(" 2) Zstandard (Extremely Fast, High Compression)")
+	fmt.Println(" 3) GZIP (Legacy Standard)")
+	fmt.Print("Choice [1-3]: ")
+	switch readInput(reader) {
+	case "2":
+		return app.CompressZstd
+	case "3":
+		return app.CompressGzip
+	default:
+		return app.CompressNone
+	}
 }

@@ -4,14 +4,11 @@ import (
 	"bufio"
 	"crypto/subtle"
 	"fmt"
-	"io"
-	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/gh4rib/pqpg/internal/app"
 	"github.com/gh4rib/pqpg/internal/crypto"
-	"github.com/gh4rib/pqpg/internal/identity"
-	"github.com/gh4rib/pqpg/internal/phantom"
 )
 
 // handleGenerateIdentity creates an identity from a Core engine suite.
@@ -28,6 +25,14 @@ func generateIdentity(reader *bufio.Reader, engine crypto.Engine) {
 	if name == "" {
 		return
 	}
+	dir, err := app.IdentityDir(name)
+	if err == nil {
+		err = app.CheckNewKeyDir(dir)
+	}
+	if err != nil {
+		fmt.Printf("[-] %v. PQPG never overwrites keys.\n", err)
+		return
+	}
 
 	fmt.Print("Enter E-mail Address (e.g., alice@example.com): ")
 	email := readInput(reader)
@@ -39,14 +44,16 @@ func generateIdentity(reader *bufio.Reader, engine crypto.Engine) {
 	comment := readInput(reader)
 
 	fmt.Print("Enter an Identity Protection Passphrase: ")
-	pass1 := string(readSecret(reader))
+	pass1 := readSecret(reader)
+	defer crypto.Wipe(pass1)
 	if len(pass1) < 4 {
 		fmt.Println("[-] Passphrase too short. Aborting.")
 		return
 	}
 	fmt.Print("Confirm Identity Protection Passphrase: ")
-	pass2 := string(readSecret(reader))
-	if subtle.ConstantTimeCompare([]byte(pass1), []byte(pass2)) != 1 {
+	pass2 := readSecret(reader)
+	defer crypto.Wipe(pass2)
+	if subtle.ConstantTimeCompare(pass1, pass2) != 1 {
 		fmt.Println("[-] Passphrases do not match. Aborting.")
 		return
 	}
@@ -55,7 +62,6 @@ func generateIdentity(reader *bufio.Reader, engine crypto.Engine) {
 	if !ok {
 		return
 	}
-	kem, dsa, aead, xof := suite.Names()
 	sig, _ := crypto.PubKeyByID(suite.Signature)
 
 	if sig.Stateful {
@@ -79,123 +85,46 @@ func generateIdentity(reader *bufio.Reader, engine crypto.Engine) {
 		}
 	}
 
-	// =========================================================================
-	// THE PHANTOM PIPELINE INITIATION (Key Generation)
-	// =========================================================================
-	fmt.Println("\n[*] Creating the RAM workspace on /dev/shm...")
-	workspace, err := phantom.NewWorkspace()
-	if err != nil {
-		fmt.Printf("[-] Phantom workspace initialization failed: %v\n", err)
-		return
-	}
-	defer workspace.Destroy()
-
-	fmt.Println("[*] Generating keys in the RAM workspace...")
-
-	// Pass the RAM-disk MountPoint as the directory for identity generation
-	err = identity.GenerateIdentity(name, email, comment, kem, dsa, aead, xof, workspace.MountPoint, pass1)
+	fmt.Println("\n[*] Generating keys in a RAM workspace on /dev/shm...")
+	prof, dst, err := app.GenerateIdentity(app.NewIdentity{
+		Name: name, Email: email, Comment: comment, Passphrase: pass1, Suite: suite,
+	})
 	if err != nil {
 		fmt.Printf("[-] Failed to generate identity: %v\n", err)
 		return
 	}
-
-	// Calculate the directory name created by GenerateIdentity
-	safeName := strings.ReplaceAll(name, " ", "_")
-	identityDirName := fmt.Sprintf("keys_%s", safeName)
-
-	srcDir := filepath.Join(workspace.MountPoint, identityDirName)
-	dstDir := filepath.Join(".", identityDirName)
-
-	fmt.Println("[*] Key generation complete. Saving the encrypted identity to disk...")
-
-	// Safely copy the encrypted vault out of RAM and onto the physical disk
-	err = copyDirToSSD(srcDir, dstDir)
-	if err != nil {
-		fmt.Printf("[-] Failed to save encrypted identity to SSD: %v\n", err)
-		return
-	}
-
-	pubDir := filepath.Join(dstDir, "public")
-	prof, err := identity.LoadProfile(pubDir)
-	if err == nil {
-		fmt.Println("\n[+] Identity created; the private key is encrypted with your passphrase.")
-		fmt.Printf("    User ID:     %s\n", prof.UserID())
-		fmt.Printf("    Suite:       %d (%s)\n", suite.ID, suite.Name())
-		fmt.Printf("    Fingerprint: %s\n", prof.Fingerprint)
-		fmt.Printf("    -> Encrypted key block: ./keys_%s/private/private_key.asc (PROTECTED)\n", safeName)
-		fmt.Println("[+] RAM workspace removed.")
-	}
+	fmt.Println("\n[+] Identity created; the private key is encrypted with your passphrase.")
+	fmt.Printf("    User ID:     %s\n", prof.UserID())
+	fmt.Printf("    Suite:       %d (%s)\n", suite.ID, suite.Name())
+	fmt.Printf("    Fingerprint: %s\n", prof.Fingerprint)
+	fmt.Printf("    -> Encrypted key block: %s (PROTECTED)\n", filepath.Join(dst, "private", "private_key.asc"))
+	fmt.Println("[+] RAM workspace removed.")
 }
 
 func handleViewKeyrings() {
 	fmt.Println("\n[*] Scanning current directory for local keyrings...")
-
-	files, err := os.ReadDir(".")
+	ids, err := app.ListIdentities(".")
 	if err != nil {
 		fmt.Printf("[-] Failed to read directory: %v\n", err)
 		return
 	}
-
-	found := false
-	for _, f := range files {
-		if f.IsDir() && strings.HasPrefix(f.Name(), "keys_") {
-			// Profile reads are exclusively public metadata. No Phantom isolation required.
-			pubDir := filepath.Join(f.Name(), "public")
-			prof, err := identity.LoadProfile(pubDir)
-			if err == nil {
-				found = true
-				fmt.Println(strings.Repeat("-", 75))
-				fmt.Printf("User ID:     %s\n", prof.UserID())
-				fmt.Printf("Fingerprint: %s\n", prof.Fingerprint)
-				fmt.Printf("Algorithms:  KEM: %s | DSA: %s\n", prof.KEMSuite, prof.DSASuite)
-				fmt.Printf("             AEAD: %s | XOF: %s\n", prof.AEADSuite, prof.XOFSuite)
-				if suite, ok := crypto.SuiteFor(prof.KEMSuite, prof.DSASuite, prof.AEADSuite, prof.XOFSuite); ok {
-					fmt.Printf("Suite:       %d (%s engine)\n", suite.ID, suite.Engine)
-				} else {
-					fmt.Println("Suite:       none (a combination outside the suite table)")
-				}
-				fmt.Printf("Local Path:  ./%s\n", f.Name())
-			}
-		}
-	}
-
-	if found {
-		fmt.Println(strings.Repeat("-", 75))
-	} else {
+	if len(ids) == 0 {
 		fmt.Println("[-] No local keyrings found in the current directory.")
+		return
 	}
-}
-
-// copyDirToSSD performs a recursive, cross-device safe copy from the tmpfs RAM disk to the SSD.
-func copyDirToSSD(src string, dst string) error {
-	return filepath.Walk(src, func(path string, info os.FileInfo, err error) error {
-		if err != nil {
-			return err
+	for _, id := range ids {
+		p := id.Profile
+		fmt.Println(strings.Repeat("-", 75))
+		fmt.Printf("User ID:     %s\n", p.UserID())
+		fmt.Printf("Fingerprint: %s\n", p.Fingerprint)
+		fmt.Printf("Algorithms:  KEM: %s | DSA: %s\n", p.KEMSuite, p.DSASuite)
+		fmt.Printf("             AEAD: %s | XOF: %s\n", p.AEADSuite, p.XOFSuite)
+		if id.InSuite {
+			fmt.Printf("Suite:       %d (%s engine)\n", id.Suite.ID, id.Suite.Engine)
+		} else {
+			fmt.Println("Suite:       none (a combination outside the suite table)")
 		}
-
-		relPath, err := filepath.Rel(src, path)
-		if err != nil {
-			return err
-		}
-		destPath := filepath.Join(dst, relPath)
-
-		if info.IsDir() {
-			return os.MkdirAll(destPath, info.Mode())
-		}
-
-		sourceFile, err := os.Open(path)
-		if err != nil {
-			return err
-		}
-		defer sourceFile.Close()
-
-		destFile, err := os.OpenFile(destPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, info.Mode())
-		if err != nil {
-			return err
-		}
-		defer destFile.Close()
-
-		_, err = io.Copy(destFile, sourceFile)
-		return err
-	})
+		fmt.Printf("Local Path:  ./%s\n", filepath.Base(id.Dir))
+	}
+	fmt.Println(strings.Repeat("-", 75))
 }
