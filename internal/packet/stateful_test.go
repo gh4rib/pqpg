@@ -22,16 +22,18 @@ type statefulID struct {
 
 func newStatefulID(t *testing.T, suite string) *statefulID {
 	t.Helper()
-	dir := t.TempDir()
-	err := identity.GenerateIdentity("signer", "signer@example.invalid", "", "ML-KEM-768", suite,
-		"AES-256-GCM", "SHAKE256", dir, testPassphrase)
+	dir, stateDir := t.TempDir(), t.TempDir()
+	_, err := identity.GenerateIdentity(identity.NewIdentity{
+		Name: "signer", Email: "signer@example.invalid", KEMSuite: "ML-KEM-768", DSASuite: suite,
+		AEADSuite: "AES-256-GCM", XOFSuite: "SHAKE256", StateDir: stateDir,
+	}, dir, testPassphrase)
 	if err != nil {
 		t.Fatalf("GenerateIdentity(%s): %v", suite, err)
 	}
 	return &statefulID{
 		privDir:  filepath.Join(dir, "keys_signer", "private"),
 		pubDir:   filepath.Join(dir, "keys_signer", "public"),
-		stateDir: t.TempDir(),
+		stateDir: stateDir,
 		suite:    suite,
 	}
 }
@@ -124,6 +126,11 @@ func forEachStatefulSuite(t *testing.T, f func(t *testing.T, id *statefulID)) {
 func TestStatefulSignAdvancesDurably(t *testing.T) {
 	forEachStatefulSuite(t, func(t *testing.T, id *statefulID) {
 		msgs := [][]byte{[]byte("release 1.0"), []byte("release 1.1"), []byte("release 1.2")}
+		// The key's self-signatures spent the first indices.
+		start := id.diskCounter(t)
+		if start == 0 {
+			t.Fatal("generation left the counter at 0")
+		}
 		for i, msg := range msgs {
 			sig := id.mustSign(t, msg)
 			if err := id.verify(t, msg, sig); err != nil {
@@ -132,7 +139,7 @@ func TestStatefulSignAdvancesDurably(t *testing.T) {
 			if err := id.verify(t, []byte("other"), sig); err == nil {
 				t.Fatalf("signature %d verified a different message", i)
 			}
-			if got := id.diskCounter(t); got != uint64(i+1) {
+			if got := id.diskCounter(t); got != start+uint64(i+1) {
 				t.Fatalf("after %d signatures the key on disk has counter %d", i+1, got)
 			}
 		}
@@ -248,6 +255,7 @@ func TestStatefulFailedCommitReleasesNothing(t *testing.T) {
 	}
 	id := newStatefulID(t, statefulSuites[0])
 	id.mustSign(t, []byte("first"))
+	first := id.diskCounter(t)
 	if err := os.Chmod(id.stateDir, 0500); err != nil {
 		t.Fatal(err)
 	}
@@ -258,12 +266,12 @@ func TestStatefulFailedCommitReleasesNothing(t *testing.T) {
 	if err == nil || sig != "" || !strings.Contains(err.Error(), "signature discarded") {
 		t.Fatalf("failed commit: sig=%d bytes, err=%v", len(sig), err)
 	}
-	if got := id.diskCounter(t); got != 2 {
-		t.Fatalf("key on disk has counter %d, want 2 (advanced before the commit)", got)
+	if got := id.diskCounter(t); got != first+1 {
+		t.Fatalf("key on disk has counter %d, want %d (advanced before the commit)", got, first+1)
 	}
 	id.mustSign(t, []byte("third"))
-	if got := id.diskCounter(t); got != 3 {
-		t.Fatalf("next signature: counter %d, want 3", got)
+	if got := id.diskCounter(t); got != first+2 {
+		t.Fatalf("next signature: counter %d, want %d", got, first+2)
 	}
 }
 

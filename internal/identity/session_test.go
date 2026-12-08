@@ -12,10 +12,11 @@ import (
 
 func testMasterKey() []byte { return bytes.Repeat([]byte{0x42}, 32) }
 
-// TestOpenSessionStoreDropsRatchetBucket checks that opening a database made
-// by a version with the Double Ratchet removes the old ratchet state (which
-// held ephemeral private keys) and keeps the address book and replay cache.
-func TestOpenSessionStoreDropsRatchetBucket(t *testing.T) {
+// TestOpenSessionStoreDropsLegacyBuckets checks that opening a database made
+// by an older version removes the Double Ratchet state (which held ephemeral
+// private keys) and the v1 address book, and keeps the v2 address book and
+// the replay cache.
+func TestOpenSessionStoreDropsLegacyBuckets(t *testing.T) {
 	dir := t.TempDir()
 
 	s, err := OpenSessionStore(dir, testMasterKey())
@@ -30,17 +31,22 @@ func TestOpenSessionStoreDropsRatchetBucket(t *testing.T) {
 	}
 	s.Close()
 
-	// Add a ratchet bucket the way older versions stored session state.
+	// Add the buckets older versions wrote.
 	db, err := bbolt.Open(filepath.Join(dir, "sessions.db"), 0600, &bbolt.Options{Timeout: time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
 	err = db.Update(func(tx *bbolt.Tx) error {
-		b, err := tx.CreateBucket(legacyBucketRatchet)
-		if err != nil {
-			return err
+		for _, name := range legacyBuckets {
+			b, err := tx.CreateBucket(name)
+			if err != nil {
+				return err
+			}
+			if err := b.Put([]byte("blinded-contact"), []byte("sealed old state")); err != nil {
+				return err
+			}
 		}
-		return b.Put([]byte("blinded-contact"), []byte("sealed ratchet state"))
+		return nil
 	})
 	db.Close()
 	if err != nil {
@@ -54,8 +60,10 @@ func TestOpenSessionStoreDropsRatchetBucket(t *testing.T) {
 	defer s.Close()
 
 	err = s.db.View(func(tx *bbolt.Tx) error {
-		if tx.Bucket(legacyBucketRatchet) != nil {
-			t.Error("legacy ratchet bucket still present")
+		for _, name := range legacyBuckets {
+			if tx.Bucket(name) != nil {
+				t.Errorf("legacy bucket %s still present", name)
+			}
 		}
 		return nil
 	})

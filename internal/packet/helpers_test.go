@@ -120,8 +120,10 @@ func TestRegenerateTestIdentities(t *testing.T) {
 		if err := os.RemoveAll(testIdentityDir(name)); err != nil {
 			t.Fatal(err)
 		}
-		err := identity.GenerateIdentity(name, name+"@example.invalid", "pqpg test identity",
-			s[0], s[1], s[2], s[3], filepath.Join("testdata", "ids"), testPassphrase)
+		_, err := identity.GenerateIdentity(identity.NewIdentity{
+			Name: name, Email: name + "@example.invalid", Comment: "pqpg test identity",
+			KEMSuite: s[0], DSASuite: s[1], AEADSuite: s[2], XOFSuite: s[3],
+		}, filepath.Join("testdata", "ids"), testPassphrase)
 		if err != nil {
 			t.Fatalf("GenerateIdentity %s: %v", name, err)
 		}

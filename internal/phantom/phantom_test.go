@@ -47,7 +47,7 @@ func TestWorkspaceCreateAndDestroy(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(w.MountPoint, "public"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	for _, f := range []string{"a", "public/profile.json"} {
+	for _, f := range []string{"a", "public/public_key.asc"} {
 		if err := os.WriteFile(filepath.Join(w.MountPoint, f), []byte("secret"), 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -82,18 +82,17 @@ func TestDestroyDoesNotFollowSymlinks(t *testing.T) {
 
 func TestUnlockAndLockRoundTrip(t *testing.T) {
 	w := newTestWorkspace(t)
-	root := t.TempDir()
-	priv := filepath.Join(root, "private")
-	pub := filepath.Join(root, "public")
-	for _, d := range []string{priv, pub} {
-		if err := os.Mkdir(d, 0700); err != nil {
-			t.Fatal(err)
-		}
+	priv := filepath.Join(t.TempDir(), "private")
+	if err := os.Mkdir(priv, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := UnlockVaultToRAM(priv, w.MountPoint); err == nil {
+		t.Fatal("unlocked an empty folder")
 	}
 	files := map[string]string{
 		filepath.Join(priv, "private_key.asc"): "key",
+		filepath.Join(priv, "public_key.asc"):  "public key",
 		filepath.Join(priv, "sessions.db"):     "db-v1",
-		filepath.Join(pub, "profile.json"):     "{}",
 	}
 	for p, c := range files {
 		if err := os.WriteFile(p, []byte(c), 0600); err != nil {
@@ -103,7 +102,7 @@ func TestUnlockAndLockRoundTrip(t *testing.T) {
 	if err := UnlockVaultToRAM(priv, w.MountPoint); err != nil {
 		t.Fatal(err)
 	}
-	for _, f := range []string{"private_key.asc", "sessions.db", "profile.json", "public/profile.json"} {
+	for _, f := range []string{"private_key.asc", "public_key.asc", "sessions.db"} {
 		info, err := os.Stat(filepath.Join(w.MountPoint, f))
 		if err != nil {
 			t.Fatalf("%s not copied: %v", f, err)
@@ -129,7 +128,7 @@ func TestUnlockAndLockRoundTrip(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(priv, "private_key.asc")); string(b) != "key" {
 		t.Errorf("private_key.asc was overwritten: %q", b)
 	}
-	if entries, _ := os.ReadDir(priv); len(entries) != 2 {
+	if entries, _ := os.ReadDir(priv); len(entries) != len(files) {
 		t.Errorf("temporary files left in the key folder: %d entries", len(entries))
 	}
 

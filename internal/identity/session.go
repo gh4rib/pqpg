@@ -5,7 +5,6 @@ import (
 	"crypto/cipher"
 	"crypto/hmac"
 	"crypto/rand"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -13,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gh4rib/pqpg/internal/pqkey"
 	"go.etcd.io/bbolt"
 	"golang.org/x/crypto/sha3"
 )
@@ -28,12 +28,12 @@ type SessionStore struct {
 
 var (
 	BucketReplayCache = []byte("AntiReplayCache")
-	BucketAddressBook = []byte("AddressBook")
+	BucketAddressBook = []byte("AddressBookV2")
 
-	// legacyBucketRatchet held Double Ratchet session state, including
-	// ephemeral private keys. The ratchet was removed; OpenSessionStore
-	// deletes this bucket from older databases.
-	legacyBucketRatchet = []byte("DoubleRatchetSessions")
+	// legacyBuckets are deleted from older databases: Double Ratchet session
+	// state, including ephemeral private keys (the ratchet was removed), and
+	// the v1 address book of JSON profiles (v1 identities are not supported).
+	legacyBuckets = [][]byte{[]byte("DoubleRatchetSessions"), []byte("AddressBook")}
 )
 
 func OpenSessionStore(privateFolderPath string, localMasterKey []byte) (*SessionStore, error) {
@@ -45,9 +45,11 @@ func OpenSessionStore(privateFolderPath string, localMasterKey []byte) (*Session
 	}
 
 	err = db.Update(func(tx *bbolt.Tx) error {
-		if tx.Bucket(legacyBucketRatchet) != nil {
-			if err := tx.DeleteBucket(legacyBucketRatchet); err != nil {
-				return err
+		for _, name := range legacyBuckets {
+			if tx.Bucket(name) != nil {
+				if err := tx.DeleteBucket(name); err != nil {
+					return err
+				}
 			}
 		}
 		if _, err := tx.CreateBucketIfNotExists(BucketReplayCache); err != nil {
@@ -115,17 +117,11 @@ func (s *SessionStore) RecordMessage(msgID []byte) error {
 	})
 }
 
-// ImportContact verifies the profile's fingerprint, then AES-GCM encrypts the
-// profile and stores it in the address book under its blinded fingerprint.
-// A profile with a forged fingerprint is refused (ErrFingerprintMismatch).
+// ImportContact AES-GCM encrypts the profile's v2 key (binary) and stores
+// it in the address book under its blinded fingerprint. The profile was
+// verified when it was made (ProfileFromKey).
 func (s *SessionStore) ImportContact(prof *Profile) error {
-	if err := prof.VerifyFingerprint(); err != nil {
-		return err
-	}
-	plaintext, err := json.Marshal(prof)
-	if err != nil {
-		return err
-	}
+	plaintext := prof.Key.Encode()
 
 	block, err := aes.NewCipher(s.masterKey)
 	if err != nil {
@@ -152,20 +148,20 @@ func (s *SessionStore) ImportContact(prof *Profile) error {
 }
 
 // InvalidContactsError reports address book entries that ListContacts left
-// out: entries that would not decrypt, and profiles whose fingerprint does
-// not match their contents (imported before fingerprints were checked).
+// out: entries that would not decrypt or parse, and keys that no longer
+// verify.
 type InvalidContactsError struct {
 	Unreadable int
-	Forged     []string // profile names
+	Forged     []string // user IDs
 }
 
 func (e *InvalidContactsError) Error() string {
-	return fmt.Sprintf("address book: %d unreadable entries, %d profiles with a forged fingerprint (%s)",
+	return fmt.Sprintf("address book: %d unreadable entries, %d keys that do not verify (%s)",
 		e.Unreadable, len(e.Forged), strings.Join(e.Forged, ", "))
 }
 
-// ListContacts decrypts the address book and returns the profiles whose
-// fingerprint verifies. If any entry was left out it also returns an
+// ListContacts decrypts the address book and returns the keys that
+// verify. If any entry was left out it also returns an
 // *InvalidContactsError, together with the valid contacts.
 func (s *SessionStore) ListContacts() ([]Profile, error) {
 	var contacts []Profile
@@ -197,16 +193,17 @@ func (s *SessionStore) ListContacts() ([]Profile, error) {
 				continue
 			}
 
-			var prof Profile
-			if err := json.Unmarshal(plaintext, &prof); err != nil {
+			key, err := pqkey.Parse(plaintext)
+			if err != nil {
 				invalid.Unreadable++
 				continue
 			}
-			if err := prof.VerifyFingerprint(); err != nil {
-				invalid.Forged = append(invalid.Forged, prof.Name)
+			prof, err := ProfileFromKey(key)
+			if err != nil {
+				invalid.Forged = append(invalid.Forged, key.UserID)
 				continue
 			}
-			contacts = append(contacts, prof)
+			contacts = append(contacts, *prof)
 		}
 		return nil
 	})

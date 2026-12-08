@@ -1,214 +1,314 @@
 package identity
 
 import (
-	"encoding/hex"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/gh4rib/pqpg/internal/crypto"
+	"github.com/gh4rib/pqpg/internal/pqkey"
 )
 
-// Profile represents the public-facing identity and routing preferences of a user.
+// Files of an identity folder keys_<name>: public/PublicKeyFile, and
+// private/PublicKeyFile plus private/PrivateKeyFile.
+const (
+	PublicKeyFile  = "public_key.asc"
+	PrivateKeyFile = "private_key.asc"
+)
+
+// Profile is a verified v2 public key (internal/pqkey) and what PQPG reads
+// from it. Only ProfileFromKey makes one, so every Profile comes from a key
+// whose self-signatures verified; the fields are derived from Key and must
+// not be changed.
 type Profile struct {
-	Name        string `json:"name"`
-	Email       string `json:"email"`
-	Comment     string `json:"comment,omitempty"`
-	KEMSuite    string `json:"kem_suite"`
-	DSASuite    string `json:"dsa_suite"`
-	AEADSuite   string `json:"aead_suite"`
-	XOFSuite    string `json:"xof_suite"`
-	DSAPubKey   []byte `json:"dsa_pub_key"`
-	KEMPubKey   []byte `json:"kem_pub_key"`
-	Fingerprint string `json:"fingerprint"`
+	Name, Email, Comment string
+	KEMSuite, DSASuite   string
+	AEADSuite, XOFSuite  string // the key's first AEAD and hash preferences
+	DSAPubKey, KEMPubKey []byte
+	Fingerprint          string // Info.Fingerprint.String()
+
+	Key  *pqkey.Key
+	Info pqkey.Info
 }
 
-// Keyring holds the highly sensitive private key material in memory.
+// Keyring holds the private keys of an identity in memory.
 type Keyring struct {
 	Profile    Profile
 	DSAPrivKey []byte
 	KEMPrivKey []byte
 }
 
-// UserID returns a standardized identity string matching open-text security conventions.
-func (p *Profile) UserID() string {
-	if p.Comment != "" {
-		return fmt.Sprintf("%s (%s) <%s>", p.Name, p.Comment, p.Email)
-	}
-	return fmt.Sprintf("%s <%s>", p.Name, p.Email)
-}
+// UserID returns the key's user ID: "Name (Comment) <email>".
+func (p *Profile) UserID() string { return p.Key.UserID }
 
-// CalculateFingerprint deterministically binds identity metadata to public keys.
-func (p *Profile) CalculateFingerprint() (string, error) {
-	registry := crypto.NewRegistry()
-	xof, err := registry.GetXOF(p.XOFSuite)
+// ProfileFromKey verifies k (every self-signature) and returns its profile.
+// It refuses keys whose algorithms or first preferences do not form a
+// usable suite (crypto.Registry.CheckSuite). Expiry and revocation are not
+// checked here: see Profile.Info.
+func ProfileFromKey(k *pqkey.Key) (*Profile, error) {
+	info, err := k.Verify()
 	if err != nil {
-		return "", fmt.Errorf("failed to load XOF for fingerprinting: %w", err)
+		return nil, err
 	}
-
-	// Construct an isolated buffer to enforce strict domain separation
-	var buffer []byte
-	buffer = append(buffer, []byte("PQPG-v1-PublicKey-Fingerprint-")...)
-	buffer = append(buffer, []byte(p.Name+"\x00")...)
-	buffer = append(buffer, []byte(p.Email+"\x00")...)
-	buffer = append(buffer, []byte(p.Comment+"\x00")...)
-	buffer = append(buffer, []byte(p.KEMSuite+"\x00")...)
-	buffer = append(buffer, []byte(p.DSASuite+"\x00")...)
-	buffer = append(buffer, p.KEMPubKey...)
-	buffer = append(buffer, p.DSAPubKey...)
-
-	// Derive a fixed 32-byte unique token
-	digest := xof.Derive(buffer, 32)
-	hexRaw := strings.ToUpper(hex.EncodeToString(digest))
-
-	// Format into readable groups of 4 characters
-	var blocks []string
-	for i := 0; i < len(hexRaw); i += 4 {
-		blocks = append(blocks, hexRaw[i:i+4])
+	name, comment, email, err := pqkey.SplitUserID(k.UserID)
+	if err != nil {
+		return nil, err
 	}
-
-	return strings.Join(blocks, " "), nil
+	sig, _ := crypto.PubKeyByID(info.Sign)
+	kem, _ := crypto.PubKeyByID(info.KEM)
+	aead, ok := crypto.AEADByID(info.AEAD[0])
+	if !ok {
+		return nil, fmt.Errorf("unknown AEAD %d", info.AEAD[0])
+	}
+	hash, ok := crypto.HashByID(info.Hash[0])
+	if !ok {
+		return nil, fmt.Errorf("unknown hash %d", info.Hash[0])
+	}
+	if err := crypto.NewRegistry().CheckSuite(kem.Name, sig.Name, aead.Name, hash.Name); err != nil {
+		return nil, fmt.Errorf("key %s: %w", info.Fingerprint, err)
+	}
+	return &Profile{
+		Name: name, Email: email, Comment: comment,
+		KEMSuite: kem.Name, DSASuite: sig.Name, AEADSuite: aead.Name, XOFSuite: hash.Name,
+		DSAPubKey: k.Primary.Material, KEMPubKey: k.Subkey.Material,
+		Fingerprint: info.Fingerprint.String(),
+		Key:         k, Info: info,
+	}, nil
 }
 
-// ErrFingerprintMismatch means a profile's stored fingerprint is not the one
-// its own keys, name and suites produce: the file was edited or forged.
-var ErrFingerprintMismatch = errors.New("profile fingerprint does not match its keys")
+// ParseProfile reads an armored or binary v2 public key and verifies it
+// (see ProfileFromKey).
+func ParseProfile(data []byte) (*Profile, error) {
+	raw, err := pqkey.Dearmor(data)
+	if err != nil {
+		return nil, err
+	}
+	k, err := pqkey.Parse(raw)
+	if err != nil {
+		return nil, err
+	}
+	return ProfileFromKey(k)
+}
 
-// VerifyFingerprint recomputes the fingerprint from the profile's name,
-// email, comment, KEM and DSA suites and public keys, using its XOF suite,
-// and checks it against the stored Fingerprint. Changing any of those
-// fields, including the XOF suite, changes the result. AEADSuite is not
-// covered.
+// Armored returns the profile's key as a PQPG PUBLIC KEY BLOCK.
+func (p *Profile) Armored() ([]byte, error) { return pqkey.Armor(p.Key.Encode()) }
+
+// LoadProfile reads and verifies dir/public_key.asc (see ParseProfile).
+func LoadProfile(dir string) (*Profile, error) {
+	data, err := os.ReadFile(filepath.Join(dir, PublicKeyFile)) // #nosec G304 -- the user's chosen key folder
+	if err != nil {
+		return nil, fmt.Errorf("read the public key: %w", err)
+	}
+	p, err := ParseProfile(data)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", filepath.Join(dir, PublicKeyFile), err)
+	}
+	return p, nil
+}
+
+// NewIdentity describes an identity to generate.
+type NewIdentity struct {
+	Name, Email, Comment string
+	KEMSuite, DSASuite   string
+	AEADSuite, XOFSuite  string
+	Lifetime             time.Duration // 0: the key never expires
+	// StateDir receives the second anti-rollback canary of a stateful key
+	// (see CanaryPaths); empty means only the canary in the key folder.
+	StateDir string
+	// Now is the key's creation time; zero means time.Now().
+	Now time.Time
+}
+
+// compressionPrefs are the compression preferences of new keys.
+var compressionPrefs = []string{"Zstd", "Gzip", "None"}
+
+// GenerateIdentity generates the keys of req, builds and self-signs its v2
+// public key and writes outDir/keys_<name> (spaces in name become '_'):
+// public/public_key.asc, private/public_key.asc and private/private_key.asc,
+// the private keys encrypted under passphrase with the suite's AEAD. Every
+// file and folder is created exclusively and synced to disk.
 //
-// Profiles written before fingerprints existed have none; their fingerprint
-// is filled in, since they make no claim that could be false.
-func (p *Profile) VerifyFingerprint() error {
-	fp, err := p.CalculateFingerprint()
-	if err != nil {
-		return fmt.Errorf("cannot verify profile fingerprint: %w", err)
-	}
-	if p.Fingerprint == "" {
-		p.Fingerprint = fp
-		return nil
-	}
-	if p.Fingerprint != fp {
-		return fmt.Errorf("%w (profile %q)", ErrFingerprintMismatch, p.Name)
-	}
-	return nil
-}
-
-// GenerateIdentity creates a new post-quantum identity, signs the context, and saves it to disk.
-func GenerateIdentity(name, email, comment, kemSuite, dsaSuite, aeadSuite, xofSuite, outDir, passphrase string) error {
+// A stateful (LMS/XMSS) primary key spends one-time signatures on its
+// self-signatures; the advanced private key is written before the public
+// key, and its counter is then committed to the anti-rollback canaries.
+func GenerateIdentity(req NewIdentity, outDir, passphrase string) (*Profile, error) {
 	registry := crypto.NewRegistry()
-
-	if err := registry.CheckSuite(kemSuite, dsaSuite, aeadSuite, xofSuite); err != nil {
-		return fmt.Errorf("invalid suite: %w", err)
+	if err := registry.CheckSuite(req.KEMSuite, req.DSASuite, req.AEADSuite, req.XOFSuite); err != nil {
+		return nil, fmt.Errorf("invalid suite: %w", err)
 	}
-
-	kem, err := registry.GetKEM(kemSuite)
+	uid, err := pqkey.JoinUserID(req.Name, req.Comment, req.Email)
 	if err != nil {
-		return fmt.Errorf("failed to initialize KEM: %w", err)
+		return nil, err
+	}
+	sigInfo, _ := crypto.PubKeyByName(req.DSASuite)
+	kemInfo, _ := crypto.PubKeyByName(req.KEMSuite)
+	aeadInfo, _ := crypto.AEADByName(req.AEADSuite)
+	hashInfo, _ := crypto.HashByName(req.XOFSuite)
+	nk := pqkey.NewKey{
+		Created: req.Now, Sign: sigInfo.ID, KEM: kemInfo.ID, UserID: uid, Lifetime: req.Lifetime,
+		AEAD: []crypto.AEADAlgo{aeadInfo.ID}, Hash: []crypto.HashAlgo{hashInfo.ID},
+	}
+	if nk.Created.IsZero() {
+		nk.Created = time.Now()
+	}
+	for _, name := range compressionPrefs {
+		c, ok := crypto.CompressionByName(name)
+		if !ok {
+			return nil, fmt.Errorf("compression %s is not registered", name)
+		}
+		nk.Compression = append(nk.Compression, c.ID)
 	}
 
-	// FIX: Safely route to either Stateless or Stateful DSA generation
-	var dsaPub, dsaPriv []byte
-	if dsa, err := registry.GetDSA(dsaSuite); err == nil {
-		dsaPub, dsaPriv, err = dsa.GenerateKeyPair()
-		if err != nil {
-			return fmt.Errorf("stateless DSA generation failed: %w", err)
+	kem, err := registry.GetKEM(req.KEMSuite)
+	if err != nil {
+		return nil, fmt.Errorf("initialize the KEM: %w", err)
+	}
+	var kemPriv, dsaPriv []byte
+	defer func() { crypto.Wipe(kemPriv); crypto.Wipe(dsaPriv) }()
+	if nk.KEMPublic, kemPriv, err = kem.GenerateKeyPair(); err != nil {
+		return nil, fmt.Errorf("KEM key generation: %w", err)
+	}
+
+	var sign pqkey.SignFunc
+	var stateful crypto.StatefulDSA
+	if sigInfo.Stateful {
+		if stateful, err = registry.GetStatefulDSA(req.DSASuite); err != nil {
+			return nil, err
 		}
-	} else if sdsa, err := registry.GetStatefulDSA(dsaSuite); err == nil {
-		dsaPub, dsaPriv, err = sdsa.GenerateKeyPair()
-		if err != nil {
-			return fmt.Errorf("stateful DSA generation failed: %w", err)
+		if nk.SignPublic, dsaPriv, err = stateful.GenerateKeyPair(); err != nil {
+			return nil, fmt.Errorf("stateful key generation: %w", err)
+		}
+		// Each self-signature spends a one-time key; nothing signed here
+		// leaves memory before the advanced key is on disk.
+		sign = func(m []byte) ([]byte, error) {
+			sig, next, err := stateful.Sign(dsaPriv, m, "")
+			if err != nil {
+				return nil, err
+			}
+			crypto.Wipe(dsaPriv)
+			dsaPriv = next
+			return sig, nil
 		}
 	} else {
-		return fmt.Errorf("failed to initialize DSA. Suite %s not found in either registry", dsaSuite)
+		dsa, err := registry.GetDSA(req.DSASuite)
+		if err != nil {
+			return nil, err
+		}
+		if nk.SignPublic, dsaPriv, err = dsa.GenerateKeyPair(); err != nil {
+			return nil, fmt.Errorf("signature key generation: %w", err)
+		}
+		sign = func(m []byte) ([]byte, error) { return dsa.Sign(dsaPriv, m) }
 	}
 
-	kemPub, kemPriv, err := kem.GenerateKeyPair()
+	k, err := pqkey.Build(nk, sign)
 	if err != nil {
-		return fmt.Errorf("KEM generation failed: %w", err)
+		return nil, fmt.Errorf("build the public key: %w", err)
 	}
-
-	profile := Profile{
-		Name:      name,
-		Email:     email,
-		Comment:   comment,
-		KEMSuite:  kemSuite,
-		DSASuite:  dsaSuite,
-		AEADSuite: aeadSuite,
-		XOFSuite:  xofSuite,
-		DSAPubKey: dsaPub,
-		KEMPubKey: kemPub,
-	}
-
-	fp, err := profile.CalculateFingerprint()
+	prof, err := ProfileFromKey(k)
 	if err != nil {
-		return fmt.Errorf("failed to generate fingerprint binding: %w", err)
+		return nil, fmt.Errorf("the new key does not verify: %w", err)
 	}
-	profile.Fingerprint = fp
-
-	return saveToDisk(outDir, name, profile, kemPriv, dsaPriv, passphrase)
+	privDir, err := saveToDisk(outDir, prof, kemPriv, dsaPriv, passphrase)
+	if err != nil {
+		return nil, err
+	}
+	if stateful != nil {
+		counter, err := stateful.ExtractCounter(dsaPriv)
+		if err != nil {
+			return nil, fmt.Errorf("read the key's signature counter: %w", err)
+		}
+		unlock, err := LockIdentity(privDir)
+		if err != nil {
+			return nil, err
+		}
+		defer unlock()
+		if err := CommitCounter(prof.Fingerprint, counter, passphrase, CanaryPaths(privDir, req.StateDir, prof.Fingerprint)); err != nil {
+			return nil, err
+		}
+	}
+	return prof, nil
 }
 
-func saveToDisk(dir, name string, prof Profile, kemPriv, dsaPriv []byte, passphrase string) error {
-	safeName := strings.ReplaceAll(name, " ", "_")
-
-	privDir := filepath.Join(dir, fmt.Sprintf("keys_%s", safeName), "private")
-	pubDir := filepath.Join(dir, fmt.Sprintf("keys_%s", safeName), "public")
-
-	if err := os.MkdirAll(privDir, 0700); err != nil {
-		return err
+// saveToDisk writes a new identity folder and returns its private folder.
+// The private key goes first, so a crash never leaves a public key whose
+// self-signatures spent one-time keys that no saved private key accounts
+// for.
+func saveToDisk(dir string, prof *Profile, kemPriv, dsaPriv []byte, passphrase string) (string, error) {
+	base := filepath.Join(dir, "keys_"+strings.ReplaceAll(prof.Name, " ", "_"))
+	privDir, pubDir := filepath.Join(base, "private"), filepath.Join(base, "public")
+	if err := os.Mkdir(base, 0o755); err != nil { // #nosec G301 -- holds the public folder
+		return "", err
 	}
-	if err := os.MkdirAll(pubDir, 0755); err != nil {
-		return err
+	if err := os.Mkdir(privDir, 0o700); err != nil {
+		return "", err
 	}
-
-	// Save Public Assets standardly
-	profBytes, _ := json.MarshalIndent(prof, "", "  ")
-	_ = os.WriteFile(filepath.Join(pubDir, "profile.json"), profBytes, 0644)
-	_ = os.WriteFile(filepath.Join(privDir, "profile.json"), profBytes, 0600)
-
-	// --- UPDATED: Pass the AEAD suite so the private key file uses the same cipher ---
-	armoredPrivateBlock, err := EncryptAndArmorKeys(kemPriv, dsaPriv, passphrase, prof.AEADSuite)
+	if err := os.Mkdir(pubDir, 0o755); err != nil { // #nosec G301 -- the public key is meant to be shared
+		return "", err
+	}
+	armoredPriv, err := EncryptAndArmorKeys(kemPriv, dsaPriv, passphrase, prof.AEADSuite)
 	if err != nil {
-		return fmt.Errorf("failed protecting subkeys: %v", err)
+		return "", fmt.Errorf("protect the private keys: %w", err)
 	}
-
-	// Write single protected key file
-	err = os.WriteFile(filepath.Join(privDir, "private_key.asc"), []byte(armoredPrivateBlock), 0600)
-	return err
+	pub, err := prof.Armored()
+	if err != nil {
+		return "", err
+	}
+	for _, f := range []struct {
+		path string
+		data []byte
+		perm os.FileMode
+	}{
+		{filepath.Join(privDir, PrivateKeyFile), []byte(armoredPriv), 0o600},
+		{filepath.Join(privDir, PublicKeyFile), pub, 0o600},
+		{filepath.Join(pubDir, PublicKeyFile), pub, 0o644},
+	} {
+		if err := writeNewFile(f.path, f.data, f.perm); err != nil {
+			return "", err
+		}
+	}
+	for _, d := range []string{privDir, pubDir, base} {
+		if err := syncDir(d); err != nil {
+			return "", err
+		}
+	}
+	return privDir, nil
 }
 
-// LoadKeyring reads the private identity from disk.
+// writeNewFile creates path, which must not exist, with data and syncs it.
+func writeNewFile(path string, data []byte, perm os.FileMode) (err error) {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm) // #nosec G304 -- inside a new identity folder
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if cerr := f.Close(); err == nil {
+			err = cerr
+		}
+	}()
+	if _, err := f.Write(data); err != nil {
+		return err
+	}
+	return f.Sync()
+}
+
+// LoadKeyring reads and verifies privDir/public_key.asc and decrypts
+// privDir/private_key.asc with passphrase.
 func LoadKeyring(privDir string, passphrase string) (*Keyring, error) {
 	prof, err := LoadProfile(privDir)
 	if err != nil {
 		return nil, err
 	}
-
-	// Load armored asset
-	armoredBytes, err := os.ReadFile(filepath.Join(privDir, "private_key.asc"))
+	armoredBytes, err := os.ReadFile(filepath.Join(privDir, PrivateKeyFile)) // #nosec G304 -- the user's chosen key folder
 	if err != nil {
-		return nil, fmt.Errorf("missing secure private key bundle file: %v", err)
+		return nil, fmt.Errorf("read the private key: %w", err)
 	}
-
-	// Extract keys securely through memory layer
 	kemPriv, dsaPriv, err := DecryptArmoredKeys(string(armoredBytes), passphrase)
 	if err != nil {
 		return nil, err
 	}
-
-	// FIXED: Mapped to correct struct fields KEMPrivKey and DSAPrivKey
-	return &Keyring{
-		Profile:    *prof,
-		KEMPrivKey: kemPriv,
-		DSAPrivKey: dsaPriv,
-	}, nil
+	return &Keyring{Profile: *prof, KEMPrivKey: kemPriv, DSAPrivKey: dsaPriv}, nil
 }
 
 // SaveKeyring re-encrypts kr's private keys under passphrase with its
@@ -220,26 +320,8 @@ func SaveKeyring(privDir string, kr *Keyring, passphrase string) error {
 	if err != nil {
 		return fmt.Errorf("re-encrypt private keys: %w", err)
 	}
-	if err := writeFileAtomic(filepath.Join(privDir, "private_key.asc"), []byte(armored), 0600); err != nil {
+	if err := writeFileAtomic(filepath.Join(privDir, PrivateKeyFile), []byte(armored), 0600); err != nil {
 		return fmt.Errorf("write private key state: %w", err)
 	}
 	return nil
-}
-
-// LoadProfile reads a public identity from pubDir/profile.json and verifies
-// its fingerprint (see VerifyFingerprint). A profile whose fingerprint does
-// not match its contents is rejected with ErrFingerprintMismatch.
-func LoadProfile(pubDir string) (*Profile, error) {
-	profBytes, err := os.ReadFile(filepath.Join(pubDir, "profile.json"))
-	if err != nil {
-		return nil, fmt.Errorf("failed to read public profile: %w", err)
-	}
-	var prof Profile
-	if err := json.Unmarshal(profBytes, &prof); err != nil {
-		return nil, err
-	}
-	if err := prof.VerifyFingerprint(); err != nil {
-		return nil, err
-	}
-	return &prof, nil
 }

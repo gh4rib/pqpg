@@ -29,8 +29,8 @@ func (s *Session) SignDetached(path, hash string) (string, error) {
 	})
 }
 
-// LoadProfile loads the profile in a public or private folder and checks
-// its fingerprint.
+// LoadProfile loads and verifies the public key in a public or private
+// folder.
 func LoadProfile(dir string) (*identity.Profile, error) { return identity.LoadProfile(dir) }
 
 // VerifyDetached checks the detached signature in sigPath over the file at

@@ -5,13 +5,16 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
+	"time"
 
+	"github.com/gh4rib/pqpg/internal/crypto"
+	"github.com/gh4rib/pqpg/internal/pqkey"
 	"go.etcd.io/bbolt"
 )
 
@@ -24,8 +27,16 @@ var (
 	testProfilesDir  string
 )
 
-// testProfile returns a fresh copy of a generated test identity's public
-// profile ("erin" or "frank"); both are generated once per test binary.
+func newTestIdentity(name string) NewIdentity {
+	return NewIdentity{
+		Name: name, Email: name + "@example.invalid", KEMSuite: "ML-KEM-768", DSASuite: "ML-DSA-65",
+		AEADSuite: "AES-256-GCM", XOFSuite: "SHAKE256",
+	}
+}
+
+// testProfile returns a generated test identity's profile ("erin" or
+// "frank"); both are generated once per test binary. Callers must not
+// change it.
 func testProfile(t *testing.T, name string) *Profile {
 	t.Helper()
 	testProfilesOnce.Do(func() {
@@ -35,12 +46,8 @@ func testProfile(t *testing.T, name string) *Profile {
 		}
 		testProfiles = map[string]*Profile{}
 		for _, n := range []string{"erin", "frank"} {
-			if testProfilesErr = GenerateIdentity(n, n+"@example.invalid", "", "ML-KEM-768", "ML-DSA-65",
-				"AES-256-GCM", "SHAKE256", testProfilesDir, testPass); testProfilesErr != nil {
-				return
-			}
 			var p *Profile
-			if p, testProfilesErr = LoadProfile(testPublicDir(n)); testProfilesErr != nil {
+			if p, testProfilesErr = GenerateIdentity(newTestIdentity(n), testProfilesDir, testPass); testProfilesErr != nil {
 				return
 			}
 			testProfiles[n] = p
@@ -49,14 +56,7 @@ func testProfile(t *testing.T, name string) *Profile {
 	if testProfilesErr != nil {
 		t.Fatalf("generate test identities: %v", testProfilesErr)
 	}
-	p := *testProfiles[name]
-	p.KEMPubKey = bytes.Clone(p.KEMPubKey)
-	p.DSAPubKey = bytes.Clone(p.DSAPubKey)
-	return &p
-}
-
-func testPublicDir(name string) string {
-	return filepath.Join(testProfilesDir, "keys_"+name, "public")
+	return testProfiles[name]
 }
 
 func TestMain(m *testing.M) {
@@ -67,106 +67,199 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-func writeProfile(t *testing.T, p *Profile) string {
-	t.Helper()
+func TestGenerateIdentity(t *testing.T) {
 	dir := t.TempDir()
-	b, err := json.Marshal(p)
+	req := newTestIdentity("Erin Example")
+	req.Comment, req.Lifetime = "work", 90*24*time.Hour
+	p, err := GenerateIdentity(req, dir, testPass)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "profile.json"), b, 0600); err != nil {
+	if p.Name != "Erin Example" || p.Comment != "work" || p.Email != "Erin Example@example.invalid" ||
+		p.UserID() != "Erin Example (work) <Erin Example@example.invalid>" ||
+		p.KEMSuite != "ML-KEM-768" || p.DSASuite != "ML-DSA-65" || p.AEADSuite != "AES-256-GCM" || p.XOFSuite != "SHAKE256" {
+		t.Errorf("profile %+v", p)
+	}
+	if d := p.Info.Expires.Sub(p.Info.Created); d != req.Lifetime {
+		t.Errorf("lifetime %v", d)
+	}
+	if p.Fingerprint != p.Info.Fingerprint.String() || p.Fingerprint != p.Key.Primary.Fingerprint().String() {
+		t.Error("fingerprint fields disagree")
+	}
+
+	base := filepath.Join(dir, "keys_Erin_Example")
+	files := map[string]os.FileMode{
+		"public/public_key.asc":   0o644,
+		"private/public_key.asc":  0o600,
+		"private/private_key.asc": 0o600,
+		"private":                 0o700 | os.ModeDir,
+	}
+	for f, mode := range files {
+		fi, err := os.Stat(filepath.Join(base, f))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fi.Mode()&(os.ModeDir|os.ModePerm) != mode {
+			t.Errorf("%s: mode %v, want %v", f, fi.Mode(), mode)
+		}
+	}
+	pub, _ := os.ReadFile(filepath.Join(base, "public", PublicKeyFile))
+	priv, _ := os.ReadFile(filepath.Join(base, "private", PublicKeyFile))
+	if !bytes.Equal(pub, priv) || !bytes.HasPrefix(pub, []byte("-----BEGIN PQPG PUBLIC KEY BLOCK-----")) {
+		t.Error("the two public key copies differ or are not armored v2 keys")
+	}
+	kr, err := LoadKeyring(filepath.Join(base, "private"), testPass)
+	if err != nil {
 		t.Fatal(err)
 	}
-	return dir
+	if kr.Profile.Fingerprint != p.Fingerprint || len(kr.DSAPrivKey) == 0 || len(kr.KEMPrivKey) == 0 {
+		t.Error("keyring does not match the generated profile")
+	}
+	if _, err := LoadKeyring(filepath.Join(base, "private"), "wrong"); err == nil {
+		t.Error("wrong passphrase accepted")
+	}
+
+	// Never overwrites.
+	if _, err := GenerateIdentity(req, dir, testPass); err == nil {
+		t.Error("generated over an existing identity")
+	}
+	if again, _ := os.ReadFile(filepath.Join(base, "public", PublicKeyFile)); !bytes.Equal(again, pub) {
+		t.Error("a refused generation changed the public key")
+	}
 }
 
-func TestLoadProfileAcceptsGenuineProfile(t *testing.T) {
-	p := testProfile(t, "erin")
-	got, err := LoadProfile(writeProfile(t, p))
+func TestGenerateIdentityRefuses(t *testing.T) {
+	dir := t.TempDir()
+	for name, mod := range map[string]func(*NewIdentity){
+		"angle bracket": func(r *NewIdentity) { r.Name = "Eve <x>" },
+		"no email":      func(r *NewIdentity) { r.Email = "" },
+		"KEM as DSA":    func(r *NewIdentity) { r.DSASuite = "ML-KEM-768" },
+		"unknown AEAD":  func(r *NewIdentity) { r.AEADSuite = "No-Such-AEAD" },
+	} {
+		req := newTestIdentity("eve")
+		mod(&req)
+		if _, err := GenerateIdentity(req, dir, testPass); err == nil {
+			t.Errorf("%s: generated", name)
+		}
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+		t.Errorf("refused generations left %d entries", len(entries))
+	}
+}
+
+// TestStatefulGeneration: the self-signatures spend one-time keys; the saved
+// key and both canaries account for them.
+func TestStatefulGeneration(t *testing.T) {
+	dir, stateDir := t.TempDir(), t.TempDir()
+	req := newTestIdentity("lms")
+	req.DSASuite, req.StateDir = "LMS_H10_W2", stateDir
+	p, err := GenerateIdentity(req, dir, testPass)
 	if err != nil {
-		t.Fatalf("LoadProfile: %v", err)
+		t.Fatal(err)
 	}
-	if got.Fingerprint != p.Fingerprint {
-		t.Fatal("fingerprint changed on load")
+	privDir := filepath.Join(dir, "keys_lms", "private")
+	kr, err := LoadKeyring(privDir, testPass)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, err := LoadKeyring(filepath.Join(testProfilesDir, "keys_erin", "private"), testPass); err != nil {
-		t.Fatalf("LoadKeyring of a genuine identity: %v", err)
+	sdsa, _ := crypto.NewRegistry().GetStatefulDSA("LMS_H10_W2")
+	counter, err := sdsa.ExtractCounter(kr.DSAPrivKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if counter != 3 {
+		t.Fatalf("counter %d after generation, want 3 (three self-signatures)", counter)
+	}
+	paths := CanaryPaths(privDir, stateDir, p.Fingerprint)
+	for _, path := range paths {
+		data, err := readCanary(path, testPass)
+		if err != nil || data[p.Fingerprint] != counter {
+			t.Errorf("%s: %v, %v", path, data, err)
+		}
+	}
+	if err := CheckCounter(p.Fingerprint, counter-1, testPass, paths); !errors.Is(err, ErrRollback) {
+		t.Errorf("a key restored to before its self-signatures: %v", err)
 	}
 }
 
-// TestLoadProfileRejectsForgery covers each way of making a profile claim a
-// fingerprint it does not have.
-func TestLoadProfileRejectsForgery(t *testing.T) {
-	frank := testProfile(t, "frank")
-
-	cases := map[string]func(p *Profile){
-		// frank's keys under erin's fingerprint: the attack this check exists for
-		"other keys, victim's fingerprint": func(p *Profile) {
-			p.KEMPubKey, p.DSAPubKey = frank.KEMPubKey, frank.DSAPubKey
-		},
-		"KEM key changed":  func(p *Profile) { p.KEMPubKey[0] ^= 1 },
-		"DSA key changed":  func(p *Profile) { p.DSAPubKey[len(p.DSAPubKey)-1] ^= 1 },
-		"name changed":     func(p *Profile) { p.Name = "erin2" },
-		"email changed":    func(p *Profile) { p.Email = "attacker@example.invalid" },
-		"KEM suite":        func(p *Profile) { p.KEMSuite = "ML-KEM-1024" },
-		"XOF suite":        func(p *Profile) { p.XOFSuite = "SHA3-512" },
-		"fingerprint edit": func(p *Profile) { p.Fingerprint = frank.Fingerprint },
-		"unknown XOF":      func(p *Profile) { p.XOFSuite = "No-Such-XOF" },
+func TestLoadProfileRejectsTampering(t *testing.T) {
+	erin, frank := testProfile(t, "erin"), testProfile(t, "frank")
+	write := func(t *testing.T, data []byte) string {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, PublicKeyFile), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return dir
 	}
-	for name, edit := range cases {
+	armor := func(k *pqkey.Key) []byte {
+		b, err := pqkey.Armor(k.Encode())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	good, _ := erin.Armored()
+	if p, err := LoadProfile(write(t, good)); err != nil || p.Fingerprint != erin.Fingerprint {
+		t.Fatalf("genuine key: %v", err)
+	}
+	if p, err := LoadProfile(write(t, erin.Key.Encode())); err != nil || p.Fingerprint != erin.Fingerprint {
+		t.Fatalf("genuine binary key: %v", err)
+	}
+
+	cases := map[string][]byte{
+		"empty":           nil,
+		"v1 profile.json": []byte(`{"name":"erin","kem_suite":"ML-KEM-768"}`),
+		"OpenPGP armor":   []byte(strings.ReplaceAll(string(good), "PQPG PUBLIC KEY BLOCK", "PGP PUBLIC KEY BLOCK")),
+	}
+	swap := *erin.Key
+	swap.Subkey = frank.Key.Subkey // frank's KEM key under erin's identity
+	cases["other subkey"] = armor(&swap)
+	uid := *erin.Key
+	uid.UserID = "erin <attacker@example.invalid>"
+	cases["changed user ID"] = armor(&uid)
+	prefs := *erin.Key
+	prefs.DirectSigs = frank.Key.DirectSigs // frank's preferences
+	cases["other self-signature"] = armor(&prefs)
+	raw := erin.Key.Encode()
+	flipped := bytes.Clone(raw)
+	flipped[len(flipped)/3] ^= 1
+	cases["flipped bit"] = flipped
+
+	for name, data := range cases {
 		t.Run(name, func(t *testing.T) {
-			p := testProfile(t, "erin")
-			edit(p)
-			if _, err := LoadProfile(writeProfile(t, p)); err == nil {
-				t.Fatal("forged profile accepted")
+			if _, err := LoadProfile(write(t, data)); err == nil {
+				t.Fatal("accepted")
 			}
 		})
 	}
-
-	// Documented gap: the AEAD suite is not covered by the fingerprint.
-	p := testProfile(t, "erin")
-	p.AEADSuite = "ChaCha20-Poly1305"
-	if _, err := LoadProfile(writeProfile(t, p)); err != nil {
-		t.Fatalf("AEAD-only change: %v (if this now fails, update VerifyFingerprint's doc)", err)
-	}
 }
 
-func TestLoadProfileFillsMissingFingerprint(t *testing.T) {
-	p := testProfile(t, "erin")
-	want := p.Fingerprint
-	p.Fingerprint = ""
-	got, err := LoadProfile(writeProfile(t, p))
-	if err != nil {
-		t.Fatalf("LoadProfile: %v", err)
-	}
-	if got.Fingerprint != want {
-		t.Fatalf("filled fingerprint %q, want %q", got.Fingerprint, want)
-	}
-}
-
-func TestImportContactRejectsForgery(t *testing.T) {
+func TestContactsRoundTrip(t *testing.T) {
 	s, err := OpenSessionStore(t.TempDir(), testMasterKey())
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer s.Close()
-
-	forged := testProfile(t, "frank")
-	forged.Fingerprint = testProfile(t, "erin").Fingerprint
-	if err := s.ImportContact(forged); !errors.Is(err, ErrFingerprintMismatch) {
-		t.Fatalf("ImportContact(forged) = %v, want ErrFingerprintMismatch", err)
+	for _, n := range []string{"erin", "frank", "erin"} {
+		if err := s.ImportContact(testProfile(t, n)); err != nil {
+			t.Fatal(err)
+		}
 	}
 	contacts, err := s.ListContacts()
-	if err != nil || len(contacts) != 0 {
-		t.Fatalf("address book after refused import: %v, %d contacts", err, len(contacts))
+	if err != nil || len(contacts) != 2 {
+		t.Fatalf("ListContacts = %d, %v", len(contacts), err)
+	}
+	for _, c := range contacts {
+		if c.Fingerprint != testProfile(t, c.Name).Fingerprint {
+			t.Errorf("%s: fingerprint changed", c.Name)
+		}
 	}
 }
 
-// putContactUnchecked stores a profile the way ImportContact did before it
-// verified fingerprints, to model an address book written by older versions.
-func putContactUnchecked(t *testing.T, s *SessionStore, p *Profile) {
+// putContactUnchecked stores raw plaintext in the address book, to model a
+// damaged or forged entry.
+func putContactUnchecked(t *testing.T, s *SessionStore, id string, plaintext []byte) {
 	t.Helper()
-	plaintext, _ := json.Marshal(p)
 	block, _ := aes.NewCipher(s.masterKey)
 	gcm, _ := cipher.NewGCM(block)
 	nonce := make([]byte, gcm.NonceSize())
@@ -174,14 +267,14 @@ func putContactUnchecked(t *testing.T, s *SessionStore, p *Profile) {
 		t.Fatal(err)
 	}
 	err := s.db.Update(func(tx *bbolt.Tx) error {
-		return tx.Bucket(BucketAddressBook).Put(s.blindIndex([]byte(p.Fingerprint)), gcm.Seal(nonce, nonce, plaintext, nil))
+		return tx.Bucket(BucketAddressBook).Put(s.blindIndex([]byte(id)), gcm.Seal(nonce, nonce, plaintext, nil))
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 }
 
-func TestListContactsHidesForgedEntries(t *testing.T) {
+func TestListContactsHidesInvalidEntries(t *testing.T) {
 	s, err := OpenSessionStore(t.TempDir(), testMasterKey())
 	if err != nil {
 		t.Fatal(err)
@@ -191,10 +284,10 @@ func TestListContactsHidesForgedEntries(t *testing.T) {
 	if err := s.ImportContact(testProfile(t, "frank")); err != nil {
 		t.Fatal(err)
 	}
-	forged := testProfile(t, "frank")
-	forged.Name = "mallory"
-	forged.Fingerprint = testProfile(t, "erin").Fingerprint
-	putContactUnchecked(t, s, forged)
+	forged := *testProfile(t, "frank").Key
+	forged.UserID = "mallory <mallory@example.invalid>"
+	putContactUnchecked(t, s, "forged", forged.Encode())
+	putContactUnchecked(t, s, "json", []byte(`{"name":"v1"}`))
 	err = s.db.Update(func(tx *bbolt.Tx) error {
 		return tx.Bucket(BucketAddressBook).Put([]byte("garbage-key"), []byte("short"))
 	})
@@ -207,7 +300,7 @@ func TestListContactsHidesForgedEntries(t *testing.T) {
 	if !errors.As(err, &invalid) {
 		t.Fatalf("ListContacts error = %v, want *InvalidContactsError", err)
 	}
-	if invalid.Unreadable != 1 || len(invalid.Forged) != 1 || invalid.Forged[0] != "mallory" {
+	if invalid.Unreadable != 2 || len(invalid.Forged) != 1 || invalid.Forged[0] != forged.UserID {
 		t.Fatalf("invalid = %+v", invalid)
 	}
 	if len(contacts) != 1 || contacts[0].Name != "frank" {

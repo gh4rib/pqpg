@@ -103,14 +103,16 @@ func TestCoreFlows(t *testing.T) {
 	t.Run("generate", func(t *testing.T) {
 		for _, n := range []string{"Alice", "Bob"} {
 			out := generate(t, n, stateless)
-			mustContain(t, out, "[+] Identity created", "Fingerprint:")
-			for _, f := range []string{"private/private_key.asc", "public/profile.json"} {
+			mustContain(t, out, "[+] Identity created", "Fingerprint:", "Public key to share: keys_"+n+"/public/public_key.asc")
+			for _, f := range []string{"private/private_key.asc", "private/public_key.asc", "public/public_key.asc"} {
 				if _, err := os.Stat(filepath.Join("keys_"+n, f)); err != nil {
 					t.Fatalf("%s: %v", n, err)
 				}
 			}
 		}
-		out := runFlow(t, func(*bufio.Reader) { handleViewKeyrings() }, "")
+		out := runFlow(t, handleGenerateIdentity, lines("Eve (x", "eve@example.invalid", ""))
+		mustContain(t, out, "must not contain <, >, ( or )")
+		out = runFlow(t, func(*bufio.Reader) { handleViewKeyrings() }, "")
 		mustContain(t, out, "Alice <alice@example.invalid>", "Bob <bob@example.invalid>", "Suite:       "+stateless+" (core engine)")
 	})
 

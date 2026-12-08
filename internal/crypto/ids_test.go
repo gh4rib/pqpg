@@ -1,6 +1,7 @@
 package crypto
 
 import (
+	"encoding/base64"
 	"errors"
 	"flag"
 	"fmt"
@@ -219,9 +220,10 @@ func TestRegistryResolves(t *testing.T) {
 }
 
 // TestLegacyFixtureNames: every algorithm name in the packet test fixtures
-// (profiles and file headers written by older versions) is registered.
+// (file headers written by older versions, base64 JSON after each armor
+// line) is registered.
 func TestLegacyFixtureNames(t *testing.T) {
-	field := regexp.MustCompile(`"(kem_suite|dsa_suite|aead_suite|xof_suite|hash_suite|compression)"\s*:\s*"([^"]*)"`)
+	field := regexp.MustCompile(`"(dsa_suite|aead_suite|xof_suite|hash_suite|outer_aead|outer_xof|compression)"\s*:\s*"([^"]*)"`)
 	found := 0
 	err := filepath.WalkDir(filepath.Join("..", "packet", "testdata"), func(path string, d os.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
@@ -231,21 +233,23 @@ func TestLegacyFixtureNames(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		for _, m := range field.FindAllStringSubmatch(string(data), -1) {
-			found++
-			var ok bool
-			switch m[1] {
-			case "kem_suite", "dsa_suite":
-				_, ok = PubKeyByName(m[2])
-			case "aead_suite":
-				_, ok = AEADByName(m[2])
-			case "compression":
-				_, ok = CompressionByName(m[2])
-			default:
-				_, ok = HashByName(m[2])
-			}
-			if !ok {
-				t.Errorf("%s: %s %q is not registered", path, m[1], m[2])
+		for _, block := range armoredBlocks(string(data)) {
+			for _, m := range field.FindAllStringSubmatch(block, -1) {
+				found++
+				var ok bool
+				switch m[1] {
+				case "dsa_suite":
+					_, ok = PubKeyByName(m[2])
+				case "aead_suite", "outer_aead":
+					_, ok = AEADByName(m[2])
+				case "compression":
+					_, ok = CompressionByName(m[2])
+				default:
+					_, ok = HashByName(m[2])
+				}
+				if !ok {
+					t.Errorf("%s: %s %q is not registered", path, m[1], m[2])
+				}
 			}
 		}
 		return nil
@@ -253,9 +257,31 @@ func TestLegacyFixtureNames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if found == 0 {
-		t.Fatal("no algorithm names found in the fixtures")
+	t.Logf("%d algorithm names checked", found)
+	if found < 20 {
+		t.Fatalf("only %d algorithm names found in the fixtures", found)
 	}
+}
+
+// armoredBlocks decodes the base64 lines after each "-----BEGIN" line, up to
+// the next "-----" line; blocks that are not base64 are skipped.
+func armoredBlocks(s string) []string {
+	var out []string
+	lines := strings.Split(s, "\n")
+	for i := 0; i < len(lines); i++ {
+		if !strings.HasPrefix(lines[i], "-----BEGIN") {
+			continue
+		}
+		var b64 strings.Builder
+		for i++; i < len(lines) && !strings.HasPrefix(lines[i], "-----"); i++ {
+			b64.WriteString(strings.TrimSpace(lines[i]))
+		}
+		i--
+		if dec, err := base64.StdEncoding.DecodeString(b64.String()); err == nil {
+			out = append(out, string(dec))
+		}
+	}
+	return out
 }
 
 func TestCheckSuite(t *testing.T) {

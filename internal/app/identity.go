@@ -7,10 +7,12 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/gh4rib/pqpg/internal/crypto"
 	"github.com/gh4rib/pqpg/internal/identity"
 	"github.com/gh4rib/pqpg/internal/phantom"
+	"github.com/gh4rib/pqpg/internal/pqkey"
 )
 
 // NewIdentity describes an identity to generate.
@@ -18,6 +20,8 @@ type NewIdentity struct {
 	Name, Email, Comment string
 	Passphrase           []byte
 	Suite                crypto.Suite
+	// Lifetime is how long the key is valid; 0 means it never expires.
+	Lifetime time.Duration
 	// Dir is the folder that receives keys_<name>; empty means ".".
 	Dir string
 }
@@ -36,6 +40,14 @@ func IdentityDir(name string) (string, error) {
 	return "keys_" + strings.ReplaceAll(name, " ", "_"), nil
 }
 
+// CheckUserID reports whether name, comment and email make a valid user ID
+// "Name (Comment) <email>": no <, >, ( or ) or control characters, and an
+// email with an @.
+func CheckUserID(name, comment, email string) error {
+	_, err := pqkey.JoinUserID(name, comment, email)
+	return err
+}
+
 // GenerateIdentity generates an identity from a suite in a RAM workspace and
 // copies the result, with its private key encrypted under the passphrase,
 // to Dir/keys_<name>. It refuses if that folder exists, and removes what it
@@ -49,6 +61,10 @@ func GenerateIdentity(req NewIdentity) (*identity.Profile, string, error) {
 	if err := req.Suite.Check(); err != nil {
 		return nil, "", fmt.Errorf("suite %d: %w", req.Suite.ID, err)
 	}
+	stateDir, err := StateDir()
+	if err != nil {
+		return nil, "", err
+	}
 	if req.Dir == "" {
 		req.Dir = "."
 	}
@@ -56,6 +72,9 @@ func GenerateIdentity(req NewIdentity) (*identity.Profile, string, error) {
 	if _, err := os.Lstat(dst); err == nil {
 		return nil, "", fmt.Errorf("%s: %w", dst, ErrIdentityExists)
 	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, "", err
+	}
+	if err := CheckUserID(req.Name, req.Comment, req.Email); err != nil {
 		return nil, "", err
 	}
 
@@ -66,14 +85,18 @@ func GenerateIdentity(req NewIdentity) (*identity.Profile, string, error) {
 	defer ws.Destroy()
 
 	kem, sig, aead, hash := req.Suite.Names()
-	if err := identity.GenerateIdentity(req.Name, req.Email, req.Comment, kem, sig, aead, hash, ws.MountPoint, string(req.Passphrase)); err != nil {
+	prof, err := identity.GenerateIdentity(identity.NewIdentity{
+		Name: req.Name, Email: req.Email, Comment: req.Comment,
+		KEMSuite: kem, DSASuite: sig, AEADSuite: aead, XOFSuite: hash,
+		Lifetime: req.Lifetime, StateDir: stateDir,
+	}, ws.MountPoint, string(req.Passphrase))
+	if err != nil {
 		return nil, "", fmt.Errorf("generate the identity: %w", err)
 	}
 	if err := copyNewTree(filepath.Join(ws.MountPoint, dirName), dst); err != nil {
 		return nil, "", fmt.Errorf("save the identity to %s: %w", dst, err)
 	}
-	prof, err := identity.LoadProfile(filepath.Join(dst, "public"))
-	if err != nil {
+	if _, err := identity.LoadProfile(filepath.Join(dst, "public")); err != nil {
 		return nil, "", fmt.Errorf("read back the new identity: %w", err)
 	}
 	return prof, dst, nil
@@ -173,7 +196,7 @@ type LocalIdentity struct {
 }
 
 // ListIdentities returns the identities in the keys_* folders of dir whose
-// public profile loads and passes its fingerprint check.
+// public key loads and verifies.
 func ListIdentities(dir string) ([]LocalIdentity, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {

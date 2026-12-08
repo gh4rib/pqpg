@@ -100,8 +100,8 @@ func (s *Session) commit() error {
 	return phantom.LockRAMToVault(s.workspace.MountPoint, s.privDir)
 }
 
-// Contacts lists the address book. Contacts whose stored fingerprint does
-// not match their keys are left out and reported in hidden.
+// Contacts lists the address book. Keys that do not verify are left out and
+// reported in hidden.
 func (s *Session) Contacts() (contacts []identity.Profile, hidden *identity.InvalidContactsError, err error) {
 	store, err := s.openStore()
 	if err != nil {
@@ -115,13 +115,13 @@ func (s *Session) Contacts() (contacts []identity.Profile, hidden *identity.Inva
 	return contacts, hidden, err
 }
 
-// ImportContact adds the profile in the public folder pubDir to the address
-// book and saves the address book to the private folder. The profile's
-// fingerprint is checked first.
+// ImportContact adds the public key in the public folder pubDir to the
+// address book and saves the address book to the private folder. The key's
+// self-signatures are verified first.
 func (s *Session) ImportContact(pubDir string) (*identity.Profile, error) {
 	prof, err := identity.LoadProfile(pubDir)
 	if err != nil {
-		return nil, fmt.Errorf("load the contact's profile: %w", err)
+		return nil, fmt.Errorf("load the contact's public key: %w", err)
 	}
 	store, err := s.openStore()
 	if err != nil {

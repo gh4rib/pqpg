@@ -2,7 +2,9 @@
 
 `ids/` holds two test identities, `alice` and `bob`, protected with the passphrase `pqpg-test-passphrase`
 (the `testPassphrase` constant in `helpers_test.go`). They exist only for tests. Their suites are listed in
-`testIdentitySuites`.
+`testIdentitySuites`. They were generated as v1 identities and converted to key format v2 (`public_key.asc`,
+created 2026-12-08, no expiry) with the same key material, so the files below still open; PQPG itself
+no longer reads v1 identities.
 
 `legacy-v1/` holds files written by PQPG before the version 2 envelope and vault formats (commit `e266908`).
 They are opened by the tests to check that old files still decode. Their plaintext is

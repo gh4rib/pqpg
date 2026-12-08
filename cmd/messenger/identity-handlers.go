@@ -9,6 +9,7 @@ import (
 
 	"github.com/gh4rib/pqpg/internal/app"
 	"github.com/gh4rib/pqpg/internal/crypto"
+	"github.com/gh4rib/pqpg/internal/identity"
 )
 
 // handleGenerateIdentity creates an identity from a Core engine suite.
@@ -42,6 +43,10 @@ func generateIdentity(reader *bufio.Reader, engine crypto.Engine) {
 
 	fmt.Print("Enter Comment/Description (Optional): ")
 	comment := readInput(reader)
+	if err := app.CheckUserID(name, comment, email); err != nil {
+		fmt.Printf("[-] %v\n", err)
+		return
+	}
 
 	fmt.Print("Enter an Identity Protection Passphrase: ")
 	pass1 := readSecret(reader)
@@ -97,7 +102,8 @@ func generateIdentity(reader *bufio.Reader, engine crypto.Engine) {
 	fmt.Printf("    User ID:     %s\n", prof.UserID())
 	fmt.Printf("    Suite:       %d (%s)\n", suite.ID, suite.Name())
 	fmt.Printf("    Fingerprint: %s\n", prof.Fingerprint)
-	fmt.Printf("    -> Encrypted key block: %s (PROTECTED)\n", filepath.Join(dst, "private", "private_key.asc"))
+	fmt.Printf("    -> Public key to share: %s\n", filepath.Join(dst, "public", identity.PublicKeyFile))
+	fmt.Printf("    -> Encrypted key block: %s (PROTECTED)\n", filepath.Join(dst, "private", identity.PrivateKeyFile))
 	fmt.Println("[+] RAM workspace removed.")
 }
 
