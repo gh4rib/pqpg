@@ -1,0 +1,263 @@
+package main
+
+// End-to-end tests of the Core engine menu flows. Each one drives a real
+// handler with scripted input, as a user at the menu would, and checks the
+// files it leaves behind and the key lines it prints. They pin the CLI's
+// behaviour so the orchestration can move into internal/app unchanged.
+
+import (
+	"bufio"
+	"bytes"
+	"fmt"
+	"image"
+	"image/color"
+	"image/png"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/gh4rib/pqpg/internal/crypto"
+)
+
+const testPass = "correct horse"
+
+// runFlow runs handler with input as stdin and returns what it printed.
+func runFlow(t *testing.T, handler func(*bufio.Reader), input string) string {
+	t.Helper()
+	out, err := os.CreateTemp(t.TempDir(), "stdout")
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved := os.Stdout
+	os.Stdout = out
+	defer func() {
+		os.Stdout = saved
+		if r := recover(); r != nil {
+			if _, ok := r.(errInputClosed); !ok {
+				panic(r)
+			}
+			t.Errorf("the flow asked for more input than the script gave")
+		}
+	}()
+	handler(bufio.NewReader(strings.NewReader(input)))
+	os.Stdout = saved
+	if _, err := out.Seek(0, io.SeekStart); err != nil {
+		t.Fatal(err)
+	}
+	b, err := io.ReadAll(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func lines(l ...string) string { return strings.Join(l, "\n") + "\n" }
+
+func mustContain(t *testing.T, out string, want ...string) {
+	t.Helper()
+	for _, w := range want {
+		if !strings.Contains(out, w) {
+			t.Fatalf("output lacks %q:\n%s", w, out)
+		}
+	}
+}
+
+func mustRead(t *testing.T, path string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func writeFile(t *testing.T, path string, data []byte) {
+	t.Helper()
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func suiteID(t *testing.T, kem, sig, aead, hash string) string {
+	t.Helper()
+	s, ok := crypto.SuiteFor(kem, sig, aead, hash)
+	if !ok {
+		t.Fatalf("no suite %s %s %s %s", kem, sig, aead, hash)
+	}
+	return fmt.Sprint(s.ID)
+}
+
+// generate creates keys_<name> in the current directory.
+func generate(t *testing.T, name, suite string) string {
+	t.Helper()
+	return runFlow(t, handleGenerateIdentity, lines(name, strings.ToLower(name)+"@example.invalid", "", testPass, testPass, suite))
+}
+
+func TestCoreFlows(t *testing.T) {
+	t.Chdir(t.TempDir())
+	stateless := suiteID(t, "Hybrid-ML-KEM-768+X25519", "Hybrid-ML-DSA-87+Ed448", "AES-256-GCM", "SHA3-512")
+
+	t.Run("generate", func(t *testing.T) {
+		for _, n := range []string{"Alice", "Bob"} {
+			out := generate(t, n, stateless)
+			mustContain(t, out, "[+] Identity created", "Fingerprint:")
+			for _, f := range []string{"private/private_key.asc", "public/profile.json"} {
+				if _, err := os.Stat(filepath.Join("keys_"+n, f)); err != nil {
+					t.Fatalf("%s: %v", n, err)
+				}
+			}
+		}
+		out := runFlow(t, func(*bufio.Reader) { handleViewKeyrings() }, "")
+		mustContain(t, out, "Alice <alice@example.invalid>", "Bob <bob@example.invalid>", "Suite:       "+stateless+" (core engine)")
+	})
+
+	t.Run("wrong suite engine is refused", func(t *testing.T) {
+		oqs := crypto.Suites(crypto.EngineOQS)[0]
+		out := generate(t, "Carol", fmt.Sprint(oqs.ID))
+		mustContain(t, out, "belongs to the oqs engine")
+		if _, err := os.Stat("keys_Carol"); err == nil {
+			t.Fatal("keys_Carol was created")
+		}
+	})
+
+	t.Run("import contacts", func(t *testing.T) {
+		out := runFlow(t, handleImportContact, lines("keys_Alice/private", testPass, "keys_Bob/public"))
+		mustContain(t, out, "[+] SUCCESS! Bob has been securely added")
+		out = runFlow(t, handleImportContact, lines("keys_Bob/private", testPass, "keys_Alice/public"))
+		mustContain(t, out, "[+] SUCCESS! Alice has been securely added")
+		out = runFlow(t, handleImportContact, lines("keys_Bob/private", "wrong passphrase"))
+		mustContain(t, out, "[-] Access Denied")
+	})
+
+	msg := bytes.Repeat([]byte("post-quantum message\n"), 5000)
+	writeFile(t, "msg.txt", msg)
+
+	t.Run("send and receive", func(t *testing.T) {
+		out := runFlow(t, handleStatelessSend, lines("keys_Alice/private", testPass, "1", "msg.txt", "2"))
+		mustContain(t, out, "saved to 'stateless_msg.txt.asc'")
+
+		out = runFlow(t, handleStatelessReceive, lines("keys_Bob/private", testPass, "1", "stateless_msg.txt.asc"))
+		mustContain(t, out, "[+] STATELESS VERIFICATION SUCCESSFUL", "restored to: inbox_stateless_msg.txt")
+		if !bytes.Equal(mustRead(t, "inbox_stateless_msg.txt"), msg) {
+			t.Fatal("received file differs")
+		}
+
+		// The same envelope again is a replay: refused, and no output is left.
+		out = runFlow(t, handleStatelessReceive, lines("keys_Bob/private", testPass, "1", "stateless_msg.txt.asc"))
+		mustContain(t, out, "[-] CRITICAL: Verification or Decryption failed")
+		if _, err := os.Stat("inbox_stateless_msg (1).txt"); err == nil {
+			t.Fatal("a refused envelope left an output file")
+		}
+
+		// The sender cannot open an envelope addressed to Bob.
+		out = runFlow(t, handleStatelessReceive, lines("keys_Alice/private", testPass, "1", "stateless_msg.txt.asc"))
+		mustContain(t, out, "[-] CRITICAL: Verification or Decryption failed")
+	})
+
+	t.Run("send a directory", func(t *testing.T) {
+		if err := os.MkdirAll("dir/sub", 0o700); err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, "dir/sub/a.txt", []byte("a"))
+		out := runFlow(t, handleStatelessSend, lines("keys_Alice/private", testPass, "1", "dir", "y", "1"))
+		mustContain(t, out, "Archive created successfully", "saved to 'stateless_dir.tar.gz.asc'")
+	})
+
+	t.Run("personal vault", func(t *testing.T) {
+		secret := []byte("vault contents")
+		writeFile(t, "secret.txt", secret)
+		out := runFlow(t, handleVaultLock, lines("keys_Alice/private", testPass, "secret.txt", "3"))
+		mustContain(t, out, "saved to 'secret.txt.pq_vault'")
+		out = runFlow(t, handleVaultUnlock, lines("keys_Alice/private", testPass, "secret.txt.pq_vault"))
+		// secret.txt still exists, so the output gets a new name.
+		mustContain(t, out, "[+] VAULT OPENED", "restored to: secret (1).txt")
+		if !bytes.Equal(mustRead(t, "secret (1).txt"), secret) {
+			t.Fatal("vault output differs")
+		}
+		out = runFlow(t, handleVaultUnlock, lines("keys_Bob/private", testPass, "secret.txt.pq_vault"))
+		mustContain(t, out, "[-] CRITICAL: Vault Authentication failed")
+	})
+
+	t.Run("shared vault", func(t *testing.T) {
+		data := []byte("shared secret")
+		writeFile(t, "shared.txt", data)
+		out := runFlow(t, handleSharedVaultLock, lines("shared.txt", "3", "2", "2", "2", "1"))
+		mustContain(t, out, "SHARED VAULT LOCKED", "saved to 'shared.txt.pq_shared'")
+		shares := regexp.MustCompile(`Share \d+: (\S+)`).FindAllStringSubmatch(out, -1)
+		if len(shares) != 3 {
+			t.Fatalf("%d shares printed", len(shares))
+		}
+		out = runFlow(t, handleSharedVaultUnlock, lines("shared.txt.pq_shared", "2", shares[0][1], shares[2][1]))
+		mustContain(t, out, "[+] VAULT OPENED", "restored to: shared (1).txt")
+		if !bytes.Equal(mustRead(t, "shared (1).txt"), data) {
+			t.Fatal("shared vault output differs")
+		}
+		out = runFlow(t, handleSharedVaultUnlock, lines("shared.txt.pq_shared", "2", shares[0][1], shares[0][1]))
+		mustContain(t, out, "[-] CRITICAL: Vault Unlock failed")
+	})
+
+	t.Run("detached signature", func(t *testing.T) {
+		out := runFlow(t, handleDetachedSign, lines("keys_Alice/private", testPass, "msg.txt", "2"))
+		mustContain(t, out, "saved to 'msg.txt.pqc_sig'")
+		out = runFlow(t, handleDetachedVerify, lines("keys_Alice/public", "msg.txt", "msg.txt.pqc_sig"))
+		mustContain(t, out, "[+] VERIFICATION SUCCESSFUL")
+		out = runFlow(t, handleDetachedVerify, lines("keys_Bob/public", "msg.txt", "msg.txt.pqc_sig"))
+		if strings.Contains(out, "SUCCESSFUL") {
+			t.Fatal("verified with the wrong key")
+		}
+		writeFile(t, "changed.txt", append(append([]byte{}, msg...), '!'))
+		out = runFlow(t, handleDetachedVerify, lines("keys_Alice/public", "changed.txt", "msg.txt.pqc_sig"))
+		if strings.Contains(out, "SUCCESSFUL") {
+			t.Fatal("verified a changed file")
+		}
+	})
+
+	t.Run("stateful signature", func(t *testing.T) {
+		t.Setenv("XDG_STATE_HOME", t.TempDir())
+		lms := suiteID(t, "Hybrid-ML-KEM-768+X25519", "LMS_H10_W4", "ChaCha20-Poly1305", "SHA3-512")
+		out := runFlow(t, handleGenerateIdentity, lines("Rel", "rel@example.invalid", "", testPass, testPass, lms, "y"))
+		mustContain(t, out, "STATEFUL SIGNATURE IDENTITY", "[+] Identity created")
+
+		// A stateful identity cannot send envelopes.
+		out = runFlow(t, handleStatelessSend, lines("keys_Rel/private", testPass))
+		mustContain(t, out, "Stateful Keys Cannot Sign Envelopes")
+
+		out = runFlow(t, handleStatefulDetachedSign, lines("keys_Rel/private", testPass, "msg.txt"))
+		mustContain(t, out, "Signature saved to: msg.txt.lms_sig")
+		out = runFlow(t, handleStatefulDetachedVerify, lines("keys_Rel/public", "msg.txt", "msg.txt.lms_sig"))
+		mustContain(t, out, "[+] LMS VERIFICATION SUCCESSFUL")
+
+		// A stateless identity is sent to the other menu.
+		out = runFlow(t, handleStatefulDetachedSign, lines("keys_Alice/private", testPass))
+		mustContain(t, out, "does not use a Stateful Hash-Based Signature scheme")
+	})
+
+	t.Run("steganography", func(t *testing.T) {
+		img := image.NewNRGBA(image.Rect(0, 0, 256, 256))
+		for i := range img.Pix {
+			img.Pix[i] = uint8(i * 7)
+		}
+		img.Set(0, 0, color.NRGBA{1, 2, 3, 255})
+		f, err := os.Create("carrier.png")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := png.Encode(f, img); err != nil {
+			t.Fatal(err)
+		}
+		f.Close()
+		payload := []byte("hidden envelope bytes")
+		writeFile(t, "payload.asc", payload)
+
+		out := runFlow(t, handleStegoInject, lines("payload.asc", "carrier.png", "1"))
+		mustContain(t, out, "Safely transmit 'carrier_stego.png'")
+		out = runFlow(t, handleStegoExtract, lines("carrier_stego.png"))
+		mustContain(t, out, "Payload saved to: extracted_payload.asc")
+		if !bytes.Equal(mustRead(t, "extracted_payload.asc"), payload) {
+			t.Fatal("extracted payload differs")
+		}
+	})
+}
