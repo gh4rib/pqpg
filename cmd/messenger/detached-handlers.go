@@ -23,7 +23,7 @@ func handleDetachedSign(reader *bufio.Reader) {
 	fmt.Println(" 3) SHAKE256       (Strongest Keccak XOF)")
 	fmt.Println(" 4) KangarooTwelve (High-Speed Parallel Keccak)")
 	fmt.Println(" 5) BLAKE3         (Strongest BLAKE3)")
-	fmt.Print("Choice [1-4]: ")
+	fmt.Print("Choice [1-5]: ")
 	var hash string
 	switch readInput(reader) {
 	case "1":
