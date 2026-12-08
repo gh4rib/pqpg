@@ -16,7 +16,6 @@ import (
 	"io"
 
 	"github.com/ProtonMail/go-crypto/openpgp/packet"
-	"github.com/ProtonMail/gopenpgp/v3/constants"
 	"github.com/ProtonMail/gopenpgp/v3/crypto"
 	"github.com/ProtonMail/gopenpgp/v3/profile"
 	"github.com/gh4rib/pqpg/internal/spool"
@@ -101,12 +100,14 @@ func Algorithms(key *crypto.Key) string {
 // compressed messages, up to MaxMessageSize.
 type OpenPGPEngine struct {
 	pgp            *crypto.PGPHandle
+	prof           *profile.Custom
 	maxMessageSize int64
 }
 
 // NewEngine returns an engine using gopenpgp's PQC profile.
 func NewEngine() *OpenPGPEngine {
-	return &OpenPGPEngine{pgp: crypto.PGPWithProfile(profile.PQC()), maxMessageSize: MaxMessageSize}
+	p := profile.PQC()
+	return &OpenPGPEngine{pgp: crypto.PGPWithProfile(p), prof: p, maxMessageSize: MaxMessageSize}
 }
 
 // PublicKey parses an armored or binary public key (a private key is also
@@ -136,64 +137,78 @@ func privateKey(data, passphrase []byte) (*crypto.Key, error) {
 	return key, nil
 }
 
-// GenerateKey creates an armored OpenPGP v6 key pair: ML-DSA-65+Ed25519 with
-// an ML-KEM-768+X25519 subkey, or with highSecurity ML-DSA-87+Ed448 with an
-// ML-KEM-1024+X448 subkey. The private key is protected with passphrase
-// (Argon2 and AEAD); an empty passphrase leaves it unprotected.
-func (e *OpenPGPEngine) GenerateKey(name, email string, passphrase []byte, highSecurity bool) (pubArmored, privArmored []byte, err error) {
-	gen := e.pgp.KeyGeneration().AddUserId(name, email).New()
-	var key *crypto.Key
-	if highSecurity {
-		key, err = gen.GenerateKeyWithSecurity(constants.HighSecurity)
-	} else {
-		key, err = gen.GenerateKey()
-	}
-	if err != nil {
-		return nil, nil, err
-	}
-	defer key.ClearPrivateParams()
-	if err := RequirePostQuantum(key); err != nil {
-		return nil, nil, fmt.Errorf("gopenpgp generated an unexpected key: %w", err)
-	}
-
-	pub, err := key.ToPublic()
-	if err != nil {
-		return nil, nil, err
-	}
-	pubText, err := pub.Armor()
-	if err != nil {
-		return nil, nil, err
-	}
-
-	private := key
-	if len(passphrase) > 0 {
-		if private, err = e.pgp.LockKey(key, passphrase); err != nil {
-			return nil, nil, err
-		}
-		defer private.ClearPrivateParams()
-	}
-	privText, err := private.Armor()
-	if err != nil {
-		return nil, nil, err
-	}
-	return []byte(pubText), []byte(privText), nil
+// EncryptOptions selects who can read a message and who signs it.
+type EncryptOptions struct {
+	// Recipients are post-quantum public keys (armored or binary).
+	Recipients [][]byte
+	// Password, if set, also lets anyone who knows it decrypt (SKESK v6,
+	// Argon2 and AES-256-GCM).
+	Password []byte
+	// SignerPriv signs the message when set; Passphrase unlocks it.
+	SignerPriv, Passphrase []byte
+	// EncryptToSigner adds the signer's own key as a recipient, so the
+	// sender can read the message later.
+	EncryptToSigner bool
 }
 
-// EncryptAndSign encrypts in to the recipient's public key, signed with the
-// sender's private key, and writes an armored OpenPGP message to out. Both
-// keys must be post-quantum.
-func (e *OpenPGPEngine) EncryptAndSign(in io.Reader, out io.Writer, recipientPub, senderPriv, passphrase []byte) error {
-	recipient, err := PublicKey(recipientPub)
-	if err != nil {
-		return fmt.Errorf("recipient: %w", err)
+// Encrypt writes an armored OpenPGP message with in's contents to out,
+// readable by every recipient and by anyone with the password, and signed
+// by the signer if one is given. Every key must be post-quantum and valid
+// now (gopenpgp refuses expired and revoked keys). At least one recipient
+// or a password is required.
+func (e *OpenPGPEngine) Encrypt(in io.Reader, out io.Writer, opts EncryptOptions) error {
+	var (
+		ring *crypto.KeyRing
+		err  error
+	)
+	add := func(k *crypto.Key) error {
+		if ring == nil {
+			ring, err = crypto.NewKeyRing(k)
+			return err
+		}
+		return ring.AddKey(k)
 	}
-	signer, err := privateKey(senderPriv, passphrase)
-	if err != nil {
-		return err
+	for i, data := range opts.Recipients {
+		k, err := PublicKey(data)
+		if err != nil {
+			return fmt.Errorf("recipient %d: %w", i+1, err)
+		}
+		if err := add(k); err != nil {
+			return fmt.Errorf("recipient %d: %w", i+1, err)
+		}
 	}
-	defer signer.ClearPrivateParams()
-
-	enc, err := e.pgp.Encryption().Recipient(recipient).SigningKey(signer).New()
+	builder := e.pgp.Encryption()
+	if opts.SignerPriv != nil {
+		signer, err := privateKey(opts.SignerPriv, opts.Passphrase)
+		if err != nil {
+			return err
+		}
+		defer signer.ClearPrivateParams()
+		if opts.EncryptToSigner {
+			self, err := signer.ToPublic()
+			if err != nil {
+				return err
+			}
+			if err := add(self); err != nil {
+				return err
+			}
+		}
+		builder = builder.SigningKey(signer)
+	} else if opts.EncryptToSigner {
+		return errors.New("encrypt to signer: no signer given")
+	}
+	if ring == nil && len(opts.Password) == 0 {
+		return errors.New("a recipient or a password is required")
+	}
+	if ring != nil {
+		builder = builder.Recipients(ring)
+	}
+	if len(opts.Password) > 0 {
+		// gopenpgp zeroes the password when the handle is cleared; give it
+		// a copy so the caller's slice stays the caller's to wipe.
+		builder = builder.Password(bytes.Clone(opts.Password))
+	}
+	enc, err := builder.New()
 	if err != nil {
 		return err
 	}
@@ -208,30 +223,81 @@ func (e *OpenPGPEngine) EncryptAndSign(in io.Reader, out io.Writer, recipientPub
 	return w.Close()
 }
 
-// DecryptAndVerify decrypts an OpenPGP message (armored or binary) with the
-// recipient's private key and checks that it is signed by the sender's public
-// key. Both keys must be post-quantum.
+// EncryptAndSign encrypts in to the recipient's public key, signed with the
+// sender's private key (see Encrypt).
+func (e *OpenPGPEngine) EncryptAndSign(in io.Reader, out io.Writer, recipientPub, senderPriv, passphrase []byte) error {
+	return e.Encrypt(in, out, EncryptOptions{Recipients: [][]byte{recipientPub}, SignerPriv: senderPriv, Passphrase: passphrase})
+}
+
+// DecryptOptions selects how a message is decrypted and whose signature it
+// must carry.
+type DecryptOptions struct {
+	// PrivateKey and Passphrase decrypt a message encrypted to that key.
+	PrivateKey, Passphrase []byte
+	// Password decrypts a password-encrypted message instead.
+	Password []byte
+	// Senders are the public keys the signature must verify against; one
+	// of them must have signed.
+	Senders [][]byte
+	// AllowUnsigned skips signature verification. It is accepted only
+	// with Password and no Senders: the AEAD then proves only that the
+	// message was made by someone who knows the password.
+	AllowUnsigned bool
+}
+
+// ErrUnsignedNotAllowed is returned when AllowUnsigned is used other than
+// with a password and no senders.
+var ErrUnsignedNotAllowed = errors.New("an unsigned message can only be opened with a password, without sender keys")
+
+// Decrypt decrypts an OpenPGP message (armored or binary) and, unless
+// AllowUnsigned, checks that one of the senders signed it. Keys must be
+// post-quantum.
 //
 // The plaintext is held in an encrypted spool until the whole message has
-// been read and the signature verified; out receives nothing if decryption
-// or verification fails. Messages that decompress to more than
-// MaxMessageSize are refused.
-func (e *OpenPGPEngine) DecryptAndVerify(in io.Reader, out io.Writer, myPriv, passphrase, senderPub []byte) error {
-	sender, err := PublicKey(senderPub)
-	if err != nil {
-		return fmt.Errorf("sender: %w", err)
+// been read, its integrity checked and its signature verified; out
+// receives nothing if any of that fails. Messages that decompress to more
+// than MaxMessageSize are refused.
+func (e *OpenPGPEngine) Decrypt(in io.Reader, out io.Writer, opts DecryptOptions) error {
+	if opts.AllowUnsigned && (len(opts.Password) == 0 || len(opts.Senders) > 0 || opts.PrivateKey != nil) {
+		return ErrUnsignedNotAllowed
 	}
-	me, err := privateKey(myPriv, passphrase)
-	if err != nil {
-		return err
+	if !opts.AllowUnsigned && len(opts.Senders) == 0 {
+		return errors.New("a sender key is required to verify the signature")
 	}
-	defer me.ClearPrivateParams()
+	if (opts.PrivateKey == nil) == (len(opts.Password) == 0) {
+		return errors.New("give either a private key or a password")
+	}
 
-	dec, err := e.pgp.Decryption().
-		DecryptionKey(me).
-		VerificationKey(sender).
-		MaxDecompressedMessageSize(e.maxMessageSize).
-		New()
+	builder := e.pgp.Decryption().MaxDecompressedMessageSize(e.maxMessageSize)
+	if len(opts.Senders) > 0 {
+		var senders *crypto.KeyRing
+		for i, data := range opts.Senders {
+			k, err := PublicKey(data)
+			if err != nil {
+				return fmt.Errorf("sender %d: %w", i+1, err)
+			}
+			if senders == nil {
+				senders, err = crypto.NewKeyRing(k)
+			} else {
+				err = senders.AddKey(k)
+			}
+			if err != nil {
+				return err
+			}
+		}
+		builder = builder.VerificationKeys(senders)
+	}
+	if opts.PrivateKey != nil {
+		me, err := privateKey(opts.PrivateKey, opts.Passphrase)
+		if err != nil {
+			return err
+		}
+		defer me.ClearPrivateParams()
+		builder = builder.DecryptionKey(me)
+	} else {
+		builder = builder.Password(bytes.Clone(opts.Password)) // cleared by dec.ClearPrivateParams
+	}
+	dec, err := builder.New()
 	if err != nil {
 		return err
 	}
@@ -249,12 +315,14 @@ func (e *OpenPGPEngine) DecryptAndVerify(in io.Reader, out io.Writer, myPriv, pa
 	if _, err := io.Copy(held, r); err != nil {
 		return fmt.Errorf("decryption failed: %w", err)
 	}
-	result, err := r.VerifySignature()
-	if err != nil {
-		return fmt.Errorf("signature verification failed: %w", err)
-	}
-	if sigErr := result.SignatureError(); sigErr != nil {
-		return fmt.Errorf("signature verification failed: %w", sigErr)
+	if !opts.AllowUnsigned {
+		result, err := r.VerifySignature()
+		if err != nil {
+			return fmt.Errorf("signature verification failed: %w", err)
+		}
+		if sigErr := result.SignatureError(); sigErr != nil {
+			return fmt.Errorf("signature verification failed: %w", sigErr)
+		}
 	}
 
 	plain, err := held.Reader()
@@ -263,6 +331,12 @@ func (e *OpenPGPEngine) DecryptAndVerify(in io.Reader, out io.Writer, myPriv, pa
 	}
 	_, err = io.Copy(out, plain)
 	return err
+}
+
+// DecryptAndVerify decrypts a message with the recipient's private key and
+// checks that the sender signed it (see Decrypt).
+func (e *OpenPGPEngine) DecryptAndVerify(in io.Reader, out io.Writer, myPriv, passphrase, senderPub []byte) error {
+	return e.Decrypt(in, out, DecryptOptions{PrivateKey: myPriv, Passphrase: passphrase, Senders: [][]byte{senderPub}})
 }
 
 // SignCleartext returns an armored cleartext-signed message (RFC 9580

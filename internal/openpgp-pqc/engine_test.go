@@ -17,7 +17,7 @@ import (
 
 var passphrase = []byte("correct horse")
 
-type keyPair struct{ pub, priv []byte }
+type keyPair struct{ pub, priv, rev []byte }
 
 // Key generation is slow, so the tests share one pair per security level.
 var (
@@ -34,12 +34,13 @@ func testKeys(t *testing.T, highSecurity bool) (alice, bob keyPair) {
 		for _, hs := range []bool{false, true} {
 			var pair [2]keyPair
 			for i := range pair {
-				pub, priv, err := e.GenerateKey("Test", "test@example.org", passphrase, hs)
+				name := []string{"Alice", "Bob"}[i]
+				k, err := e.GenerateKey(KeyOptions{Name: name, Email: strings.ToLower(name) + "@example.org", Passphrase: passphrase, HighSecurity: hs})
 				if err != nil {
 					keysErr = err
 					return
 				}
-				pair[i] = keyPair{pub, priv}
+				pair[i] = keyPair{k.Public, k.Private, k.Revocation}
 			}
 			keys[hs] = pair
 		}
@@ -83,7 +84,7 @@ func armorPair(t *testing.T, k *crypto.Key) keyPair {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return keyPair{[]byte(pubText), []byte(privText)}
+	return keyPair{pub: []byte(pubText), priv: []byte(privText)}
 }
 
 func readVector(t *testing.T, name string) []byte {
@@ -130,11 +131,11 @@ func TestGenerateKeyAlgorithms(t *testing.T) {
 		}
 	}
 
-	_, priv, err := NewEngine().GenerateKey("Test", "test@example.org", nil, false)
+	gen, err := NewEngine().GenerateKey(KeyOptions{Name: "Test", Email: "test@example.org"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	k, err := crypto.NewKeyFromArmored(string(priv))
+	k, err := crypto.NewKeyFromArmored(string(gen.Private))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -288,11 +289,11 @@ func TestRefusesClassicalKeys(t *testing.T) {
 // encryption subkey is refused, so a message can never be encrypted to the
 // classical subkey.
 func TestRefusesMixedKey(t *testing.T) {
-	_, priv, err := NewEngine().GenerateKey("M", "m@example.org", nil, false)
+	gen, err := NewEngine().GenerateKey(KeyOptions{Name: "M", Email: "m@example.org"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	key := mustKey(t, priv)
+	key := mustKey(t, gen.Private)
 	if err := key.GetEntity().AddEncryptionSubkey(&packet.Config{Algorithm: packet.PubKeyAlgoX25519, V6Keys: true}); err != nil {
 		t.Fatal(err)
 	}

@@ -86,10 +86,11 @@ func GeneratePGPKey(engine *openpgp_pqc.OpenPGPEngine, name, email string, passp
 	if err := CheckNewKeyDir(dir); err != nil {
 		return PGPKeyPair{}, err
 	}
-	pub, priv, err := engine.GenerateKey(name, email, passphrase, high)
+	gen, err := engine.GenerateKey(openpgp_pqc.KeyOptions{Name: name, Email: email, Passphrase: passphrase, HighSecurity: high})
 	if err != nil {
 		return PGPKeyPair{}, fmt.Errorf("key generation: %w", err)
 	}
+	pub, priv := gen.Public, gen.Private
 	defer crypto.Wipe(priv)
 
 	if err := os.Mkdir(dir, 0700); err != nil {
