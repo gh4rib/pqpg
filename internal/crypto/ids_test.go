@@ -61,7 +61,7 @@ func checkFrozen(t *testing.T, golden string, current []string) {
 		seen[key(l)] = true
 		switch got, ok := now[key(l)]; {
 		case !ok:
-			t.Errorf("%s: frozen entry %q was removed; IDs are permanent, mark it DecodeOnly instead", golden, l)
+			t.Errorf("%s: frozen entry %q was removed; IDs are permanent, mark it Retired instead", golden, l)
 		case got != l:
 			t.Errorf("%s: frozen entry changed: %q is now %q; IDs are never reused", golden, l, got)
 		}
@@ -190,6 +190,11 @@ func TestRegistryResolves(t *testing.T) {
 			} else if rfc := xmssmt.ParamsFromName(p.Name) != nil; rfc != (p.Standard == StdStandard) {
 				err = fmt.Errorf("standardized parameter set: %v, table says %v", rfc, p.Standard)
 			}
+		case p.Status == Retired:
+			// Retired algorithms must be refused.
+			if _, rerr := r.GetKEM(p.Name); !errors.Is(rerr, ErrRetired) {
+				err = fmt.Errorf("retired, but GetKEM returned %v", rerr)
+			}
 		case p.Kind == KindKEM:
 			// Adapter names drop the Oqs- prefix, so only the size is checked.
 			var k KEM
@@ -228,7 +233,7 @@ func TestCheckSuite(t *testing.T) {
 		why                  string
 		kem, sig, aead, hash string
 	}{
-		{"decode-only KEM", "Hybrid-Oqs-BIKE-L1+X25519", ok[1], ok[2], ok[3]},
+		{"retired KEM", "Hybrid-Oqs-BIKE-L1+X25519", ok[1], ok[2], ok[3]},
 		{"unregistered KEM", "Hybrid-ML-KEM-768+X9999", ok[1], ok[2], ok[3]},
 		{"KEM as signature", ok[0], ok[0], ok[2], ok[3]},
 		{"signature as KEM", ok[1], ok[1], ok[2], ok[3]},
@@ -239,8 +244,8 @@ func TestCheckSuite(t *testing.T) {
 			t.Errorf("%s accepted", c.why)
 		}
 	}
-	if err := r.CheckSuite("Hybrid-Oqs-BIKE-L1+X25519", ok[1], ok[2], ok[3]); !errors.Is(err, ErrDecodeOnly) {
-		t.Errorf("decode-only error = %v", err)
+	if err := r.CheckSuite("Hybrid-Oqs-BIKE-L1+X25519", ok[1], ok[2], ok[3]); !errors.Is(err, ErrRetired) {
+		t.Errorf("retired error = %v", err)
 	}
 }
 

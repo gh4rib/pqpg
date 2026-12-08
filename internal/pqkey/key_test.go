@@ -351,6 +351,7 @@ func TestBuildRefuses(t *testing.T) {
 		"bad user ID":   func(n *NewKey) { n.UserID = "nobody" },
 		"before 1970":   func(n *NewKey) { n.Created = time.Unix(-1, 0) },
 		"empty KEM key": func(n *NewKey) { n.KEMPublic = nil },
+		"retired KEM":   func(n *NewKey) { n.KEM = algo(t, "Hybrid-Oqs-BIKE-L1+X25519") },
 	} {
 		n := nk
 		mod(&n)

@@ -51,8 +51,10 @@ const (
 	Active Status = iota + 1
 	// Deprecated algorithms still work for new keys, with a warning.
 	Deprecated
-	// DecodeOnly algorithms only open existing keys and files.
-	DecodeOnly
+	// Retired algorithms are no longer supported: the registry refuses them
+	// for new and existing keys. Their IDs stay reserved and are never
+	// reused, as OpenPGP never reassigns a code point.
+	Retired
 )
 
 func (s Status) String() string {
@@ -61,8 +63,8 @@ func (s Status) String() string {
 		return "active"
 	case Deprecated:
 		return "deprecated"
-	case DecodeOnly:
-		return "decode-only"
+	case Retired:
+		return "retired"
 	}
 	return fmt.Sprintf("Status(%d)", uint8(s))
 }

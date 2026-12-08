@@ -41,7 +41,7 @@ The Double Ratchet messaging mode has been removed.
 
 | Category | Supported Algorithms |
 | --- | --- |
-| **KEM (Key Encapsulation)** | `ML-KEM-768/1024`, `Kyber768/1024`, `FrodoKEM-640/976/1344` (salted; `eFrodoKEM` decode-only), `HQC-128/192/256` (hpqc), `HQC-1/3/5` (liboqs, 2025 spec), `mceliece348864` -> `mceliece8192128f`, `sntrup761`, `NTRU-HPS/HRSS`. `BIKE` keys still decrypt, but new identities cannot use it (liboqs claims only IND-CPA) |
+| **KEM (Key Encapsulation)** | `ML-KEM-768/1024`, `Kyber768/1024`, `FrodoKEM-640/976/1344` (salted; `eFrodoKEM` retired), `HQC-128/192/256` (hpqc), `HQC-1/3/5` (liboqs, 2025 spec), `mceliece348864` -> `mceliece8192128f`, `sntrup761`, `NTRU-HPS/HRSS`. `BIKE` is retired (liboqs claims only IND-CPA) |
 | **DSA (Stateless Signatures)** | `ML-DSA-65/87`, `Dilithium2/3/5`, `SLH-DSA` (Pure & Pre-hashed), `Falcon-padded-512/1024`, `MAYO`, `OV`, `SNOVA`, `CROSS`, `MQOM2` (incl. level-5 `cat5_gf16_fast_r3/r5`, `cat5_gf16_short_r3/r5`) |
 | **Stateful DSA (SP 800-208)** | `LMS_H5` -> `LMS_H25` (`lms-go`), `XMSS`, `XMSSMT` (`go-xmssmt`; the `SHAKE256` sets with n = 64 are go-xmssmt parameter sets outside RFC 8391 and SP 800-208) |
 | **Dynamic Combiner Hybrids** | Engine dynamically pairs any lattice, code-based, hash-based, or multivariate algorithm with `X25519`, `X448`, `Ed25519`, or `Ed448` via SHA3-512 blenders |
@@ -54,14 +54,14 @@ The Core and OQS engines number every algorithm and suite, following the OpenPGP
 
 | Registry | ID size | Entries |
 | --- | --- | --- |
-| Public-key algorithms: KEMs and signature schemes share one numbering, and each composite (such as `Hybrid-ML-KEM-768+X25519`) has its own ID, as in RFC 9980 | 2 octets | 207, of which 10 are decode-only (BIKE, eFrodoKEM) |
+| Public-key algorithms: KEMs and signature schemes share one numbering, and each composite (such as `Hybrid-ML-KEM-768+X25519`) has its own ID, as in RFC 9980 | 2 octets | 207, of which 10 are retired (BIKE, eFrodoKEM) |
 | AEAD: one ID per complete construction | 1 octet | 15 |
 | Hash / XOF | 1 octet | 11 |
 | Compression | 1 octet | 3 |
 
 * These are PQPG numbers, not IANA OpenPGP numbers. PQPG's hybrid combiners differ from RFC 9980's, so reusing its numbers would suggest an interoperability that does not exist. The OpenPGP engine uses the real OpenPGP IDs.
 * ID 0 is invalid in every registry. `0xFF00`-`0xFFFF` (public-key) and `100`-`110` (one-octet registries) are reserved for experiments and never assigned. An ID is never reused or renumbered, even when its algorithm is retired: `internal/crypto/testdata/ids.golden` and `suites.golden` freeze every entry, and the tests fail if one changes or disappears.
-* Each public-key entry records the NIST security category of its post-quantum part, how far it is standardized (standard, selected by NIST, candidate, pre-standard, non-standard) with a reference, the library it comes from, whether it is stateful, and its status: active, deprecated, or decode-only (opens existing files only).
+* Each public-key entry records the NIST security category of its post-quantum part, how far it is standardized (standard, selected by NIST, candidate, pre-standard, non-standard) with a reference, the library it comes from, whether it is stateful, and its status: active, deprecated, or retired (refused; its ID is never reused).
 * A **suite** is a template for a new identity: a signature scheme for the primary key, a KEM for the encryption key, and the AEAD and hash the identity uses. Suites 1-119 belong to the Core engine and 120-239 to the OQS engine. Each also has a profile name built from its components, such as `hybrid-ml-kem-768-x448_hybrid-ml-dsa-65-ed448_aes-256-gcm_shake256`. The old menus offered two identical entries twice (Core 27 and 29, OQS 28 and 37); each pair is now one suite.
 * As in OpenPGP, keys and files never store a suite ID, only their component algorithms. In this release they still store algorithm names; the IDs enter the file formats with the next key format.
 * The identity menus mark with `!` the 107 suites that fall short of a rule PQPG takes from OpenPGP: the hash must be as strong as the signature's NIST category needs (87 suites, mostly 128-bit BLAKE3 or KangarooTwelve with category-5 signatures), the AEAD as strong as the KEM's category (7), and pre-standard (31 suites) or non-standard (5) components are flagged. A suite can have several warnings. These suites remain available; choosing one shows its warnings. The full list is `internal/crypto/testdata/suite-warnings.txt`.

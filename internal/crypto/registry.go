@@ -42,6 +42,9 @@ func (r *Registry) GetXOF(name string) (XOF, error) {
 }
 
 func (r *Registry) GetKEM(name string) (KEM, error) {
+	if info, ok := PubKeyByName(name); ok && info.Status == Retired {
+		return nil, fmt.Errorf("%s: %w", name, ErrRetired)
+	}
 	// 1. DYNAMIC COMBINER NAMESPACE
 	if strings.HasPrefix(name, "Hybrid-") {
 		base := strings.TrimPrefix(name, "Hybrid-")
@@ -126,7 +129,7 @@ func (r *Registry) GetAEAD(name string) (AEAD, error) {
 
 // CheckSuite reports whether four algorithm names can form a new identity.
 // Every name must be in its registry (ids.go) with the right kind, none may
-// be decode-only, and each must build an adapter here. The combination does
+// be retired, and each must build an adapter here. The combination does
 // not have to be a suite from the suite table: tests and older profiles use
 // others.
 func (r *Registry) CheckSuite(kemSuite, dsaSuite, aeadSuite, hashSuite string) error {
@@ -150,9 +153,9 @@ func (r *Registry) CheckSuite(kemSuite, dsaSuite, aeadSuite, hashSuite string) e
 	return err
 }
 
-// ErrDecodeOnly is returned when a decode-only algorithm is chosen for a new
+// ErrRetired is returned for a retired algorithm (see Retired); it was
 // identity.
-var ErrDecodeOnly = errors.New("algorithm is decode-only: it opens existing files but cannot be used for new keys")
+var ErrRetired = errors.New("algorithm is retired and no longer supported")
 
 func checkComponents(kem, sig, aead, hash string) error {
 	k, ok := PubKeyByName(kem)
@@ -181,8 +184,8 @@ func checkComponents(kem, sig, aead, hash string) error {
 		name   string
 		status Status
 	}{{kem, k.Status}, {sig, g.Status}, {aead, a.Status}, {hash, h.Status}} {
-		if c.status == DecodeOnly {
-			return fmt.Errorf("%s: %w", c.name, ErrDecodeOnly)
+		if c.status == Retired {
+			return fmt.Errorf("%s: %w", c.name, ErrRetired)
 		}
 	}
 	return nil

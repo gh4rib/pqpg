@@ -67,7 +67,7 @@ func printKEMs(reader *bufio.Reader) {
   - Variants (liboqs 0.16.0): salted FrodoKEM is meant for keys that receive many
     ciphertexts; eFrodoKEM ("ephemeral") is meant for keys used for only a few
     encapsulations. PQPG identity keys are long-lived, so the profiles use salted
-    FrodoKEM. eFrodoKEM keys created earlier still decrypt.
+    FrodoKEM. eFrodoKEM is retired: PQPG refuses it.
 
 * SNTRUP (NTRU Prime):
   - Standard: De facto standard in OpenSSH 9.0+ (via sntrup761x25519).
@@ -100,8 +100,8 @@ func printKEMs(reader *bufio.Reader) {
   - Mathematics: Quasi-Cyclic Moderate Density Parity-Check (QC-MDPC) codes.
   - Status in PQPG: liboqs 0.16.0 claims only IND-CPA security for BIKE, which is not
     safe for long-lived keys that decrypt many ciphertexts. New identities cannot use
-    BIKE; the former BIKE profiles now use HQC at the same level. BIKE keys created
-    earlier still decrypt.
+    BIKE; the former BIKE profiles now use HQC at the same level. BIKE is retired:
+    PQPG refuses it.
 
 [ CLASSICAL ELLIPTIC CURVES ]
 * X25519 & X448:

@@ -145,7 +145,7 @@ func slug(name string) string {
 
 // Check reports whether the suite is well formed: every component exists,
 // the KEM can encrypt, the signature scheme can sign, and no component is
-// decode-only.
+// retired.
 func (s Suite) Check() error {
 	k, g, a, h := s.Names()
 	return checkComponents(k, g, a, h)
