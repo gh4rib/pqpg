@@ -44,8 +44,7 @@ func (s *Session) Send(recipient *identity.Profile, inputPath, compression strin
 
 // Received describes an opened envelope.
 type Received struct {
-	Output  string // the decrypted file
-	Version int    // envelope format version; 1 means its contents were exposed
+	Output string // the decrypted file
 }
 
 // ReceivedName is the output name for an envelope file:
@@ -72,11 +71,8 @@ func (s *Session) Receive(sender *identity.Profile, envelopePath string) (Receiv
 	if err != nil {
 		return Received{}, err
 	}
-	var info packet.OpenInfo
 	out, err := writeOutput(ReceivedName(envelopePath), func(w io.Writer) error {
-		var err error
-		info, err = packet.StatelessOpen(in, w, store, s.Keyring, sender)
-		return err
+		return packet.StatelessOpen(in, w, store, s.Keyring, sender)
 	})
 	if cerr := store.Close(); err == nil && cerr != nil {
 		err = errors.Join(cerr, removeLeftover(out))
@@ -84,7 +80,7 @@ func (s *Session) Receive(sender *identity.Profile, envelopePath string) (Receiv
 	if err != nil {
 		return Received{}, err
 	}
-	r := Received{Output: out, Version: info.Version}
+	r := Received{Output: out}
 	if err := s.commit(); err != nil {
 		return r, &StateNotSavedError{Err: err}
 	}
@@ -106,19 +102,15 @@ func (s *Session) LockVault(inputPath, compression string) (string, error) {
 
 // UnlockVault verifies and decrypts a personal vault, writing it without
 // its ".pq_vault" extension. Nothing is written unless it verifies.
-func (s *Session) UnlockVault(vaultPath string) (string, packet.VaultInfo, error) {
+func (s *Session) UnlockVault(vaultPath string) (string, error) {
 	in, err := os.Open(vaultPath) // #nosec G304 -- a file the user chose to open
 	if err != nil {
-		return "", packet.VaultInfo{}, err
+		return "", err
 	}
 	defer in.Close()
-	var info packet.VaultInfo
-	out, err := writeOutput(strings.TrimSuffix(vaultPath, ".pq_vault"), func(w io.Writer) error {
-		var err error
-		info, err = packet.VaultOpen(in, w, s.Keyring)
-		return err
+	return writeOutput(strings.TrimSuffix(vaultPath, ".pq_vault"), func(w io.Writer) error {
+		return packet.VaultOpen(in, w, s.Keyring)
 	})
-	return out, info, err
 }
 
 // SharedVault describes a new M-of-N shared vault.

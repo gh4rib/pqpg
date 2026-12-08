@@ -73,12 +73,6 @@ func handleStatelessReceive(reader *bufio.Reader) {
 		return
 	}
 
-	if r.Version == 1 {
-		fmt.Println("\n[!] WARNING: this file uses envelope format v1.")
-		fmt.Println("    PQPG versions before the v2 format encrypted the file contents with a")
-		fmt.Println("    fixed, publicly computable key. The sender is authentic and the file")
-		fmt.Println("    is intact, but treat its contents as readable by anyone who saw it.")
-	}
 	if notSaved != nil {
 		fmt.Printf("[-] ERROR: the anti-replay cache could not be saved: %v\n", notSaved.Err)
 		fmt.Printf("[!] The file is authentic and was written to %s, but PQPG will not\n", r.Output)

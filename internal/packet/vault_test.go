@@ -20,29 +20,26 @@ func sealVault(t *testing.T, kr *identity.Keyring, data []byte, compression stri
 	return out.Bytes()
 }
 
-func openVault(kr *identity.Keyring, vault []byte) ([]byte, VaultInfo, error) {
+func openVault(kr *identity.Keyring, vault []byte) ([]byte, error) {
 	var out bytes.Buffer
-	info, err := VaultOpen(bytes.NewReader(vault), &out, kr)
-	return out.Bytes(), info, err
+	err := VaultOpen(bytes.NewReader(vault), &out, kr)
+	return out.Bytes(), err
 }
 
-// TestVaultRoundTrip covers the sizes that version 1 got wrong: empty data
-// and exact multiples of ChunkSize.
+// TestVaultRoundTrip covers empty data and both sides of the chunk
+// boundaries.
 func TestVaultRoundTrip(t *testing.T) {
 	alice, _ := loadTestIdentity(t, "alice")
 	for _, comp := range compressions {
 		for _, n := range payloadSizes {
 			t.Run(fmt.Sprintf("%s/%d", comp, n), func(t *testing.T) {
 				data := randomBytes(t, n)
-				got, info, err := openVault(alice, sealVault(t, alice, data, comp))
+				got, err := openVault(alice, sealVault(t, alice, data, comp))
 				if err != nil {
 					t.Fatalf("VaultOpen: %v", err)
 				}
 				if !bytes.Equal(got, data) {
 					t.Fatalf("round trip mismatch: got %d bytes, want %d", len(got), n)
-				}
-				if info.Version != VaultVersion || info.RecoveredEnd || info.AmbiguousEnd {
-					t.Fatalf("info = %+v", info)
 				}
 			})
 		}
@@ -58,7 +55,7 @@ func TestVaultFinalChunkSizes(t *testing.T) {
 			n = ChunkSize - 6
 		}
 		data := randomBytes(t, n)
-		got, _, err := openVault(alice, sealVault(t, alice, data, "None"))
+		got, err := openVault(alice, sealVault(t, alice, data, "None"))
 		if err != nil || !bytes.Equal(got, data) {
 			t.Fatalf("n=%d: err=%v, got %d bytes", n, err, len(got))
 		}
@@ -106,23 +103,23 @@ func TestVaultRejectsTampering(t *testing.T) {
 	for _, i := range []int{start, end - 1} {
 		tampered := append([]string(nil), lines...)
 		tampered[i] = flipBase64Line(t, tampered[i], 3)
-		if got, _, err := openVault(alice, []byte(strings.Join(tampered, "\n"))); err == nil || len(got) != 0 {
+		if got, err := openVault(alice, []byte(strings.Join(tampered, "\n"))); err == nil || len(got) != 0 {
 			t.Errorf("chunk %d tampered: err=%v, %d bytes of output", i-start, err, len(got))
 		}
 	}
 
 	swapped := append([]string(nil), lines...)
 	swapped[start], swapped[start+1] = swapped[start+1], swapped[start]
-	if got, _, err := openVault(alice, []byte(strings.Join(swapped, "\n"))); err == nil || len(got) != 0 {
+	if got, err := openVault(alice, []byte(strings.Join(swapped, "\n"))); err == nil || len(got) != 0 {
 		t.Errorf("reordered chunks: err=%v, %d bytes of output", err, len(got))
 	}
 
-	if got, _, err := openVault(bob, vault); err == nil || len(got) != 0 {
+	if got, err := openVault(bob, vault); err == nil || len(got) != 0 {
 		t.Errorf("another identity opened the vault: err=%v", err)
 	}
 
 	future := bytes.Replace(vault, []byte(lines[start-2]), []byte(retagVault(t, lines[start-2], VaultVersion+1)), 1)
-	if _, _, err := openVault(alice, future); err == nil {
+	if _, err := openVault(alice, future); err == nil {
 		t.Errorf("vault version %d accepted", VaultVersion+1)
 	}
 }
@@ -142,34 +139,3 @@ func retagVault(t *testing.T, metaLine string, version int) string {
 	return base64.StdEncoding.EncodeToString(raw)
 }
 
-// TestVaultOpensVersion1Fixtures opens vaults written by PQPG before the
-// version 2 format (testdata/legacy-v1, see testdata/README.md). The 64 KiB
-// and 128 KiB vaults are the ones that older versions opened truncated.
-func TestVaultOpensVersion1Fixtures(t *testing.T) {
-	alice, _ := loadTestIdentity(t, "alice")
-	cases := []struct {
-		name      string
-		size      int
-		recovered bool
-	}{
-		{"vault-alice-none-0.vault", 0, false},
-		{"vault-alice-none-1000.vault", 1000, false},
-		{"vault-alice-gzip-5000.vault", 5000, false},
-		{"vault-alice-none-65536.vault", ChunkSize, true},
-		{"vault-alice-none-131072.vault", 2 * ChunkSize, true},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			got, info, err := openVault(alice, readFixture(t, "legacy-v1/"+c.name))
-			if err != nil {
-				t.Fatalf("VaultOpen: %v", err)
-			}
-			if !bytes.Equal(got, fixturePlaintext(c.size)) {
-				t.Fatalf("got %d bytes, want %d", len(got), c.size)
-			}
-			if info.Version != 1 || info.RecoveredEnd != c.recovered || info.AmbiguousEnd {
-				t.Fatalf("info = %+v", info)
-			}
-		})
-	}
-}

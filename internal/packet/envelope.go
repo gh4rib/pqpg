@@ -14,15 +14,12 @@ import (
 
 // OuterMetadata is the cleartext outer header of a sealed-sender envelope.
 // Its exact serialized bytes are the associated data of the inner header, so
-// any change to it makes the inner header fail to open.
-//
-// Version 3 (EnvelopeVersion) is the current format. Version 1 envelopes have
-// no "v" field; see deriveMessageKey and deriveEnvelopeKeys for how the
-// versions differ.
+// any change to it makes the inner header fail to open. Version must be
+// EnvelopeVersion: PQPG opens no other envelope format.
 type OuterMetadata struct {
 	Version        int    `json:"v,omitempty"`
 	MessageID      []byte `json:"message_id"`
-	KEMCiphertext  []byte `json:"ratchet_encap"` // JSON name kept from version 1
+	KEMCiphertext  []byte `json:"ratchet_encap"` // the JSON name is part of the v3 format
 	OuterAEADSuite string `json:"outer_aead"`
 	OuterXOFSuite  string `json:"outer_xof"`
 	OuterNonce     []byte `json:"outer_nonce"`
@@ -30,18 +27,15 @@ type OuterMetadata struct {
 	TargetKeyHint  []byte `json:"target_key_hint"`
 }
 
-// EnvelopeVersion is the envelope format StatelessSeal writes.
+// EnvelopeVersion is the only envelope format StatelessSeal writes and
+// StatelessOpen opens.
 const EnvelopeVersion = 3
 
-// Domain-separation labels of the envelope formats.
+// Domain-separation labels of the envelope format.
 const (
-	domainMessageKeyV1   = "PQPG-Stateless-MasterKey" // versions 1 and 2
-	domainMessageKeyV3   = "PQPG-Stateless-MasterKey-v3"
-	domainEnvelopeKeysV1 = "PQPG-SealedSender-Keys"
-	domainEnvelopeKeysV2 = "PQPG-SealedSender-Keys-v2"
-	domainEnvelopeKeysV3 = "PQPG-SealedSender-Keys-v3"
-	domainSignatureV1    = "PQPG-v1-FiatShamir-" // versions 1 and 2
-	domainSignatureV3    = "PQPG-Envelope-v3-Signature"
+	domainMessageKey   = "PQPG-Stateless-MasterKey-v3"
+	domainEnvelopeKeys = "PQPG-SealedSender-Keys-v3"
+	domainSignature    = "PQPG-Envelope-v3-Signature"
 )
 
 // writeLenPrefixed absorbs len(b) as 8 big-endian bytes, then b, so that a
@@ -54,80 +48,38 @@ func writeLenPrefixed(xof crypto.XOF, b []byte) {
 }
 
 // deriveMessageKey derives an envelope's 64-byte message key from the KEM
-// shared secret.
-//
-// Version 3 also absorbs the KEM ciphertext and the receiver's KEM public key
-// (each length-prefixed), so the key is bound to the exact encapsulation and
-// recipient: with the hybrid KEM, whose own combiner hashes both shared
-// secrets and both ciphertexts, the envelope key covers everything rule 7 of
-// CLAUDE.md lists. Versions 1 and 2 absorb only the label and the secret.
-func deriveMessageKey(version int, xofSuite string, ss, kemCiphertext, receiverPub []byte) ([]byte, error) {
+// shared secret, the KEM ciphertext and the receiver's KEM public key (each
+// length-prefixed, after a label), so the key is bound to the exact
+// encapsulation and recipient: with the hybrid KEM, whose own combiner hashes
+// both shared secrets and both ciphertexts, the envelope key covers
+// everything rule 7 of CLAUDE.md lists.
+func deriveMessageKey(xofSuite string, ss, kemCiphertext, receiverPub []byte) ([]byte, error) {
 	xof, err := crypto.NewRegistry().GetXOF(xofSuite)
 	if err != nil {
 		return nil, err
 	}
-	switch version {
-	case EnvelopeVersion:
-		xof.Write([]byte(domainMessageKeyV3))
-		writeLenPrefixed(xof, ss)
-		writeLenPrefixed(xof, kemCiphertext)
-		writeLenPrefixed(xof, receiverPub)
-	case 1, 2:
-		xof.Write([]byte(domainMessageKeyV1))
-		xof.Write(ss)
-	default:
-		return nil, fmt.Errorf("unsupported envelope version %d", version)
-	}
+	xof.Write([]byte(domainMessageKey))
+	writeLenPrefixed(xof, ss)
+	writeLenPrefixed(xof, kemCiphertext)
+	writeLenPrefixed(xof, receiverPub)
 	return xof.Derive(nil, XOFDeriveSize), nil
 }
 
-// signatureLabel is the label that starts an envelope's signature transcript.
-func signatureLabel(version int) string {
-	if version >= 3 {
-		return domainSignatureV3
-	}
-	return domainSignatureV1
-}
-
 // deriveEnvelopeKeys derives the inner-header key and the payload key of an
-// envelope from its message key.
-//
-// Versions 2 and 3 squeeze 2*keySize bytes from one XOF call over the label
-// and messageKey and split them, so both keys depend on the secret. They
-// differ only in the label.
-//
-// Version 1 called Derive twice on the same XOF instance. Derive resets the
-// instance, so the second call hashed nothing and the version 1 payload key
-// is the same public constant (the XOF of the empty string) for every
-// envelope. That derivation is kept here only so existing version 1 files can
-// still be opened; their payloads were not confidential in transit.
-func deriveEnvelopeKeys(version int, xofSuite string, messageKey []byte, keySize int) (headerKey, payloadKey []byte, err error) {
+// envelope from its message key: one XOF call over a label and messageKey
+// squeezes 2*keySize bytes, which are split.
+func deriveEnvelopeKeys(xofSuite string, messageKey []byte, keySize int) (headerKey, payloadKey []byte, err error) {
 	xof, err := crypto.NewRegistry().GetXOF(xofSuite)
 	if err != nil {
 		return nil, nil, err
 	}
-	switch version {
-	case 2, 3:
-		label := domainEnvelopeKeysV3
-		if version == 2 {
-			label = domainEnvelopeKeysV2
-		}
-		xof.Write([]byte(label))
-		xof.Write(messageKey)
-		both := xof.Derive(nil, 2*keySize)
-		headerKey = append([]byte(nil), both[:keySize]...)
-		payloadKey = append([]byte(nil), both[keySize:]...)
-		crypto.Wipe(both)
-		return headerKey, payloadKey, nil
-	case 1:
-		xof.Write([]byte(domainEnvelopeKeysV1))
-		xof.Write(messageKey)
-		headerKey = xof.Derive(nil, keySize)
-		payloadKey = xof.Derive(nil, keySize) // the reset instance: a constant
-		return headerKey, payloadKey, nil
-	default:
-		return nil, nil, fmt.Errorf("unsupported envelope version %d", version)
-	}
+	xof.Write([]byte(domainEnvelopeKeys))
+	xof.Write(messageKey)
+	both := xof.Derive(nil, 2*keySize)
+	headerKey = append([]byte(nil), both[:keySize]...)
+	payloadKey = append([]byte(nil), both[keySize:]...)
+	crypto.Wipe(both)
+	return headerKey, payloadKey, nil
 }
 
 // InnerMetadata is the encrypted inner header: it names the sender and the

@@ -10,18 +10,15 @@ import (
 	"testing"
 
 	"github.com/gh4rib/pqpg/internal/identity"
-	"golang.org/x/crypto/sha3"
 )
 
-// The test identities live in testdata/ids so that the legacy fixtures in
-// testdata/ stay openable. They protect nothing: their passphrase is below.
-// Regenerate them (which invalidates every fixture) with
-//
-//	PQPG_REGEN_TEST_IDS=1 go test -run TestRegenerateTestIdentities ./internal/packet/
+// testPassphrase protects the test identities, which are generated once per
+// test binary in a temporary folder.
 const testPassphrase = "pqpg-test-passphrase"
 
 // testIdentitySuites gives each test identity a different KEM, DSA, AEAD and
-// XOF so that a round trip exercises two distinct suites.
+// XOF so that a round trip exercises two distinct suites. Bob signs with a
+// hybrid scheme.
 var testIdentitySuites = map[string][4]string{
 	"alice": {"Hybrid-ML-KEM-768+X25519", "ML-DSA-65", "AES-256-GCM", "SHAKE256"},
 	"bob":   {"Hybrid-ML-KEM-1024+X448", "Hybrid-ML-DSA-87+Ed448", "ChaCha20-Poly1305", "SHA3-512"},
@@ -32,29 +29,60 @@ type testIdentity struct {
 	pub *identity.Profile
 }
 
-var testIdentityCache sync.Map // name -> *testIdentity
+var (
+	testIDsOnce sync.Once
+	testIDsDir  string
+	testIDsErr  error
+	testIDs     = map[string]*testIdentity{}
+)
 
-func testIdentityDir(name string) string {
-	return filepath.Join("testdata", "ids", "keys_"+name)
+func TestMain(m *testing.M) {
+	code := m.Run()
+	if testIDsDir != "" {
+		os.RemoveAll(testIDsDir)
+	}
+	os.Exit(code)
+}
+
+// testIdentityDir returns the keys_<name> folder of a test identity.
+func testIdentityDir(t testing.TB, name string) string {
+	t.Helper()
+	loadTestIdentity(t, name)
+	return filepath.Join(testIDsDir, "keys_"+name)
 }
 
 // loadTestIdentity returns the keyring and public profile of a test identity.
-// Each call returns fresh copies, so a test may modify them.
+// Each call returns fresh copies of the keyring, so a test may modify it.
 func loadTestIdentity(t testing.TB, name string) (*identity.Keyring, *identity.Profile) {
 	t.Helper()
-	v, ok := testIdentityCache.Load(name)
-	if !ok {
-		kr, err := identity.LoadKeyring(filepath.Join(testIdentityDir(name), "private"), testPassphrase)
-		if err != nil {
-			t.Fatalf("load test identity %s: %v", name, err)
+	testIDsOnce.Do(func() {
+		if testIDsDir, testIDsErr = os.MkdirTemp("", "pqpg-packet-test-*"); testIDsErr != nil {
+			return
 		}
-		pub, err := identity.LoadProfile(filepath.Join(testIdentityDir(name), "public"))
-		if err != nil {
-			t.Fatalf("load test profile %s: %v", name, err)
+		for n, s := range testIdentitySuites {
+			pub, err := identity.GenerateIdentity(identity.NewIdentity{
+				Name: n, Email: n + "@example.invalid", Comment: "pqpg test identity",
+				KEMSuite: s[0], DSASuite: s[1], AEADSuite: s[2], XOFSuite: s[3],
+			}, testIDsDir, testPassphrase)
+			if err != nil {
+				testIDsErr = err
+				return
+			}
+			kr, err := identity.LoadKeyring(filepath.Join(testIDsDir, "keys_"+n, "private"), testPassphrase)
+			if err != nil {
+				testIDsErr = err
+				return
+			}
+			testIDs[n] = &testIdentity{kr: kr, pub: pub}
 		}
-		v, _ = testIdentityCache.LoadOrStore(name, &testIdentity{kr: kr, pub: pub})
+	})
+	if testIDsErr != nil {
+		t.Fatalf("generate test identities: %v", testIDsErr)
 	}
-	id := v.(*testIdentity)
+	id, ok := testIDs[name]
+	if !ok {
+		t.Fatalf("no test identity %q", name)
+	}
 	kr := *id.kr
 	kr.KEMPrivKey = bytes.Clone(id.kr.KEMPrivKey)
 	kr.DSAPrivKey = bytes.Clone(id.kr.DSAPrivKey)
@@ -86,46 +114,9 @@ func randomBytes(t *testing.T, n int) []byte {
 	return b
 }
 
-// fixturePlaintext returns n deterministic bytes, so the legacy fixtures in
-// testdata/ need not store their plaintext.
-func fixturePlaintext(n int) []byte {
-	out := make([]byte, n)
-	h := sha3.NewShake256()
-	h.Write([]byte("pqpg-legacy-fixture-plaintext"))
-	h.Read(out)
-	return out
-}
-
-func readFixture(t *testing.T, name string) []byte {
-	t.Helper()
-	b, err := os.ReadFile(filepath.Join("testdata", name))
-	if err != nil {
-		t.Fatalf("read fixture: %v", err)
-	}
-	return b
-}
-
-func b64(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }
-
 // payloadSizes covers the empty input and both sides of the chunk boundary.
 var payloadSizes = []int{0, 1, 100, ChunkSize - 1, ChunkSize, ChunkSize + 1, 2 * ChunkSize, 2*ChunkSize + 7}
 
 var compressions = []string{"None", "Gzip", "Zstd"}
 
-func TestRegenerateTestIdentities(t *testing.T) {
-	if os.Getenv("PQPG_REGEN_TEST_IDS") != "1" {
-		t.Skip("set PQPG_REGEN_TEST_IDS=1 to regenerate testdata/ids")
-	}
-	for name, s := range testIdentitySuites {
-		if err := os.RemoveAll(testIdentityDir(name)); err != nil {
-			t.Fatal(err)
-		}
-		_, err := identity.GenerateIdentity(identity.NewIdentity{
-			Name: name, Email: name + "@example.invalid", Comment: "pqpg test identity",
-			KEMSuite: s[0], DSASuite: s[1], AEADSuite: s[2], XOFSuite: s[3],
-		}, filepath.Join("testdata", "ids"), testPassphrase)
-		if err != nil {
-			t.Fatalf("GenerateIdentity %s: %v", name, err)
-		}
-	}
-}
+func b64(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }

@@ -41,10 +41,6 @@ const (
 	lockFileName    = "pqpg.lock"
 )
 
-// legacyCanarySalt is the fixed salt of canaries written before each write
-// used a random salt; such files have no salt header.
-var legacyCanarySalt = []byte("PQPG-Local-Rollback-Canary-Salt")
-
 var (
 	// ErrRollback means the key's counter is below the committed counter:
 	// the key has been restored from an older copy and must not sign.
@@ -106,11 +102,9 @@ func readCanary(path, passphrase string) (map[string]uint64, error) {
 	if block == nil || block.Type != canaryPEMType {
 		return nil, fmt.Errorf("canary %s is corrupted (not a PQPG canary)", path)
 	}
-	salt := legacyCanarySalt
-	if hexSalt, ok := block.Headers[canarySaltField]; ok {
-		if salt, err = hex.DecodeString(hexSalt); err != nil {
-			return nil, fmt.Errorf("canary %s has a corrupted salt header", path)
-		}
+	salt, err := hex.DecodeString(block.Headers[canarySaltField])
+	if err != nil || len(salt) == 0 {
+		return nil, fmt.Errorf("canary %s has a missing or corrupted salt header", path)
 	}
 	gcm, err := canaryKey(passphrase, salt)
 	if err != nil {

@@ -28,12 +28,7 @@ type SessionStore struct {
 
 var (
 	BucketReplayCache = []byte("AntiReplayCache")
-	BucketAddressBook = []byte("AddressBookV2")
-
-	// legacyBuckets are deleted from older databases: Double Ratchet session
-	// state, including ephemeral private keys (the ratchet was removed), and
-	// the v1 address book of JSON profiles (v1 identities are not supported).
-	legacyBuckets = [][]byte{[]byte("DoubleRatchetSessions"), []byte("AddressBook")}
+	BucketAddressBook = []byte("AddressBook")
 )
 
 func OpenSessionStore(privateFolderPath string, localMasterKey []byte) (*SessionStore, error) {
@@ -45,13 +40,6 @@ func OpenSessionStore(privateFolderPath string, localMasterKey []byte) (*Session
 	}
 
 	err = db.Update(func(tx *bbolt.Tx) error {
-		for _, name := range legacyBuckets {
-			if tx.Bucket(name) != nil {
-				if err := tx.DeleteBucket(name); err != nil {
-					return err
-				}
-			}
-		}
 		if _, err := tx.CreateBucketIfNotExists(BucketReplayCache); err != nil {
 			return err
 		}

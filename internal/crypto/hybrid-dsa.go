@@ -75,24 +75,6 @@ func (h *hybridDSAAdapter) Verify(pubKey, message, signature []byte) bool {
 	return h.verify(pubKey, h.boundMessage(message), signature)
 }
 
-// verifyLegacy checks a signature made before hybrid signatures were domain
-// separated, when both halves signed message itself.
-func (h *hybridDSAAdapter) verifyLegacy(pubKey, message, signature []byte) bool {
-	return h.verify(pubKey, message, signature)
-}
-
-// VerifyLegacy verifies a signature in the form PQPG wrote before hybrid
-// signatures were domain separated (envelopes v1/v2, detached signatures
-// without a version). For non-hybrid schemes, whose signatures did not
-// change, it is dsa.Verify. Use it only for files whose format version says
-// they predate the change: a current signature does not verify with it.
-func VerifyLegacy(dsa DSA, pubKey, message, signature []byte) bool {
-	if h, ok := dsa.(*hybridDSAAdapter); ok {
-		return h.verifyLegacy(pubKey, message, signature)
-	}
-	return dsa.Verify(pubKey, message, signature)
-}
-
 func (h *hybridDSAAdapter) sign(privKey, message []byte) ([]byte, error) {
 	_, eccPrivLen, _ := h.getECCLengths()
 	if len(privKey) < eccPrivLen {

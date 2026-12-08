@@ -58,7 +58,7 @@ func TestVaultV3RejectsTruncation(t *testing.T) {
 		lines := strings.Split(string(vault), "\n")
 		start, end := chunkRange(t, lines, VaultPayloadBoundary, VaultEndBoundary)
 		for name, c := range truncations(lines, start, end) {
-			if got, _, err := openVault(alice, []byte(strings.Join(c, "\n"))); err == nil || len(got) != 0 {
+			if got, err := openVault(alice, []byte(strings.Join(c, "\n"))); err == nil || len(got) != 0 {
 				t.Errorf("size %d, truncated %s: err=%v, %d bytes", size, name, err, len(got))
 			}
 		}
@@ -91,11 +91,11 @@ func TestVaultV3AuthenticatesHeader(t *testing.T) {
 		"downgrade to v1":           func(h string) string { return strings.Replace(h, `"v":3,`, ``, 1) },
 	} {
 		c := editHeaderLine(t, lines, VaultHeaderBoundary, edit)
-		if got, _, err := openVault(alice, []byte(strings.Join(c, "\n"))); err == nil || len(got) != 0 {
+		if got, err := openVault(alice, []byte(strings.Join(c, "\n"))); err == nil || len(got) != 0 {
 			t.Errorf("%s: err=%v, %d bytes", name, err, len(got))
 		}
 	}
-	if got, _, err := openVault(alice, vault); err != nil || !bytes.Equal(got, data) {
+	if got, err := openVault(alice, vault); err != nil || !bytes.Equal(got, data) {
 		t.Fatalf("unchanged vault: %v", err)
 	}
 }
@@ -145,9 +145,8 @@ func mustB64(t *testing.T, s string) []byte {
 	return b
 }
 
-// TestDetachedSignatureVersions: new signatures carry "v":2 and use the
-// domain-separated hybrid form; relabelling one as version 1 (to have it
-// checked in the legacy form) fails, and so does an unknown version.
+// TestDetachedSignatureVersions: signatures carry "v":2; one without a
+// version or with another version is refused.
 func TestDetachedSignatureVersions(t *testing.T) {
 	bob, bobPub := loadTestIdentity(t, "bob") // hybrid DSA
 	msg := []byte("signed data")
@@ -175,7 +174,7 @@ func TestDetachedSignatureVersions(t *testing.T) {
 		return DetachedHeader + "\n" + base64.StdEncoding.EncodeToString([]byte(edited)) + "\n" + DetachedFooter + "\n"
 	}
 	for name, edit := range map[string]func(string) string{
-		"as version 1":   func(s string) string { return strings.Replace(s, `"v": 2,`, ``, 1) },
+		"no version":     func(s string) string { return strings.Replace(s, `"v": 2,`, ``, 1) },
 		"future version": func(s string) string { return strings.Replace(s, `"v": 2,`, `"v": 3,`, 1) },
 	} {
 		if err := VerifyCleartextStream(bytes.NewReader(msg), relabel(edit), bobPub); err == nil {
@@ -191,8 +190,8 @@ func TestHybridSenderEnvelopeV3(t *testing.T) {
 	bob, bobPub := loadTestIdentity(t, "bob")
 	data := randomBytes(t, 1000)
 	env := sealStateless(t, bob, alicePub, data, "Zstd")
-	got, info, err := openStatelessInfo(newTestStore(t), alice, bobPub, env)
-	if err != nil || info.Version != EnvelopeVersion || !bytes.Equal(got, data) {
-		t.Fatalf("err=%v, version=%d", err, info.Version)
+	got, err := openStateless(newTestStore(t), alice, bobPub, env)
+	if err != nil || !bytes.Equal(got, data) {
+		t.Fatalf("err=%v", err)
 	}
 }

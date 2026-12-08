@@ -13,7 +13,7 @@ import (
 var envelopeXOFs = []string{"SHAKE128", "SHAKE256", "SHA3-256", "SHA3-384", "SHA3-512", "SHA-512",
 	"KangarooTwelve", "Skein-256", "Skein-512", "Skein-1024", "BLAKE3-512"}
 
-// xofOfEmpty is the output an XOF gives with no input: the version 1 payload key.
+// xofOfEmpty is the output an XOF gives with no input (a public constant).
 func xofOfEmpty(t *testing.T, suite string, n int) []byte {
 	t.Helper()
 	x, err := crypto.NewRegistry().GetXOF(suite)
@@ -23,19 +23,19 @@ func xofOfEmpty(t *testing.T, suite string, n int) []byte {
 	return x.Derive(nil, n)
 }
 
-// TestEnvelopeKeysV2 pins the properties the version 1 derivation lacked:
-// both keys depend on the message key, and neither is a public constant.
-func TestEnvelopeKeysV2(t *testing.T) {
+// TestEnvelopeKeys: both keys depend on the message key, and neither is a
+// public constant.
+func TestEnvelopeKeys(t *testing.T) {
 	mk1 := bytes.Repeat([]byte{1}, XOFDeriveSize)
 	mk2 := bytes.Repeat([]byte{2}, XOFDeriveSize)
 	for _, suite := range envelopeXOFs {
 		for _, keySize := range []int{16, 32, 64, 128} { // Threefish-1024 takes 128
-			h1, p1, err := deriveEnvelopeKeys(EnvelopeVersion, suite, mk1, keySize)
+			h1, p1, err := deriveEnvelopeKeys(suite, mk1, keySize)
 			if err != nil {
 				t.Fatalf("%s: %v", suite, err)
 			}
-			h1b, p1b, _ := deriveEnvelopeKeys(EnvelopeVersion, suite, mk1, keySize)
-			h2, p2, _ := deriveEnvelopeKeys(EnvelopeVersion, suite, mk2, keySize)
+			h1b, p1b, _ := deriveEnvelopeKeys(suite, mk1, keySize)
+			h2, p2, _ := deriveEnvelopeKeys(suite, mk2, keySize)
 			empty := xofOfEmpty(t, suite, keySize)
 
 			switch {
@@ -54,52 +54,29 @@ func TestEnvelopeKeysV2(t *testing.T) {
 	}
 }
 
-// TestEnvelopeKeysV1PayloadKeyIsConstant documents the version 1 flaw that
-// the legacy decode path has to reproduce.
-func TestEnvelopeKeysV1PayloadKeyIsConstant(t *testing.T) {
-	for _, suite := range envelopeXOFs {
-		_, p1, err := deriveEnvelopeKeys(1, suite, bytes.Repeat([]byte{1}, XOFDeriveSize), 32)
-		if err != nil {
-			t.Fatal(err)
-		}
-		_, p2, _ := deriveEnvelopeKeys(1, suite, bytes.Repeat([]byte{2}, XOFDeriveSize), 32)
-		if !bytes.Equal(p1, p2) || !bytes.Equal(p1, xofOfEmpty(t, suite, 32)) {
-			t.Errorf("%s: version 1 payload key is not the expected constant", suite)
-		}
-	}
-	if _, _, err := deriveEnvelopeKeys(EnvelopeVersion+1, "SHAKE256", make([]byte, 64), 32); err == nil {
-		t.Error("unknown version accepted")
-	}
-}
-
-// TestMessageKeyV3BindsCiphertextAndRecipient: from version 3 the message
-// key depends on the KEM ciphertext and the receiver's public key, not only
-// on the shared secret; the field boundaries are unambiguous.
-func TestMessageKeyV3BindsCiphertextAndRecipient(t *testing.T) {
+// TestMessageKeyBindsCiphertextAndRecipient: the message key depends on the
+// KEM ciphertext and the receiver's public key, not only on the shared
+// secret; the field boundaries are unambiguous.
+func TestMessageKeyBindsCiphertextAndRecipient(t *testing.T) {
 	ss, ct, pk := []byte("shared-secret"), []byte("kem-ciphertext"), []byte("receiver-public-key")
-	key := func(version int, ss, ct, pk []byte) []byte {
+	key := func(ss, ct, pk []byte) []byte {
 		t.Helper()
-		k, err := deriveMessageKey(version, "SHAKE256", ss, ct, pk)
+		k, err := deriveMessageKey("SHAKE256", ss, ct, pk)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return k
 	}
-	base := key(EnvelopeVersion, ss, ct, pk)
+	base := key(ss, ct, pk)
 	for name, other := range map[string][]byte{
-		"other ciphertext": key(EnvelopeVersion, ss, []byte("kem-ciphertexT"), pk),
-		"other recipient":  key(EnvelopeVersion, ss, ct, []byte("receiver-public-keY")),
-		"other secret":     key(EnvelopeVersion, []byte("shared-secreT"), ct, pk),
-		"moved boundary":   key(EnvelopeVersion, append(ss, ct[0]), ct[1:], pk),
-		"version 2":        key(2, ss, ct, pk),
+		"other ciphertext": key(ss, []byte("kem-ciphertexT"), pk),
+		"other recipient":  key(ss, ct, []byte("receiver-public-keY")),
+		"other secret":     key([]byte("shared-secreT"), ct, pk),
+		"moved boundary":   key(append(ss, ct[0]), ct[1:], pk),
 	} {
 		if bytes.Equal(base, other) {
 			t.Errorf("%s: same message key", name)
 		}
-	}
-	// Versions 1 and 2 ignore the ciphertext and the key.
-	if !bytes.Equal(key(2, ss, ct, pk), key(2, ss, nil, nil)) || !bytes.Equal(key(1, ss, ct, pk), key(2, ss, nil, nil)) {
-		t.Error("version 1/2 message key changed")
 	}
 }
 
@@ -144,38 +121,8 @@ func TestStatelessWritesCurrentVersion(t *testing.T) {
 			t.Errorf("outer header still carries the ratchet field %q", gone)
 		}
 	}
-	_, info, err := openStatelessInfo(newTestStore(t), bob, alicePub, env)
-	if err != nil || info.Version != EnvelopeVersion {
-		t.Fatalf("open: version %d, err %v", info.Version, err)
-	}
-}
-
-// TestStatelessOpensVersion1Fixtures opens envelopes written by PQPG before
-// the version 2 format (testdata/legacy-v1, see testdata/README.md).
-func TestStatelessOpensVersion1Fixtures(t *testing.T) {
-	_, alicePub := loadTestIdentity(t, "alice")
-	bob, _ := loadTestIdentity(t, "bob")
-	// The first fixture was sealed to Bob's key with other suites than his
-	// profile's, so it opens only with a profile naming those suites.
-	for name, c := range map[string]struct {
-		size      int
-		aead, xof string
-	}{
-		"legacy-v1/stateless-alice-to-bob-aes256gcm-shake256-70000.pqc":   {70000, "AES-256-GCM", "SHAKE256"},
-		"legacy-v1/stateless-alice-to-bob-chacha20-sha3512-zstd-1000.pqc": {1000, "ChaCha20-Poly1305", "SHA3-512"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			got, info, err := openStatelessInfo(newTestStore(t), withSuites(bob, c.aead, c.xof), alicePub, readFixture(t, name))
-			if err != nil {
-				t.Fatalf("open: %v", err)
-			}
-			if info.Version != 1 {
-				t.Errorf("reported version %d, want 1", info.Version)
-			}
-			if !bytes.Equal(got, fixturePlaintext(c.size)) {
-				t.Fatal("plaintext mismatch")
-			}
-		})
+	if _, err := openStateless(newTestStore(t), bob, alicePub, env); err != nil {
+		t.Fatalf("open: %v", err)
 	}
 }
 
@@ -199,13 +146,6 @@ func TestStatelessRejectsVersionChange(t *testing.T) {
 				t.Fatalf("err=%v, %d bytes of output", err, len(got))
 			}
 		})
-	}
-
-	// A v1 fixture cannot be relabelled as v2 either.
-	v1 := readFixture(t, "legacy-v1/stateless-alice-to-bob-aes256gcm-shake256-70000.pqc")
-	relabelled := withOuterHeader(t, v1, func(m map[string]any) { m["v"] = EnvelopeVersion })
-	if got, err := openStateless(newTestStore(t), withSuites(bob, "AES-256-GCM", "SHAKE256"), alicePub, relabelled); err == nil || len(got) != 0 {
-		t.Fatalf("v1 relabelled as v2: err=%v, %d bytes of output", err, len(got))
 	}
 }
 

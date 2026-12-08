@@ -75,9 +75,6 @@ func TestHybridDSADomainSeparation(t *testing.T) {
 			if dsa.Verify(pub, []byte("other"), sig) {
 				t.Fatal("signature verifies another message")
 			}
-			if VerifyLegacy(dsa, pub, msg, sig) {
-				t.Error("current signature verifies as a legacy one")
-			}
 
 			// Stripping: the post-quantum half alone must not verify as a
 			// plain signature over the message under the same PQ key.
@@ -86,34 +83,15 @@ func TestHybridDSADomainSeparation(t *testing.T) {
 				t.Error("stripped PQ half verifies as a plain signature")
 			}
 
-			legacy, err := h.sign(priv, msg)
+			// Both halves over the bare message, without the bound label:
+			// must not verify.
+			unbound, err := h.sign(priv, msg)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !VerifyLegacy(dsa, pub, msg, legacy) {
-				t.Error("legacy signature does not verify with VerifyLegacy")
-			}
-			if dsa.Verify(pub, msg, legacy) {
-				t.Error("legacy signature verifies as a current one")
+			if dsa.Verify(pub, msg, unbound) {
+				t.Error("a signature over the unbound message verifies")
 			}
 		})
-	}
-}
-
-func TestVerifyLegacyIsVerifyForPlainSchemes(t *testing.T) {
-	dsa, err := NewRegistry().GetDSA("ML-DSA-65")
-	if err != nil {
-		t.Fatal(err)
-	}
-	pub, priv, err := dsa.GenerateKeyPair()
-	if err != nil {
-		t.Fatal(err)
-	}
-	sig, err := dsa.Sign(priv, []byte("m"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !VerifyLegacy(dsa, pub, []byte("m"), sig) || VerifyLegacy(dsa, pub, []byte("n"), sig) {
-		t.Error("VerifyLegacy differs from Verify for ML-DSA-65")
 	}
 }

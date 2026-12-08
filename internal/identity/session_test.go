@@ -3,22 +3,15 @@ package identity
 import (
 	"bytes"
 	"errors"
-	"path/filepath"
 	"testing"
-	"time"
-
-	"go.etcd.io/bbolt"
 )
 
 func testMasterKey() []byte { return bytes.Repeat([]byte{0x42}, 32) }
 
-// TestOpenSessionStoreDropsLegacyBuckets checks that opening a database made
-// by an older version removes the Double Ratchet state (which held ephemeral
-// private keys) and the v1 address book, and keeps the v2 address book and
-// the replay cache.
-func TestOpenSessionStoreDropsLegacyBuckets(t *testing.T) {
+// TestSessionStoreReopen: the address book and the replay cache survive
+// closing and reopening the store.
+func TestSessionStoreReopen(t *testing.T) {
 	dir := t.TempDir()
-
 	s, err := OpenSessionStore(dir, testMasterKey())
 	if err != nil {
 		t.Fatal(err)
@@ -31,46 +24,11 @@ func TestOpenSessionStoreDropsLegacyBuckets(t *testing.T) {
 	}
 	s.Close()
 
-	// Add the buckets older versions wrote.
-	db, err := bbolt.Open(filepath.Join(dir, "sessions.db"), 0600, &bbolt.Options{Timeout: time.Second})
-	if err != nil {
-		t.Fatal(err)
-	}
-	err = db.Update(func(tx *bbolt.Tx) error {
-		for _, name := range legacyBuckets {
-			b, err := tx.CreateBucket(name)
-			if err != nil {
-				return err
-			}
-			if err := b.Put([]byte("blinded-contact"), []byte("sealed old state")); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-	db.Close()
-	if err != nil {
-		t.Fatal(err)
-	}
-
 	s, err = OpenSessionStore(dir, testMasterKey())
 	if err != nil {
 		t.Fatalf("reopen: %v", err)
 	}
 	defer s.Close()
-
-	err = s.db.View(func(tx *bbolt.Tx) error {
-		for _, name := range legacyBuckets {
-			if tx.Bucket(name) != nil {
-				t.Errorf("legacy bucket %s still present", name)
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
 	contacts, err := s.ListContacts()
 	if err != nil || len(contacts) != 1 || contacts[0].Name != "erin" {
 		t.Fatalf("address book after reopen: %v, %+v", err, contacts)

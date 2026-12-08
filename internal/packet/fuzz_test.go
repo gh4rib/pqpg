@@ -27,16 +27,13 @@ func FuzzStatelessOpen(f *testing.F) {
 		f.Fatal(err)
 	}
 	f.Add(env.Bytes())
-	f.Add(withOuterHeaderNoT(env.Bytes(), `{"v":2,"outer_xof":"SHAKE256","outer_aead":"AES-256-GCM","outer_nonce":"AA==","is_stateless":true}`))
-	if b, err := os.ReadFile(filepath.Join("testdata", "legacy-v1", "stateless-alice-to-bob-chacha20-sha3512-zstd-1000.pqc")); err == nil {
-		f.Add(b)
-	}
+	f.Add(withOuterHeaderNoT(env.Bytes(), `{"v":3,"outer_xof":"SHAKE256","outer_aead":"AES-256-GCM","outer_nonce":"AA==","is_stateless":true}`))
 	f.Add([]byte(OuterHeaderBoundary + "\n\n"))
 	store := newTestStore(f)
 
 	f.Fuzz(func(t *testing.T, data []byte) {
 		var out bytes.Buffer
-		_, err := StatelessOpen(bytes.NewReader(data), &out, store, bob, alicePub)
+		err := StatelessOpen(bytes.NewReader(data), &out, store, bob, alicePub)
 		if err != nil && out.Len() != 0 {
 			t.Fatalf("error %v with %d bytes of output", err, out.Len())
 		}
@@ -67,7 +64,7 @@ func FuzzVaultOpen(f *testing.F) {
 
 	f.Fuzz(func(t *testing.T, data []byte) {
 		var out bytes.Buffer
-		_, err := VaultOpen(bytes.NewReader(data), &out, alice)
+		err := VaultOpen(bytes.NewReader(data), &out, alice)
 		if err != nil && out.Len() != 0 {
 			t.Fatalf("error %v with %d bytes of output", err, out.Len())
 		}

@@ -16,16 +16,11 @@ import (
 	"golang.org/x/crypto/hkdf"
 )
 
-// VaultMetadata is the cleartext header of a personal vault file.
-//
-// Version 3 (VaultVersion) authenticates the header and the end of the
-// payload: every chunk's associated data is streamAD(domainVaultChunkV3,
-// header). Versions 1 and 2 use no associated data, so their header can be
-// changed and their last chunks cut off unnoticed whenever what is left still
-// ends in valid-looking padding. Version 2 always ends the payload with a
-// chunk that carries the padding. Version 1 files have no "v" field and omit
-// that chunk when the (compressed) data is an exact multiple of ChunkSize;
-// see VaultOpen.
+// VaultMetadata is the cleartext header of a personal vault file. The vault
+// authenticates the header and the end of the payload: every chunk's
+// associated data is streamAD(domainVaultChunk, header), and the payload
+// always ends with a chunk that carries the padding. Version must be
+// VaultVersion: PQPG opens no other vault format.
 type VaultMetadata struct {
 	Version     int    `json:"v,omitempty"`
 	AEADSuite   string `json:"aead_suite"`
@@ -35,27 +30,12 @@ type VaultMetadata struct {
 	Salt        []byte `json:"salt"`
 }
 
-// VaultVersion is the vault format VaultSeal writes.
+// VaultVersion is the only vault format VaultSeal writes and VaultOpen
+// opens.
 const VaultVersion = 3
 
-// domainVaultChunkV3 labels the chunk associated data of vault version 3.
-const domainVaultChunkV3 = "PQPG-Vault-v3-Chunk"
-
-// VaultInfo describes a vault that VaultOpen opened.
-type VaultInfo struct {
-	// Version is the vault format version.
-	Version int
-	// RecoveredEnd is set for a version 1 vault whose data was an exact
-	// multiple of ChunkSize. PQPG before version 2 cut a few bytes off the
-	// end of such vaults when opening them; VaultOpen now returns the whole
-	// last chunk.
-	RecoveredEnd bool
-	// AmbiguousEnd is set for a version 1 vault whose last chunk is exactly
-	// ChunkSize long and ends in bytes that look like valid padding. The
-	// padding is removed, but if the data was an exact multiple of ChunkSize
-	// those bytes were data (about 1 in 16 such vaults).
-	AmbiguousEnd bool
-}
+// domainVaultChunk labels the chunk associated data of the vault format.
+const domainVaultChunk = "PQPG-Vault-v3-Chunk"
 
 // deriveVaultKey expands the identity's KEM private key and the vault's salt
 // into a requiredLen-byte vault key with HKDF-SHA-512 (so even 160-byte
@@ -115,7 +95,7 @@ func VaultSeal(in io.Reader, out io.Writer, myKr *identity.Keyring, compression 
 		return err
 	}
 
-	if err := sealChunks(compressed, out, aead, vaultKey, baseNonce, streamAD(domainVaultChunkV3, metaBytes), nil); err != nil {
+	if err := sealChunks(compressed, out, aead, vaultKey, baseNonce, streamAD(domainVaultChunk, metaBytes), nil); err != nil {
 		return err
 	}
 	_, err = fmt.Fprintf(out, "%s\n", VaultEndBoundary)
@@ -126,73 +106,53 @@ func VaultSeal(in io.Reader, out io.Writer, myKr *identity.Keyring, compression 
 // out. The vault must name myKr's own AEAD and XOF suites. Output is written
 // only after every chunk has authenticated and the data has decompressed;
 // until then it is held in an encrypted spool.
-func VaultOpen(in io.Reader, out io.Writer, myKr *identity.Keyring) (info VaultInfo, err error) {
+func VaultOpen(in io.Reader, out io.Writer, myKr *identity.Keyring) error {
 	registry := crypto.NewRegistry()
 	reader := bufio.NewReader(in)
 
 	if err := skipToLine(reader, VaultHeaderBoundary); err != nil {
-		return info, err
+		return err
 	}
 	metaBytes, err := readBase64Line(reader, maxHeaderLine, "vault header")
 	if err != nil {
-		return info, err
+		return err
 	}
 	var metadata VaultMetadata
 	if err := json.Unmarshal(metaBytes, &metadata); err != nil {
-		return info, fmt.Errorf("invalid vault header: %w", err)
+		return fmt.Errorf("invalid vault header: %w", err)
 	}
 
-	var ad chunkADFunc
-	switch metadata.Version {
-	case 0:
-		info.Version = 1
-	case 2:
-		info.Version = 2
-	case VaultVersion:
-		info.Version = VaultVersion
-		ad = streamAD(domainVaultChunkV3, metaBytes)
-	default:
-		return info, fmt.Errorf("unsupported vault version %d", metadata.Version)
+	if metadata.Version != VaultVersion {
+		return fmt.Errorf("unsupported vault (version %d): PQPG opens only version %d", metadata.Version, VaultVersion)
 	}
 
 	// VaultSeal uses the identity's own suites; a vault naming others was
 	// not sealed by this identity, or its header was changed.
 	if metadata.AEADSuite != myKr.Profile.AEADSuite || metadata.XOFSuite != myKr.Profile.XOFSuite {
-		return info, fmt.Errorf("vault uses %s / %s, but your profile uses %s / %s",
+		return fmt.Errorf("vault uses %s / %s, but your profile uses %s / %s",
 			metadata.AEADSuite, metadata.XOFSuite, myKr.Profile.AEADSuite, myKr.Profile.XOFSuite)
 	}
 	if err := checkCompression(metadata.Compression); err != nil {
-		return info, err
+		return err
 	}
 
 	if err := expectLine(reader, VaultPayloadBoundary); err != nil {
-		return info, err
+		return err
 	}
 
 	aead, err := registry.GetAEAD(metadata.AEADSuite)
 	if err != nil {
-		return info, err
+		return err
 	}
 	vaultKey, err := deriveVaultKey(myKr.KEMPrivKey, metadata.Salt, aead.KeySize())
 	if err != nil {
-		return info, err
+		return err
 	}
 	defer crypto.Wipe(vaultKey) // HYGIENE
 
 	finish := func(last []byte) ([]byte, error) {
 		data, ok := stripFinalPadding(last)
-		switch {
-		case info.Version == 1 && len(last) == ChunkSize && !ok:
-			// Version 1 wrote no padding chunk after a full last
-			// chunk: it is all data.
-			info.RecoveredEnd = true
-			return last, nil
-		case info.Version == 1 && len(last) == ChunkSize:
-			info.AmbiguousEnd = true
-		case info.Version == 1 && last == nil:
-			// A version 1 vault of empty data has no chunks.
-			return nil, nil
-		case !ok:
+		if !ok {
 			return nil, errors.New("corrupt vault: invalid final padding")
 		}
 		return data, nil
@@ -200,14 +160,11 @@ func VaultOpen(in io.Reader, out io.Writer, myKr *identity.Keyring) (info VaultI
 
 	payload, err := spool.New()
 	if err != nil {
-		return info, err
+		return err
 	}
 	defer payload.Close()
-	if err := openChunks(reader, VaultEndBoundary, aead, vaultKey, metadata.Nonce, ad, nil, finish, payload); err != nil {
-		return VaultInfo{Version: info.Version}, err
+	if err := openChunks(reader, VaultEndBoundary, aead, vaultKey, metadata.Nonce, streamAD(domainVaultChunk, metaBytes), nil, finish, payload); err != nil {
+		return err
 	}
-	if err := release(metadata.Compression, payload, out, nil); err != nil {
-		return info, err
-	}
-	return info, nil
+	return release(metadata.Compression, payload, out, nil)
 }

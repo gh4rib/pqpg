@@ -1,7 +1,6 @@
 package identity
 
 import (
-	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"os"
@@ -10,22 +9,6 @@ import (
 )
 
 const canaryPass = "canary-test-passphrase"
-
-// writeLegacyCanary writes a canary the way versions before the random salt
-// did: fixed salt, no salt header.
-func writeLegacyCanary(t *testing.T, path string, data map[string]uint64) {
-	t.Helper()
-	gcm, err := canaryKey(canaryPass, legacyCanarySalt)
-	if err != nil {
-		t.Fatal(err)
-	}
-	plaintext, _ := json.Marshal(data)
-	nonce := make([]byte, gcm.NonceSize())
-	armored := pem.EncodeToMemory(&pem.Block{Type: canaryPEMType, Bytes: gcm.Seal(nonce, nonce, plaintext, nil)})
-	if err := os.WriteFile(path, armored, 0600); err != nil {
-		t.Fatal(err)
-	}
-}
 
 func TestCanaryCheckAndCommit(t *testing.T) {
 	paths := CanaryPaths(t.TempDir(), filepath.Join(t.TempDir(), "state"), "FP")
@@ -87,27 +70,11 @@ func TestCanaryUsesHighestCopy(t *testing.T) {
 	}
 }
 
-func TestCanaryReadsLegacyFormat(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, canaryFileName)
-	writeLegacyCanary(t, path, map[string]uint64{"FP": 9})
-	paths := []string{path}
-	if err := CheckCounter("FP", 8, canaryPass, paths); !errors.Is(err, ErrRollback) {
-		t.Fatalf("legacy canary: %v, want ErrRollback", err)
-	}
-	if err := CommitCounter("FP", 10, canaryPass, paths); err != nil {
-		t.Fatal(err)
-	}
-	b, _ := os.ReadFile(path)
-	if block, _ := pem.Decode(b); block == nil || block.Headers[canarySaltField] == "" {
-		t.Fatal("rewritten canary has no random salt")
-	}
-}
-
 func TestCanaryCorruptionIsAnError(t *testing.T) {
 	cases := map[string][]byte{
 		"not PEM":   []byte("garbage"),
 		"wrong PEM": pem.EncodeToMemory(&pem.Block{Type: "SOMETHING ELSE", Bytes: []byte{1, 2, 3}}),
+		"no salt":   pem.EncodeToMemory(&pem.Block{Type: canaryPEMType, Bytes: make([]byte, 64)}),
 		"bad salt":  pem.EncodeToMemory(&pem.Block{Type: canaryPEMType, Headers: map[string]string{canarySaltField: "zz"}, Bytes: make([]byte, 40)}),
 		"truncated": pem.EncodeToMemory(&pem.Block{Type: canaryPEMType, Headers: map[string]string{canarySaltField: "00"}, Bytes: []byte{1}}),
 	}

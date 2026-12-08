@@ -281,9 +281,9 @@ func TestStatefulRejectsWrongPassphraseAndStatelessKeys(t *testing.T) {
 		t.Error("wrong passphrase accepted")
 	}
 
-	// alice uses ML-DSA; copy her so the lock file is not created in testdata.
+	// alice uses ML-DSA; copy her so the lock file stays out of the shared folder.
 	priv := t.TempDir()
-	copyDir(t, filepath.Join(testIdentityDir("alice"), "private"), priv)
+	copyDir(t, filepath.Join(testIdentityDir(t, "alice"), "private"), priv)
 	if _, err := SignStatefulDetached(bytes.NewReader([]byte("x")), priv, testPassphrase, StatefulSignOptions{}); err == nil {
 		t.Error("a stateless identity signed through the stateful path")
 	}

@@ -28,7 +28,7 @@ func TestVaultHeaderCannotCrashDecompression(t *testing.T) {
 	for name, meta := range cases {
 		t.Run(name, func(t *testing.T) {
 			vault := VaultHeaderBoundary + "\n" + b64(meta) + "\n" + VaultPayloadBoundary + "\n" + b64("chunk") + "\n" + VaultEndBoundary + "\n"
-			if _, _, err := openVault(alice, []byte(vault)); err == nil {
+			if _, err := openVault(alice, []byte(vault)); err == nil {
 				t.Fatal("malformed vault opened")
 			}
 		})
@@ -39,7 +39,7 @@ func TestVaultHeaderCannotCrashDecompression(t *testing.T) {
 	lines := strings.Split(string(sealed), "\n")
 	i := envelopeLine(t, lines, VaultHeaderBoundary, 0)
 	lines[i] = retagCompression(t, lines[i], "Gzip")
-	if got, _, err := openVault(alice, []byte(strings.Join(lines, "\n"))); err == nil || len(got) != 0 {
+	if got, err := openVault(alice, []byte(strings.Join(lines, "\n"))); err == nil || len(got) != 0 {
 		t.Fatalf("compression flipped to Gzip: err=%v, %d bytes", err, len(got))
 	}
 }

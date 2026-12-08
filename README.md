@@ -24,16 +24,18 @@ PQPG operates as a **One-Shot Encrypted & Signed File Transfer (sealed sender, n
 
 ## File Format Versions
 
-| Format | Current | Older files |
-| --- | --- | --- |
-| File transfer envelope (`.pqc`) | v3: the message key also covers the KEM ciphertext and the recipient's public key, and hybrid signatures are domain separated | v2 files open normally. v1 files still open, with a warning: v1 encrypted the payload with a fixed key anyone can compute (the XOF of an empty string), so treat the contents of any v1 file as exposed. The sender's signature still holds. |
-| Personal vault | v3: every chunk authenticates the header, its position and whether it is the last one, so a changed header or a vault with chunks cut off the end is refused | v1 and v2 vaults still open, without those checks. v1 also left out the padding chunk when the (compressed) data was an exact multiple of 64 KiB, and older PQPG then cut bytes off the end on opening. PQPG now restores the full data, and warns in the rare case (about 1 in 16 such vaults) where it cannot tell. |
-| Shared vault | v2: same header and end authentication as vault v3, and a domain-separated key | v1 shared vaults still open, without those checks. |
-| Detached signature | v2 (`"v":2`): hybrid signatures are domain separated, so neither half is a valid signature on its own | Signatures without a version still verify. |
+| Format | Version |
+| --- | --- |
+| File transfer envelope (`.pqc`) | v3: the message key covers the KEM shared secret, the KEM ciphertext and the recipient's public key, and hybrid signatures are domain separated |
+| Personal vault | v3: every chunk authenticates the header, its position and whether it is the last one, so a changed header or a vault with chunks cut off the end is refused |
+| Shared vault | v2: same header and end authentication as the personal vault, and a domain-separated key. v1 shared vaults still open, without those checks. |
+| Detached signature | v2 (`"v":2`): hybrid signatures are domain separated, so neither half is a valid signature on its own |
+
+PQPG opens only these versions. Files written before key format v2 (older envelopes, vaults and detached signatures) are refused: they could only be opened with v1 identities, which PQPG no longer reads.
 
 When opening, PQPG holds decrypted data in a temporary file encrypted under a random key that exists only in memory, and writes the output only after everything has been verified. An envelope is decompressed only after the sender's signature checks out, and its message ID enters the replay cache only then. Output files never overwrite an existing file: PQPG picks `name (1)`, `name (2)`, and so on.
 
-The Double Ratchet messaging mode has been removed. Its messages can no longer be opened, and opening an older `sessions.db` deletes the stored ratchet state. The address book and replay cache in `sessions.db` are kept.
+The Double Ratchet messaging mode has been removed.
 
 ---
 

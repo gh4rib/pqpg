@@ -54,7 +54,7 @@ func statelessSeal(in io.Reader, out io.Writer, myKr *identity.Keyring, receiver
 	}
 	defer crypto.Wipe(ss) // HYGIENE
 
-	messageKey, err := deriveMessageKey(EnvelopeVersion, receiverProf.XOFSuite, ss, ct, receiverProf.KEMPubKey)
+	messageKey, err := deriveMessageKey(receiverProf.XOFSuite, ss, ct, receiverProf.KEMPubKey)
 	if err != nil {
 		return err
 	}
@@ -65,7 +65,7 @@ func statelessSeal(in io.Reader, out io.Writer, myKr *identity.Keyring, receiver
 		return err
 	}
 
-	headerKey, payloadKey, err := deriveEnvelopeKeys(EnvelopeVersion, receiverProf.XOFSuite, messageKey, aead.KeySize())
+	headerKey, payloadKey, err := deriveEnvelopeKeys(receiverProf.XOFSuite, messageKey, aead.KeySize())
 	if err != nil {
 		return err
 	}
@@ -130,7 +130,7 @@ func statelessSeal(in io.Reader, out io.Writer, myKr *identity.Keyring, receiver
 	if err != nil {
 		return err
 	}
-	fiatShamirXOF.Write([]byte(signatureLabel(EnvelopeVersion)))
+	fiatShamirXOF.Write([]byte(domainSignature))
 	fiatShamirXOF.Write(outerBytes)
 	fiatShamirXOF.Write(innerCiphertext)
 
@@ -158,14 +158,6 @@ func statelessSeal(in io.Reader, out io.Writer, myKr *identity.Keyring, receiver
 	return err
 }
 
-// OpenInfo describes an envelope that StatelessOpen opened.
-type OpenInfo struct {
-	// Version is the envelope format version. Version 1 envelopes used a
-	// constant payload key (see deriveEnvelopeKeys): their contents must be
-	// treated as exposed to anyone who saw the file.
-	Version int
-}
-
 // StatelessOpen decrypts and verifies an envelope from senderProf to
 // receiverKr and writes the plaintext to out.
 //
@@ -179,157 +171,142 @@ type OpenInfo struct {
 // damaged copy of an envelope cannot block the real one. Nothing is written
 // to out unless StatelessOpen returns nil, except when writing to out itself
 // fails; callers must still discard out on any error.
-func StatelessOpen(in io.Reader, out io.Writer, sessionStore *identity.SessionStore, receiverKr *identity.Keyring, senderProf *identity.Profile) (info OpenInfo, err error) {
+func StatelessOpen(in io.Reader, out io.Writer, sessionStore *identity.SessionStore, receiverKr *identity.Keyring, senderProf *identity.Profile) error {
 	registry := crypto.NewRegistry()
 	reader := bufio.NewReader(in)
 
 	if err := skipToLine(reader, OuterHeaderBoundary); err != nil {
-		return info, err
+		return err
 	}
 	outerBytes, err := readBase64Line(reader, maxHeaderLine, "outer header")
 	if err != nil {
-		return info, err
+		return err
 	}
 	var outer OuterMetadata
 	if err := json.Unmarshal(outerBytes, &outer); err != nil {
-		return info, fmt.Errorf("invalid outer header: %w", err)
+		return fmt.Errorf("invalid outer header: %w", err)
 	}
 
-	// Version 1 envelopes have no "v" field. Version 1 Double Ratchet
-	// envelopes (is_stateless false) are no longer supported.
-	version := outer.Version
-	if version == 0 {
-		version = 1
-		if !outer.IsStateless {
-			return info, errors.New("unsupported envelope: this is a Double Ratchet message, and Double Ratchet support was removed")
-		}
+	if outer.Version != EnvelopeVersion || !outer.IsStateless {
+		return fmt.Errorf("unsupported envelope (version %d): PQPG opens only version %d", outer.Version, EnvelopeVersion)
 	}
-	if version < 1 || version > EnvelopeVersion {
-		return info, fmt.Errorf("unsupported envelope version %d", version)
-	}
-	info.Version = version
 
 	// The sender encrypts with the receiver's profile suites, so an envelope
 	// naming others was not made for this identity (or was altered).
 	if outer.OuterAEADSuite != receiverKr.Profile.AEADSuite || outer.OuterXOFSuite != receiverKr.Profile.XOFSuite {
-		return info, fmt.Errorf("envelope uses %s / %s, but your profile uses %s / %s",
+		return fmt.Errorf("envelope uses %s / %s, but your profile uses %s / %s",
 			outer.OuterAEADSuite, outer.OuterXOFSuite, receiverKr.Profile.AEADSuite, receiverKr.Profile.XOFSuite)
 	}
 
 	if err := sessionStore.CheckMessage(outer.MessageID); err != nil {
-		return info, err
+		return err
 	}
 
 	expectedHint, err := deriveKeyHint(receiverKr.Profile.KEMPubKey, outer.OuterXOFSuite)
 	if err != nil {
-		return info, err
+		return err
 	}
 	if subtle.ConstantTimeCompare(outer.TargetKeyHint, expectedHint) != 1 {
-		return info, errors.New("CRITICAL: Envelope targets an unknown or expired public key. Are you trying to open a file sent to someone else?")
+		return errors.New("CRITICAL: Envelope targets an unknown or expired public key. Are you trying to open a file sent to someone else?")
 	}
 
 	if err := expectLine(reader, InnerHeaderBoundary); err != nil {
-		return info, err
+		return err
 	}
 	innerCiphertext, err := readBase64Line(reader, maxHeaderLine, "inner header")
 	if err != nil {
-		return info, err
+		return err
 	}
 
 	kem, err := registry.GetKEM(receiverKr.Profile.KEMSuite)
 	if err != nil {
-		return info, err
+		return err
 	}
 	ss, err := kem.Decapsulate(outer.KEMCiphertext, receiverKr.KEMPrivKey)
 	if err != nil {
-		return info, errors.New("decapsulation failed: possible tampering")
+		return errors.New("decapsulation failed: possible tampering")
 	}
 	defer crypto.Wipe(ss)
 
-	messageKey, err := deriveMessageKey(version, outer.OuterXOFSuite, ss, outer.KEMCiphertext, receiverKr.Profile.KEMPubKey)
+	messageKey, err := deriveMessageKey(outer.OuterXOFSuite, ss, outer.KEMCiphertext, receiverKr.Profile.KEMPubKey)
 	if err != nil {
-		return info, err
+		return err
 	}
 	defer crypto.Wipe(messageKey)
 
 	aead, err := registry.GetAEAD(outer.OuterAEADSuite)
 	if err != nil {
-		return info, err
+		return err
 	}
-	headerKey, payloadKey, err := deriveEnvelopeKeys(version, outer.OuterXOFSuite, messageKey, aead.KeySize())
+	headerKey, payloadKey, err := deriveEnvelopeKeys(outer.OuterXOFSuite, messageKey, aead.KeySize())
 	if err != nil {
-		return info, err
+		return err
 	}
 	defer crypto.Wipe(headerKey)
 	defer crypto.Wipe(payloadKey)
 
 	innerPadded, err := aead.Open(headerKey, outer.OuterNonce, innerCiphertext, outerBytes)
 	if err != nil {
-		return info, errors.New("CRITICAL: Sealed Sender Authentication Failed. Envelope tampered")
+		return errors.New("CRITICAL: Sealed Sender Authentication Failed. Envelope tampered")
 	}
 	innerJSON, err := unpadInnerHeader(innerPadded)
 	if err != nil {
-		return info, err
+		return err
 	}
 	var inner InnerMetadata
 	if err := json.Unmarshal(innerJSON, &inner); err != nil {
-		return info, err
+		return err
 	}
 
 	if inner.SenderName != senderProf.Name {
-		return info, fmt.Errorf("CRITICAL: Identity mismatch. Envelope sealed by '%s', but evaluated against '%s'", inner.SenderName, senderProf.Name)
+		return fmt.Errorf("CRITICAL: Identity mismatch. Envelope sealed by '%s', but evaluated against '%s'", inner.SenderName, senderProf.Name)
 	}
 	// The signature is checked with the sender's own profile suite; an
 	// envelope naming another one is refused rather than verified with it.
 	if inner.DSASuite != senderProf.DSASuite {
-		return info, fmt.Errorf("envelope names signature suite %q, but the sender's profile uses %q", inner.DSASuite, senderProf.DSASuite)
+		return fmt.Errorf("envelope names signature suite %q, but the sender's profile uses %q", inner.DSASuite, senderProf.DSASuite)
 	}
 	if err := checkCompression(inner.Compression); err != nil {
-		return info, err
+		return err
 	}
 	dsa, err := registry.GetDSA(senderProf.DSASuite)
 	if err != nil {
-		return info, fmt.Errorf("the sender's profile cannot sign envelopes: %w", err)
+		return fmt.Errorf("the sender's profile cannot sign envelopes: %w", err)
 	}
 
 	if err := expectLine(reader, PayloadBoundary); err != nil {
-		return info, err
+		return err
 	}
 
 	fiatShamirXOF, err := registry.GetXOF(outer.OuterXOFSuite)
 	if err != nil {
-		return info, err
+		return err
 	}
-	fiatShamirXOF.Write([]byte(signatureLabel(version)))
+	fiatShamirXOF.Write([]byte(domainSignature))
 	fiatShamirXOF.Write(outerBytes)
 	fiatShamirXOF.Write(innerCiphertext)
 
 	payload, err := spool.New()
 	if err != nil {
-		return info, err
+		return err
 	}
 	defer payload.Close()
 
 	onCT := func(c []byte) { fiatShamirXOF.Write(c) }
 	if err := openChunks(reader, SignatureBoundary, aead, payloadKey, inner.InnerNonce, nil, onCT, stripPadding, payload); err != nil {
-		return info, err
+		return err
 	}
 
 	signature, err := readBase64Line(reader, maxHeaderLine, "signature")
 	if err != nil {
-		return info, err
+		return err
 	}
 	digest := fiatShamirXOF.Derive(nil, XOFDeriveSize)
-	// Before version 3, hybrid signatures were not domain separated.
-	verify := dsa.Verify
-	if version < 3 {
-		verify = func(pub, msg, sig []byte) bool { return crypto.VerifyLegacy(dsa, pub, msg, sig) }
-	}
-	if !verify(senderProf.DSAPubKey, digest, signature) {
-		return info, errors.New("CRITICAL ALARM: FIAT-SHAMIR BINDING TAMPERED")
+	if !dsa.Verify(senderProf.DSAPubKey, digest, signature) {
+		return errors.New("CRITICAL ALARM: FIAT-SHAMIR BINDING TAMPERED")
 	}
 
 	// Verified. Decompress, record the message ID, then release.
 	record := func() error { return sessionStore.RecordMessage(outer.MessageID) }
-	return info, release(inner.Compression, payload, out, record)
+	return release(inner.Compression, payload, out, record)
 }

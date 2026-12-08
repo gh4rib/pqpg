@@ -14,11 +14,9 @@ import (
 )
 
 // DetachedSignature is the JSON inside an armored detached signature.
-//
-// Version 2 (DetachedVersion) marks signatures made after hybrid signature
-// schemes were domain separated (see crypto.VerifyLegacy). Signatures with no
-// "v" field are version 1. Stateful (LMS/XMSS) signatures carry no version:
-// those schemes did not change.
+// Stateless signatures carry Version DetachedVersion, the only version
+// VerifyCleartextStream accepts. Stateful (LMS/XMSS) signatures carry no
+// version.
 type DetachedSignature struct {
 	Version    int    `json:"v,omitempty"`
 	SenderName string `json:"sender_name"`
@@ -28,7 +26,8 @@ type DetachedSignature struct {
 	Signature  []byte `json:"signature"`
 }
 
-// DetachedVersion is the detached signature format SignCleartextStream writes.
+// DetachedVersion is the only detached signature format SignCleartextStream
+// writes and VerifyCleartextStream accepts.
 const DetachedVersion = 2
 
 // SignCleartextStream hashes in with hashSuite (domain separated) and signs
@@ -121,14 +120,17 @@ func parseDetachedArmor(armoredSig string, senderProf *identity.Profile) (Detach
 }
 
 // VerifyCleartextStream checks in against an armored detached signature by
-// senderProf. The signature must name senderProf's DSA suite. Version 1
-// signatures (no "v") are checked in their legacy form.
+// senderProf. The signature must be version DetachedVersion and name
+// senderProf's DSA suite.
 func VerifyCleartextStream(in io.Reader, armoredSig string, senderProf *identity.Profile) error {
 	registry := crypto.NewRegistry()
 
 	sigStruct, err := parseDetachedArmor(armoredSig, senderProf)
 	if err != nil {
 		return err
+	}
+	if sigStruct.Version != DetachedVersion {
+		return fmt.Errorf("unsupported detached signature (version %d): PQPG accepts only version %d", sigStruct.Version, DetachedVersion)
 	}
 
 	hasher, err := registry.GetXOF(sigStruct.HashSuite)
@@ -150,16 +152,7 @@ func VerifyCleartextStream(in io.Reader, armoredSig string, senderProf *identity
 		return err
 	}
 
-	var valid bool
-	switch sigStruct.Version {
-	case 0: // version 1: hybrid signatures were not domain separated
-		valid = crypto.VerifyLegacy(dsa, senderProf.DSAPubKey, digest, sigStruct.Signature)
-	case DetachedVersion:
-		valid = dsa.Verify(senderProf.DSAPubKey, digest, sigStruct.Signature)
-	default:
-		return fmt.Errorf("unsupported detached signature version %d", sigStruct.Version)
-	}
-	if !valid {
+	if !dsa.Verify(senderProf.DSAPubKey, digest, sigStruct.Signature) {
 		return errors.New("CRITICAL: FILE TAMPERED OR CORRUPTED. SIGNATURE INVALID")
 	}
 

@@ -95,7 +95,7 @@ func TestParsersRejectHugeLines(t *testing.T) {
 	vault := sealVault(t, alice, []byte("x"), "None")
 	i := bytes.Index(vault, []byte(VaultPayloadBoundary+"\n")) + len(VaultPayloadBoundary) + 1
 	bad := append(append(append([]byte(nil), vault[:i]...), strings.Repeat("A", maxChunkLine+4)+"\n"...), vault[i:]...)
-	if _, _, err := openVault(alice, bad); !errors.Is(err, errLineTooLong) {
+	if _, err := openVault(alice, bad); !errors.Is(err, errLineTooLong) {
 		t.Errorf("vault with a huge chunk line: %v, want errLineTooLong", err)
 	}
 }
@@ -103,67 +103,10 @@ func TestParsersRejectHugeLines(t *testing.T) {
 func TestVaultRejectsOtherSuites(t *testing.T) {
 	alice, _ := loadTestIdentity(t, "alice")
 	vault := sealVault(t, alice, []byte("data"), "None")
-	if _, _, err := openVault(withSuites(alice, "ChaCha20-Poly1305", alice.Profile.XOFSuite), vault); err == nil {
+	if _, err := openVault(withSuites(alice, "ChaCha20-Poly1305", alice.Profile.XOFSuite), vault); err == nil {
 		t.Error("vault opened by a profile with another AEAD")
 	}
-	if _, _, err := openVault(withSuites(alice, alice.Profile.AEADSuite, "SHA3-512"), vault); err == nil {
+	if _, err := openVault(withSuites(alice, alice.Profile.AEADSuite, "SHA3-512"), vault); err == nil {
 		t.Error("vault opened by a profile with another XOF")
-	}
-}
-
-// TestOpensVersion2Fixtures opens files written by the previous formats
-// (envelope v2, vault v2, shared vault v1, detached signature v1; see
-// testdata/README.md). Bob's identity uses a hybrid signature, so his files
-// also check the legacy hybrid signature path.
-func TestOpensVersion2Fixtures(t *testing.T) {
-	alice, alicePub := loadTestIdentity(t, "alice")
-	bob, bobPub := loadTestIdentity(t, "bob")
-
-	for _, c := range []struct {
-		file    string
-		me      *identity.Keyring
-		from    *identity.Profile
-		size    int
-		version int
-	}{
-		{"stateless-alice-to-bob-none-70000.pqc", bob, alicePub, 70000, 2},
-		{"stateless-bob-to-alice-zstd-1000.pqc", alice, bobPub, 1000, 2},
-	} {
-		got, info, err := openStatelessInfo(newTestStore(t), c.me, c.from, readFixture(t, "legacy-v2/"+c.file))
-		if err != nil || info.Version != c.version || !bytes.Equal(got, fixturePlaintext(c.size)) {
-			t.Errorf("%s: err=%v, version=%d, plaintext ok=%v", c.file, err, info.Version, bytes.Equal(got, fixturePlaintext(c.size)))
-		}
-	}
-
-	for _, c := range []struct {
-		file string
-		me   *identity.Keyring
-		size int
-	}{
-		{"vault-alice-none-0.vault", alice, 0},
-		{"vault-alice-none-65536.vault", alice, 65536},
-		{"vault-bob-gzip-5000.vault", bob, 5000},
-	} {
-		got, info, err := openVault(c.me, readFixture(t, "legacy-v2/"+c.file))
-		if err != nil || info.Version != 2 || info.RecoveredEnd || info.AmbiguousEnd || !bytes.Equal(got, fixturePlaintext(c.size)) {
-			t.Errorf("%s: err=%v, info=%+v, plaintext ok=%v", c.file, err, info, bytes.Equal(got, fixturePlaintext(c.size)))
-		}
-	}
-
-	shares := strings.Fields(string(readFixture(t, "legacy-v2/shared-aes256gcm-shake256-none-70000.shares")))
-	var out bytes.Buffer
-	err := SharedVaultUnlock(bytes.NewReader(readFixture(t, "legacy-v2/shared-aes256gcm-shake256-none-70000.vault")), &out, shares[1:])
-	if err != nil || !bytes.Equal(out.Bytes(), fixturePlaintext(70000)) {
-		t.Errorf("shared vault v1: err=%v, plaintext ok=%v", err, bytes.Equal(out.Bytes(), fixturePlaintext(70000)))
-	}
-
-	for name, pub := range map[string]*identity.Profile{"alice": alicePub, "bob": bobPub} {
-		sig := string(readFixture(t, "legacy-v2/detached-"+name+"-shake256-1000.sig"))
-		if err := VerifyCleartextStream(bytes.NewReader(fixturePlaintext(1000)), sig, pub); err != nil {
-			t.Errorf("detached signature v1 by %s: %v", name, err)
-		}
-		if err := VerifyCleartextStream(bytes.NewReader(fixturePlaintext(999)), sig, pub); err == nil {
-			t.Errorf("detached signature v1 by %s verified other data", name)
-		}
 	}
 }
