@@ -80,7 +80,9 @@ pqc-messenger/
 │       ├── main.go               # Top-level Subsystem Routing (Core, OQS, OpenPGP)
 │       ├── openpgp-handlers.go   # CLI orchestration for the isolated OpenPGP v6 compartment
 │       ├── identity-handlers.go  # Identity generation for the Core and OQS engines
-│       ├── suite-menu.go         # Suite chooser built from the suite table
+│       ├── menu.go, ui.go        # Menus as tables; unavailable options show the reason
+│       ├── suite-menu.go         # Suite browser and chooser with filters, built from the suite table
+│       ├── key-picker.go         # Picks local identities, marking keys unfit for the operation
 │       ├── oqs-handlers.go       # liboqs diagnostics and the OQS identity entry point
 │       └── *-handlers.go         # Prompts and output only; the work is done in internal/app
 ├── internal/
@@ -199,11 +201,25 @@ Run it with `./pqpg-linux-amd64`.
 
 ## 📖 Usage Manual
 
-Launch the interactive engine by running `./pqpg` in your terminal. You will be prompted to select one of three routing modules:
+Launch the interactive engine by running `./pqpg` in your terminal. The first menu chooses an engine; each entry shows how many suites it offers and how many identities in the current directory use it:
 
-* **Option 1: Core Crypto Engine:** The native, pure-Go/Assembly ecosystem, including the M-of-N Shared Vault (Multi-platform).
-* **Option 2: OQS Extension Engine:** The hardware-accelerated `liboqs` C-FFI pipeline exclusively driving messaging, vaults, and detached signatures (Restricted to Linux/AMD64).
-* **Option 3: OpenPGP PQC Engine:** Standard OpenPGP v6 with RFC 9980 post-quantum keys (see *OpenPGP engine* below).
+* **1: CIRCL/HPQC engine:** the native pure-Go engine, including the M-of-N shared vault (every platform).
+* **2: Open Quantum Safe engine:** the same operations over `liboqs` (Linux). On other platforms the entry is marked unavailable, with the reason.
+* **3: OpenPGP engine:** standard OpenPGP v6 with RFC 9980 post-quantum keys (see *OpenPGP engine* below).
+* **4: Browse all suites** of both native engines, and **5: the cryptographic encyclopedia**.
+
+Menus are built from tables: an option that cannot run here is still listed, marked `[unavailable: reason]` (for example, every operation that unpacks a private key needs `/dev/shm` to be a tmpfs). An operation has the same number in the Core and OQS menus: 1 generate an identity, 2 list identities, 3 browse the engine's suites, 4 import a contact, 5/6 send/receive, 7/8 personal vault, 9/10 shared vault (Core only), 11/12 detached signatures, 13/14 stateful signatures, 15/16 steganography, 98 liboqs diagnostics (OQS only).
+
+**Picking keys:** whenever an operation needs your key or a signer's key, PQPG lists the identities in the `keys_*` folders of the current directory; type a number, or a path to a key folder elsewhere. Keys that cannot do the operation are marked with the reason (a LMS/XMSS key cannot send files, a stateless key cannot make stateful signatures).
+
+**Browsing suites:** the suite browser (engine option 3, main option 4, and the suite choice when generating an identity) opens with the groups and their sizes, then filters with `/` followed by words, all of which must match:
+
+* `/ml-kem-1024 sha3`: words match the KEM, signature, AEAD and hash names, the group and the profile name.
+* `/cat=5`: the NIST category of the suite's weaker half (KEM or signature).
+* `/clean`: suites without warnings; `/standard`: KEM and signature are final standards.
+* `/stateful`, `/stateless`; `/` alone clears the filter, `?` shows this help.
+
+Type a suite ID or profile name to see its components, NIST categories, standardization and warnings (or, when generating an identity, to use it).
 
 ### OpenPGP engine
 
@@ -220,13 +236,13 @@ Passphrases are not shown on screen while you type them (all engines).
 
 ### Application Workflows
 
-Depending on whether you boot into the **Core Engine** or the **OQS Extension Engine**, PQPG routes you through the unified network layers.
+The Core and OQS engines run the same workflows with the same file formats; they differ in the suites offered.
 
 #### 1. Establish an Identity (PKI Setup)
 
-Generate a cryptographic profile from a suite (see [Algorithm and Suite IDs](#algorithm-and-suite-ids)): enter its number or profile name. The **Core Engine** offers suites 1-119, built on CIRCL, hpqc, LMS/XMSS and Falcon, while the **OQS Engine** offers suites 120-239, including candidate algorithms like MAYO, OV, SNOVA, MQOM2, CROSS and HQC. After you choose, PQPG shows each component's NIST category, standardization status and any warnings. "View Local Keyring" shows the suite of each identity. OQS identity profiles use salted FrodoKEM rather than eFrodoKEM, because an identity KEM key is long-lived and receives many ciphertexts.
+Generate a cryptographic profile from a suite (see [Algorithm and Suite IDs](#algorithm-and-suite-ids)): filter the list if you like, then enter its number or profile name. The **Core Engine** offers suites 1-119, built on CIRCL, hpqc, LMS/XMSS and Falcon, while the **OQS Engine** offers suites 120-239, including candidate algorithms like MAYO, OV, SNOVA, MQOM2, CROSS and HQC. After you choose, PQPG shows each component's NIST category, standardization status and any warnings. "List local identities" shows the suite of each identity. PQPG refuses to generate an identity whose `keys_<name>` folder already exists. OQS identity profiles use salted FrodoKEM rather than eFrodoKEM, because an identity KEM key is long-lived and receives many ciphertexts.
 
-#### 2. Encrypted & Signed File Transfer (Options 3 and 4)
+#### 2. Encrypted & Signed File Transfer (Options 5 and 6)
 
 Encrypt a file or a whole directory (bundled into a `.tar.gz` first) for a contact from your address book, and sign it. PQPG recomputes each profile's fingerprint whenever it imports or loads one, and refuses profiles whose stored fingerprint does not match their keys. Compare a contact's fingerprint with them over another channel before importing it. The fingerprint does not cover the profile's AEAD choice. Each file is a one-shot envelope: the engine encapsulates a fresh secret to the recipient's identity KEM key and derives the header and payload keys from it. There is no forward secrecy: anyone who later obtains the recipient's private key can decrypt old files.
 
@@ -250,7 +266,7 @@ The canary is stored twice: `pqpg_system_canary.asc` next to the key, and `$XDG_
 
 ### Advanced Capabilities (Exclusive to Core Engine)
 
-The following feature relies on the `kyber` abstract algebra engine and is accessible strictly through the **Option 1: Core Crypto Engine** menu.
+The following feature relies on the `kyber` abstract algebra engine and is offered only in the **CIRCL/HPQC engine** menu (options 9 and 10).
 
 #### 6. M-of-N Shared Vault (Feldman VSS Threshold)
 
