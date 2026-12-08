@@ -104,8 +104,8 @@ func (p *Profile) VerifyFingerprint() error {
 func GenerateIdentity(name, email, comment, kemSuite, dsaSuite, aeadSuite, xofSuite, outDir, passphrase string) error {
 	registry := crypto.NewRegistry()
 
-	if !registry.ValidateSuite(kemSuite, dsaSuite, aeadSuite, xofSuite) {
-		return fmt.Errorf("invalid or incompatible cryptographic suite parameters")
+	if err := registry.CheckSuite(kemSuite, dsaSuite, aeadSuite, xofSuite); err != nil {
+		return fmt.Errorf("invalid suite: %w", err)
 	}
 
 	kem, err := registry.GetKEM(kemSuite)

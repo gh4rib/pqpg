@@ -1,6 +1,7 @@
 package crypto
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 )
@@ -49,6 +50,9 @@ func (r *Registry) GetKEM(name string) (KEM, error) {
 		if len(parts) == 2 {
 			pqName := parts[0]
 			curve := parts[1]
+			if curve != "X25519" && curve != "X448" {
+				return nil, fmt.Errorf("hybrid KEM %s: unsupported curve %q", name, curve)
+			}
 
 			pqKEM, err := r.GetKEM(pqName)
 			if err != nil {
@@ -83,6 +87,9 @@ func (r *Registry) GetDSA(name string) (DSA, error) {
 		if len(parts) == 2 {
 			pqName := parts[0]
 			curve := parts[1]
+			if curve != "Ed25519" && curve != "Ed448" {
+				return nil, fmt.Errorf("hybrid signature %s: unsupported curve %q", name, curve)
+			}
 
 			pqDSA, err := r.GetDSA(pqName)
 			if err != nil {
@@ -117,22 +124,66 @@ func (r *Registry) GetAEAD(name string) (AEAD, error) {
 	return GetAEAD(name)
 }
 
-func (r *Registry) ValidateSuite(kemSuite, dsaSuite, symSuite, hashSuite string) bool {
+// CheckSuite reports whether four algorithm names can form a new identity.
+// Every name must be in its registry (ids.go) with the right kind, none may
+// be decode-only, and each must build an adapter here. The combination does
+// not have to be a suite from the suite table: tests and older profiles use
+// others.
+func (r *Registry) CheckSuite(kemSuite, dsaSuite, aeadSuite, hashSuite string) error {
+	if err := checkComponents(kemSuite, dsaSuite, aeadSuite, hashSuite); err != nil {
+		return err
+	}
 	if _, err := r.GetXOF(hashSuite); err != nil {
-		return false
+		return err
 	}
 	if _, err := r.GetKEM(kemSuite); err != nil {
-		return false
+		return err
 	}
-	if _, err := r.GetAEAD(symSuite); err != nil {
-		return false
+	if _, err := r.GetAEAD(aeadSuite); err != nil {
+		return err
 	}
+	if info, _ := PubKeyByName(dsaSuite); info.Stateful {
+		_, err := r.GetStatefulDSA(dsaSuite)
+		return err
+	}
+	_, err := r.GetDSA(dsaSuite)
+	return err
+}
 
-	_, errDSA := r.GetDSA(dsaSuite)
-	_, errStateful := r.GetStatefulDSA(dsaSuite)
+// ErrDecodeOnly is returned when a decode-only algorithm is chosen for a new
+// identity.
+var ErrDecodeOnly = errors.New("algorithm is decode-only: it opens existing files but cannot be used for new keys")
 
-	if errDSA != nil && errStateful != nil {
-		return false
+func checkComponents(kem, sig, aead, hash string) error {
+	k, ok := PubKeyByName(kem)
+	if !ok {
+		return fmt.Errorf("unknown KEM %q", kem)
 	}
-	return true
+	if k.Usage()&UsageEncrypt == 0 {
+		return fmt.Errorf("%s is not a KEM", kem)
+	}
+	g, ok := PubKeyByName(sig)
+	if !ok {
+		return fmt.Errorf("unknown signature scheme %q", sig)
+	}
+	if g.Usage()&UsageSign == 0 {
+		return fmt.Errorf("%s is not a signature scheme", sig)
+	}
+	a, ok := AEADByName(aead)
+	if !ok {
+		return fmt.Errorf("unknown AEAD %q", aead)
+	}
+	h, ok := HashByName(hash)
+	if !ok {
+		return fmt.Errorf("unknown hash %q", hash)
+	}
+	for _, c := range []struct {
+		name   string
+		status Status
+	}{{kem, k.Status}, {sig, g.Status}, {aead, a.Status}, {hash, h.Status}} {
+		if c.status == DecodeOnly {
+			return fmt.Errorf("%s: %w", c.name, ErrDecodeOnly)
+		}
+	}
+	return nil
 }
