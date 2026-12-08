@@ -8,7 +8,7 @@ PQPG operates as a **One-Shot Encrypted & Signed File Transfer (sealed sender, n
 
 ## Core Features & Security Guarantees
 
-* **The 120-Suite Universal Hybrid Engines:** Enforces a strict, 100% Hybrid-Only rule across distinct cryptographic profiles. By seamlessly bridging Cloudflare's lattice logic (`circl`), Katzenpost's code-based logic (`hpqc`), and the hardware-accelerated `liboqs` C-FFI pipeline with classical ECC (X25519/X448/Ed25519/Ed448), PQPG guarantees that even if a devastating quantum cryptanalytic breakthrough occurs, your payloads cannot fall below classical baseline security.
+* **239 Numbered Hybrid Suites:** Enforces a strict, 100% Hybrid-Only rule across distinct cryptographic profiles. By seamlessly bridging Cloudflare's lattice logic (`circl`), Katzenpost's code-based logic (`hpqc`), and the hardware-accelerated `liboqs` C-FFI pipeline with classical ECC (X25519/X448/Ed25519/Ed448), PQPG guarantees that even if a devastating quantum cryptanalytic breakthrough occurs, your payloads cannot fall below classical baseline security.
 * **Operational OQS Integration (MPC & Multivariate):** Natively binds experimental `liboqs` algorithms—such as MPC-in-the-head (MQOM, CROSS) and Multivariate Quadratics (MAYO, OV, SNOVA)—into pure Go architectures via strict CGO memory isolation and `SHA3-512` dynamic combiners.
 * **Cross-Library Paranoia Composites:** Dynamically combines entirely different mathematical hardness assumptions from entirely different software libraries. Seamlessly pair a native CGO McEliece-8192 KEM (Code-Based) alongside a Cloudflare Dilithium5 DSA (Lattice-Based) and lock it using a Skein-1024 Wide-Block Cipher.
 * **Encrypted & Signed File Transfer:** One-shot, sealed-sender envelopes. Each file uses direct KEM encapsulation to the recipient's identity key passing through a 64-byte `SHA3-512` Cryptographic Combiner to dynamically derive maximum-entropy keys for massive symmetric ciphers.
@@ -16,7 +16,7 @@ PQPG operates as a **One-Shot Encrypted & Signed File Transfer (sealed sender, n
 * **Unified Wide-Block Architecture (Pure Skein):** Integrates the massive Threefish tweakable block cipher (up to 1024-bit block sizes) with the Skein hash function. This creates an ultra-conservative, unified cryptographic core immune to Grover's algorithm and future classical cryptanalysis, utilizing native Encrypt-then-MAC (EtM) processing for enormous payloads.
 * **Misuse-Resistant & Extended-Nonce AEADs:** The file-transfer and vault formats integrate CAESAR-winning **Deoxys-II**, RFC 8452 **AES-GCM-SIV**, and extended 24-byte nonce stream ciphers (**XChaCha20**, **XAES-GCM**). This mathematically eliminates the risk of nonce-reuse attacks, state-desynchronization leakage, and birthday-bound collisions on massive payloads.
 * **OpenPGP Post-Quantum Engine:** Standard OpenPGP v6 (RFC 9580) with the post-quantum composite algorithms of RFC 9980 (`draft-ietf-openpgp-pqc`), through ProtonMail's `gopenpgp` v3: ML-DSA-65+Ed25519 with ML-KEM-768+X25519, or ML-DSA-87+Ed448 with ML-KEM-1024+X448. Its files interoperate with other implementations of these standards. It accepts only post-quantum keys and keeps its keys separate from the native engines.
-* **Stateful Post-Quantum Root Identities (LMS/XMSS):** Fully supports FIPS 205 Hash-Based Signatures for highly secure, failsafe software release engineering, powered natively by a statically linked Open Quantum Safe (`liboqs`) C library.
+* **Stateful Post-Quantum Root Identities (LMS/XMSS):** Stateful hash-based signatures (RFC 8554 / RFC 8391, NIST SP 800-208) for software release engineering, through `lms-go` and `go-xmssmt`.
 * **Trustless Distributed Vaults:** Implements Feldman’s Verifiable Secret Sharing (VSS) over the Ed25519 scalar field. Generates M-of-N Shamir shares bound to ECC commitments, mathematically proving share validity and preventing malicious dealers from destroying vaults.
 * **Cryptographic Memory Hygiene & Rainbow Table Immunity:** Secures local keyrings using dynamic Argon2id salt rotation to neutralize pre-computed Rainbow Tables. Guarantees that all highly sensitive private key byte-slices (and C-FFI allocated buffers) are explicitly shredded from RAM immediately after cryptographic operations conclude.
 
@@ -43,10 +43,29 @@ The Double Ratchet messaging mode has been removed. Its messages can no longer b
 | --- | --- |
 | **KEM (Key Encapsulation)** | `ML-KEM-768/1024`, `Kyber768/1024`, `FrodoKEM-640/976/1344` (salted; `eFrodoKEM` decode-only), `HQC-128/192/256` (hpqc), `HQC-1/3/5` (liboqs, 2025 spec), `mceliece348864` -> `mceliece8192128f`, `sntrup761`, `NTRU-HPS/HRSS`. `BIKE` keys still decrypt, but new identities cannot use it (liboqs claims only IND-CPA) |
 | **DSA (Stateless Signatures)** | `ML-DSA-65/87`, `Dilithium2/3/5`, `SLH-DSA` (Pure & Pre-hashed), `Falcon-padded-512/1024`, `MAYO`, `OV`, `SNOVA`, `CROSS`, `MQOM2` (incl. level-5 `cat5_gf16_fast_r3/r5`, `cat5_gf16_short_r3/r5`) |
-| **Stateful DSA (FIPS 205)** | `LMS_H5` -> `LMS_H25`, `XMSS`, `XMSSMT` (Via natively linked `liboqs`) |
+| **Stateful DSA (SP 800-208)** | `LMS_H5` -> `LMS_H25` (`lms-go`), `XMSS`, `XMSSMT` (`go-xmssmt`; the `SHAKE256` sets with n = 64 are go-xmssmt parameter sets outside RFC 8391 and SP 800-208) |
 | **Dynamic Combiner Hybrids** | Engine dynamically pairs any lattice, code-based, hash-based, or multivariate algorithm with `X25519`, `X448`, `Ed25519`, or `Ed448` via SHA3-512 blenders |
 | **AEAD (Symmetric Ciphers)** | `AES-256-GCM`, `ChaCha20-Poly1305`, `XAES-256-GCM`, `XChaCha20-Poly1305`, `AES-256-GCM-SIV`, `AES-256-SIV-CMAC`, `Deoxys-II-256-128`, `Ascon-128/128a/80pq`, `Threefish-256/512/1024-EtM`, `Camellia-256-EtM`, `Serpent-256-EtM` |
 | **XOF / Hashing** | `SHAKE128/256`, `SHA3-256/384/512`, `SHA-512`, `KangarooTwelve`, `Skein-256/512/1024`, `BLAKE3-512` |
+
+### Algorithm and Suite IDs
+
+The Core and OQS engines number every algorithm and suite, following the OpenPGP v6 registries (RFC 9580 section 9). The tables are in `internal/crypto/ids_table.go` and `internal/crypto/suites_table.go`.
+
+| Registry | ID size | Entries |
+| --- | --- | --- |
+| Public-key algorithms: KEMs and signature schemes share one numbering, and each composite (such as `Hybrid-ML-KEM-768+X25519`) has its own ID, as in RFC 9980 | 2 octets | 207, of which 10 are decode-only (BIKE, eFrodoKEM) |
+| AEAD: one ID per complete construction | 1 octet | 15 |
+| Hash / XOF | 1 octet | 11 |
+| Compression | 1 octet | 3 |
+
+* These are PQPG numbers, not IANA OpenPGP numbers. PQPG's hybrid combiners differ from RFC 9980's, so reusing its numbers would suggest an interoperability that does not exist. The OpenPGP engine uses the real OpenPGP IDs.
+* ID 0 is invalid in every registry. `0xFF00`-`0xFFFF` (public-key) and `100`-`110` (one-octet registries) are reserved for experiments and never assigned. An ID is never reused or renumbered, even when its algorithm is retired: `internal/crypto/testdata/ids.golden` and `suites.golden` freeze every entry, and the tests fail if one changes or disappears.
+* Each public-key entry records the NIST security category of its post-quantum part, how far it is standardized (standard, selected by NIST, candidate, pre-standard, non-standard) with a reference, the library it comes from, whether it is stateful, and its status: active, deprecated, or decode-only (opens existing files only).
+* A **suite** is a template for a new identity: a signature scheme for the primary key, a KEM for the encryption key, and the AEAD and hash the identity uses. Suites 1-119 belong to the Core engine and 120-239 to the OQS engine. Each also has a profile name built from its components, such as `hybrid-ml-kem-768-x448_hybrid-ml-dsa-65-ed448_aes-256-gcm_shake256`. The old menus offered two identical entries twice (Core 27 and 29, OQS 28 and 37); each pair is now one suite.
+* As in OpenPGP, keys and files never store a suite ID, only their component algorithms. In this release they still store algorithm names; the IDs enter the file formats with the next key format.
+* The identity menus mark with `!` the 107 suites that fall short of a rule PQPG takes from OpenPGP: the hash must be as strong as the signature's NIST category needs (87 suites, mostly 128-bit BLAKE3 or KangarooTwelve with category-5 signatures), the AEAD as strong as the KEM's category (7), and pre-standard (31 suites) or non-standard (5) components are flagged. A suite can have several warnings. These suites remain available; choosing one shows its warnings. The full list is `internal/crypto/testdata/suite-warnings.txt`.
+* Adding an algorithm or a suite needs the project owner's approval. Append it with the next free ID, then run `go test ./internal/crypto -run 'Frozen|SuiteWarnings' -update` and commit the updated golden files.
 
 ---
 
@@ -61,12 +80,15 @@ pqc-messenger/
 │       ├── main.go               # Top-level Subsystem Routing (Core, OQS, OpenPGP)
 │       ├── archive.go            # On-the-fly Directory Tarball & Compression Engine
 │       ├── openpgp-handlers.go   # CLI orchestration for the isolated OpenPGP v6 compartment
-│       ├── identity-handlers.go  # Orchestrates the Core HPQC Hybrid UI Selection
-│       ├── oqs-handlers.go       # Orchestrates the liboqs 121-suite Hybrid UI Selection
+│       ├── identity-handlers.go  # Identity generation for the Core and OQS engines
+│       ├── suite-menu.go         # Suite chooser built from the suite table
+│       ├── oqs-handlers.go       # liboqs diagnostics and the OQS identity entry point
 │       └── *-handlers.go
 ├── internal/
 │   ├── crypto/
-│   │   ├── registry.go           # Dynamic Namespace Router (Hpqc-, Oqs-, Hybrid-)
+│   │   ├── registry.go           # Dynamic Namespace Router (Hpqc-, Oqs-, Hybrid-), CheckSuite
+│   │   ├── ids.go, ids_table.go  # Algorithm registries (public-key, AEAD, hash, compression)
+│   │   ├── suites.go, suites_table.go # Suite table, profile names, v6-style warnings
 │   │   ├── hybrid-kem.go         # PQPG SHA3-512 KEM Cryptographic Combiner
 │   │   ├── hybrid-dsa.go         # PQPG Independent Proof DSA Combiner
 │   │   ├── hpqc-adapter.go       # Abstract Interface Adapter for Katzenpost HPQC
@@ -201,7 +223,7 @@ Depending on whether you boot into the **Core Engine** or the **OQS Extension En
 
 #### 1. Establish an Identity (PKI Setup)
 
-Generate a cryptographic profile. The **Core Engine** offers a 120-suite selection built on CIRCL and HPQC logic, while the **OQS Engine** offers a 121-suite profiler featuring experimental algorithms like MAYO, OV, SNOVA, MQOM2, CROSS and HQC. OQS identity profiles use salted FrodoKEM rather than eFrodoKEM, because an identity KEM key is long-lived and receives many ciphertexts.
+Generate a cryptographic profile from a suite (see [Algorithm and Suite IDs](#algorithm-and-suite-ids)): enter its number or profile name. The **Core Engine** offers suites 1-119, built on CIRCL, hpqc, LMS/XMSS and Falcon, while the **OQS Engine** offers suites 120-239, including candidate algorithms like MAYO, OV, SNOVA, MQOM2, CROSS and HQC. After you choose, PQPG shows each component's NIST category, standardization status and any warnings. "View Local Keyring" shows the suite of each identity. OQS identity profiles use salted FrodoKEM rather than eFrodoKEM, because an identity KEM key is long-lived and receives many ciphertexts.
 
 #### 2. Encrypted & Signed File Transfer (Options 3 and 4)
 
@@ -215,7 +237,7 @@ Wrap a local file or directory inside a continuous stream-encrypted envelope det
 
 Hash a massive file natively from the hard drive to generate a tiny, mathematically isolated `.pqc_sig` file using advanced lattice, code-based, or multivariate quadratic signature combinations.
 
-#### 5. Release Engineering (FIPS 205 Stateful Signatures)
+#### 5. Release Engineering (SP 800-208 Stateful Signatures)
 
 Generate a `.lms_sig` or `.xmss_sig` file for software release engineering. LMS and XMSS keys must never sign twice with the same one-time index, so signing follows reserve-then-sign:
 
