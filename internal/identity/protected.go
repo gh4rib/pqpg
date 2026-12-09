@@ -1,142 +1,35 @@
 package identity
 
 import (
-	"crypto/rand"
-	"encoding/base64"
-	"encoding/json"
-	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/gh4rib/pqpg/internal/crypto"
-	"golang.org/x/crypto/argon2"
+	"github.com/gh4rib/pqpg/internal/pqkey"
 )
 
-
-
-// PlaintextKeyBundle represents the unencrypted cluster of private assets
-type PlaintextKeyBundle struct {
-	KEMPriv []byte `json:"kem_priv"`
-	DSAPriv []byte `json:"dsa_priv"`
+// protectKeys encrypts an identity's private keys under passphrase with
+// the AEAD aeadSuite (key protection v2, pqkey.ProtectSecretKeys): RFC 9580
+// secret-key packets with an Argon2id S2K and AEAD, bound to the public key
+// k. It returns a PQPG PRIVATE KEY BLOCK.
+func protectKeys(k *pqkey.Key, kemPriv, dsaPriv []byte, passphrase, aeadSuite string) ([]byte, error) {
+	a, ok := crypto.AEADByName(aeadSuite)
+	if !ok {
+		return nil, fmt.Errorf("invalid cipher suite for key protection: %s", aeadSuite)
+	}
+	pass := []byte(passphrase)
+	defer crypto.Wipe(pass)
+	return pqkey.ProtectSecretKeys(k, pqkey.SecretKeys{Sign: dsaPriv, KEM: kemPriv}, pass, a.ID)
 }
 
-// EncryptedKeyContainer matches the structured binary layout stored on disk
-type EncryptedKeyContainer struct {
-	AEADSuite  string `json:"aead_suite"`
-	Salt       []byte `json:"salt"`
-	Nonce      []byte `json:"nonce"`
-	Ciphertext []byte `json:"ciphertext"`
-}
-
-// derivePassphraseKey dynamically stretches a password based on the required cipher key length.
-func derivePassphraseKey(password string, salt []byte, keyLen uint32) []byte {
-	// RFC 9106 High-Security / OWASP Aggressive Parameters
-	var time uint32 = 3            
-	var memory uint32 = 256 * 1024 
-	var threads uint8 = 4          
-
-	return argon2.IDKey([]byte(password), salt, time, memory, threads, keyLen)
-}
-
-// EncryptAndArmorKeys packs subkeys, encrypts them dynamically, and applies ASCII framing
-func EncryptAndArmorKeys(kemPriv, dsaPriv []byte, password, aeadSuite string) (string, error) {
-	registry := crypto.NewRegistry()
-	aead, err := registry.GetAEAD(aeadSuite)
+// unprotectKeys decrypts a private key file of the verified public key k.
+// Files from before key protection v2 return pqkey.ErrOldPrivateKey and a
+// wrong passphrase pqkey.ErrWrongPassphrase.
+func unprotectKeys(data []byte, k *pqkey.Key, passphrase string) (kemPriv, dsaPriv []byte, err error) {
+	pass := []byte(passphrase)
+	defer crypto.Wipe(pass)
+	sk, err := pqkey.UnprotectSecretKeys(data, k, pass)
 	if err != nil {
-		return "", fmt.Errorf("invalid cipher suite for key protection: %w", err)
-	}
-
-	salt := make([]byte, 16)
-	nonce := make([]byte, aead.NonceSize())
-	if _, err := rand.Read(salt); err != nil {
-		return "", err
-	}
-	if _, err := rand.Read(nonce); err != nil {
-		return "", err
-	}
-
-	bundle := PlaintextKeyBundle{KEMPriv: kemPriv, DSAPriv: dsaPriv}
-	plaintext, err := json.Marshal(bundle)
-	if err != nil {
-		return "", err
-	}
-
-	// Dynamically size the key based on the cipher (32 bytes for AES/ChaCha, 16 for Ascon)
-	derivedKey := derivePassphraseKey(password, salt, uint32(aead.KeySize()))
-
-	ciphertext, err := aead.Seal(derivedKey, nonce, plaintext, nil)
-	if err != nil {
-		return "", fmt.Errorf("encryption failed: %w", err)
-	}
-
-	container := EncryptedKeyContainer{
-		AEADSuite:  aeadSuite,
-		Salt:       salt,
-		Nonce:      nonce,
-		Ciphertext: ciphertext,
-	}
-	containerBytes, err := json.Marshal(container)
-	if err != nil {
-		return "", err
-	}
-
-	encodedBody := base64.StdEncoding.EncodeToString(containerBytes)
-
-	var armoredBuilder strings.Builder
-	armoredBuilder.WriteString(ArmorHeader + "\n")
-
-	for i := 0; i < len(encodedBody); i += 64 {
-		end := i + 64
-		if end > len(encodedBody) {
-			end = len(encodedBody)
-		}
-		armoredBuilder.WriteString(encodedBody[i:end] + "\n")
-	}
-	armoredBuilder.WriteString(ArmorFooter)
-
-	return armoredBuilder.String(), nil
-}
-
-// DecryptArmoredKeys ingests an armored text block and restores raw private key states
-func DecryptArmoredKeys(armoredText, password string) ([]byte, []byte, error) {
-	cleaned := strings.ReplaceAll(armoredText, ArmorHeader, "")
-	cleaned = strings.ReplaceAll(cleaned, ArmorFooter, "")
-	cleaned = strings.ReplaceAll(cleaned, "\n", "")
-	cleaned = strings.ReplaceAll(cleaned, "\r", "")
-	cleaned = strings.TrimSpace(cleaned)
-
-	containerBytes, err := base64.StdEncoding.DecodeString(cleaned)
-	if err != nil {
-		return nil, nil, fmt.Errorf("malformed armor encryption padding: %v", err)
-	}
-
-	var container EncryptedKeyContainer
-	if err := json.Unmarshal(containerBytes, &container); err != nil {
 		return nil, nil, err
 	}
-
-	// Backwards compatibility for older private keys that didn't tag the suite
-	if container.AEADSuite == "" {
-		container.AEADSuite = "AES-256-GCM"
-	}
-
-	registry := crypto.NewRegistry()
-	aead, err := registry.GetAEAD(container.AEADSuite)
-	if err != nil {
-		return nil, nil, fmt.Errorf("unsupported cipher suite found in protected key: %w", err)
-	}
-
-	derivedKey := derivePassphraseKey(password, container.Salt, uint32(aead.KeySize()))
-
-	plaintext, err := aead.Open(derivedKey, container.Nonce, container.Ciphertext, nil)
-	if err != nil {
-		return nil, nil, errors.New("authentication failed: invalid key decryption passphrase or corrupt file")
-	}
-
-	var bundle PlaintextKeyBundle
-	if err := json.Unmarshal(plaintext, &bundle); err != nil {
-		return nil, nil, err
-	}
-
-	return bundle.KEMPriv, bundle.DSAPriv, nil
+	return sk.KEM, sk.Sign, nil
 }

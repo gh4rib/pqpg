@@ -260,7 +260,7 @@ func saveToDisk(dir string, prof *Profile, kemPriv, dsaPriv, revCert []byte, pas
 	if err := os.Mkdir(pubDir, 0o755); err != nil { // #nosec G301 -- the public key is meant to be shared
 		return "", err
 	}
-	armoredPriv, err := EncryptAndArmorKeys(kemPriv, dsaPriv, passphrase, prof.AEADSuite)
+	armoredPriv, err := protectKeys(prof.Key, kemPriv, dsaPriv, passphrase, prof.AEADSuite)
 	if err != nil {
 		return "", fmt.Errorf("protect the private keys: %w", err)
 	}
@@ -273,7 +273,7 @@ func saveToDisk(dir string, prof *Profile, kemPriv, dsaPriv, revCert []byte, pas
 		data []byte
 		perm os.FileMode
 	}{
-		{filepath.Join(privDir, PrivateKeyFile), []byte(armoredPriv), 0o600},
+		{filepath.Join(privDir, PrivateKeyFile), armoredPriv, 0o600},
 		{filepath.Join(privDir, RevocationFile), revCert, 0o600},
 		{filepath.Join(privDir, PublicKeyFile), pub, 0o600},
 		{filepath.Join(pubDir, PublicKeyFile), pub, 0o644},
@@ -308,7 +308,8 @@ func writeNewFile(path string, data []byte, perm os.FileMode) (err error) {
 }
 
 // LoadKeyring reads and verifies privDir/public_key.asc and decrypts
-// privDir/private_key.asc with passphrase.
+// privDir/private_key.asc (key protection v2) with passphrase; the private
+// keys must belong to that public key.
 func LoadKeyring(privDir string, passphrase string) (*Keyring, error) {
 	prof, err := LoadProfile(privDir)
 	if err != nil {
@@ -318,7 +319,7 @@ func LoadKeyring(privDir string, passphrase string) (*Keyring, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read the private key: %w", err)
 	}
-	kemPriv, dsaPriv, err := DecryptArmoredKeys(string(armoredBytes), passphrase)
+	kemPriv, dsaPriv, err := unprotectKeys(armoredBytes, prof.Key, passphrase)
 	if err != nil {
 		return nil, err
 	}
@@ -330,11 +331,11 @@ func LoadKeyring(privDir string, passphrase string) (*Keyring, error) {
 // writeFileAtomic): when SaveKeyring returns nil, the new key state is on
 // disk. Stateful signing calls it before releasing a signature.
 func SaveKeyring(privDir string, kr *Keyring, passphrase string) error {
-	armored, err := EncryptAndArmorKeys(kr.KEMPrivKey, kr.DSAPrivKey, passphrase, kr.Profile.AEADSuite)
+	armored, err := protectKeys(kr.Profile.Key, kr.KEMPrivKey, kr.DSAPrivKey, passphrase, kr.Profile.AEADSuite)
 	if err != nil {
 		return fmt.Errorf("re-encrypt private keys: %w", err)
 	}
-	if err := writeFileAtomic(filepath.Join(privDir, PrivateKeyFile), []byte(armored), 0600); err != nil {
+	if err := writeFileAtomic(filepath.Join(privDir, PrivateKeyFile), armored, 0600); err != nil {
 		return fmt.Errorf("write private key state: %w", err)
 	}
 	return nil

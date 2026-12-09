@@ -147,3 +147,25 @@ func FuzzDecrypt(f *testing.F) {
 		}
 	})
 }
+
+// FuzzSecretKeys feeds arbitrary private key files to UnprotectSecretKeys:
+// no panic, and only the unchanged seed decrypts.
+func FuzzSecretKeys(f *testing.F) {
+	saved := newKeyS2K
+	newKeyS2K = argonS2K{time: 1, threads: 1, memoryEx: 6}
+	defer func() { newKeyS2K = saved }()
+	alice := newParty(f, "ML-DSA-65", "ML-KEM-768")
+	seed, err := ProtectSecretKeys(alice.key, SecretKeys{Sign: []byte("s"), KEM: alice.secret}, []byte("p"), aeadID(f, "AES-256-GCM"))
+	if err != nil {
+		f.Fatal(err)
+	}
+	raw, _ := dearmorAs(SecretArmorType, seed)
+	f.Add(seed)
+	f.Add(raw)
+	f.Fuzz(func(t *testing.T, data []byte) {
+		if _, err := UnprotectSecretKeys(data, alice.key, []byte("p")); err == nil &&
+			!bytes.Equal(data, seed) && !bytes.Equal(data, raw) && !bytes.Equal(bytes.TrimSpace(data), bytes.TrimSpace(seed)) {
+			t.Fatal("a changed private key file decrypted")
+		}
+	})
+}

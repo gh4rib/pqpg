@@ -17,7 +17,7 @@ PQPG operates as a **One-Shot Encrypted & Signed File Transfer (sealed sender, n
 * **Misuse-Resistant & Extended-Nonce AEADs:** The file-transfer and vault formats integrate CAESAR-winning **Deoxys-II**, RFC 8452 **AES-GCM-SIV**, and extended 24-byte nonce stream ciphers (**XChaCha20**, **XAES-GCM**). This mathematically eliminates the risk of nonce-reuse attacks, state-desynchronization leakage, and birthday-bound collisions on massive payloads.
 * **OpenPGP Post-Quantum Engine:** Standard OpenPGP v6 (RFC 9580) with the post-quantum composite algorithms of RFC 9980 (`draft-ietf-openpgp-pqc`), through ProtonMail's `gopenpgp` v3: ML-DSA-65+Ed25519 with ML-KEM-768+X25519, or ML-DSA-87+Ed448 with ML-KEM-1024+X448. Its files interoperate with other implementations of these standards. It accepts only post-quantum keys and keeps its keys separate from the native engines.
 * **Stateful Post-Quantum Root Identities (LMS/XMSS):** Stateful hash-based signatures (RFC 8554 / RFC 8391, NIST SP 800-208) for software release engineering, through `lms-go` and `go-xmssmt`.
-* **Cryptographic Memory Hygiene & Rainbow Table Immunity:** Secures local keyrings using dynamic Argon2id salt rotation to neutralize pre-computed Rainbow Tables. Guarantees that all highly sensitive private key byte-slices (and C-FFI allocated buffers) are explicitly shredded from RAM immediately after cryptographic operations conclude.
+* **Private keys at rest:** OpenPGP-style secret-key packets protected with Argon2id (a fresh salt every time the key is written) and AEAD, bound to the public key. Guarantees that all highly sensitive private key byte-slices (and C-FFI allocated buffers) are explicitly shredded from RAM immediately after cryptographic operations conclude.
 
 ---
 
@@ -28,6 +28,7 @@ PQPG operates as a **One-Shot Encrypted & Signed File Transfer (sealed sender, n
 | Encrypted message (`stateless_*.asc`) | v4: OpenPGP-style packets (RFC 9580 section 10.3), armored as `PQPG MESSAGE`. One PKESK-style packet per recipient (the KEM key-encryption key comes from the [generic combiner](#key-encapsulation-combiner), the 32-octet session key is AES key-wrapped), then one encrypted-data packet in the layout of RFC 9580's SEIPD v2 (random 32-octet salt, HKDF-SHA3-512, 64 KiB chunks, a final tag over the total length). Inside: a one-pass signature, the literal data (compressed or not) and a signature v3 that names every intended recipient |
 | Personal vault (`.pq_vault`) | v4: a vault key packet (the session key wrapped under a key derived from your identity's KEM private key) and the same encrypted-data packet, armored as `PQPG MESSAGE` |
 | Detached signature (`.pqc_sig`, `.lms_sig`, `.xmss_sig`) | v3: one OpenPGP-style document signature packet (RFC 9580 sections 5.2.1.1 and 5.2.4), armored as `PQPG SIGNATURE`. SHA3-512 covers a random 32-octet salt, the file, and the signed creation time and signer fingerprint; the key signs a labelled digest, so a document signature never passes for a key signature. Stateless and LMS/XMSS keys use the same format |
+| Identity private key (`private_key.asc`) | key protection v2: the primary key's and the subkey's secret-key packets (RFC 9580 section 5.5.3) with AEAD protection and an Argon2id S2K (3 passes, 256 MiB, 4 lanes), armored as `PQPG PRIVATE KEY BLOCK`. The AEAD key comes from HKDF-SHA3-512 over the Argon2 output, and the associated data is the public key packet, so a private key cannot be moved under another public key. Private keys from before v2 (JSON) are refused: generate a new identity |
 | Identity public key (`public_key.asc`) | key format v2: OpenPGP v6-style packets (RFC 9580 framing) with PQPG's own version and algorithm IDs, armored as `PQPG PUBLIC KEY BLOCK`; see [Identity keys](#identity-keys-expiry-and-revocation) |
 
 PQPG opens only these versions. Envelopes and vaults from before message format v4 (the JSON line formats, v1 to v3) are refused, as are detached signatures from before v3 (JSON, with an unsigned timestamp and hash choice); decrypt old files with a PQPG build from before the change if you still need them.
@@ -114,7 +115,7 @@ pqc-messenger/
 │   ├── openpgp-pqc/              # OpenPGP engine: RFC 9580 + RFC 9980 via ProtonMail/gopenpgp v3 (testdata: RFC 9980 vectors)
 │   ├── spool/                    # Encrypted temporary buffer for unverified output
 │   ├── pqkey/                    # Key format v2 (packets, self-signatures, fingerprint, expiry, revocation),
-│   │                             # signature v3 and message format v4 (PKESK, encrypted data, vault key packets)
+│   │                             # signature v3, message format v4 (PKESK, encrypted data, vault key packets), key protection v2
 │   ├── identity/
 │   │   ├── keyring.go            # Identities: generation, profiles (verified keys), disk I/O
 │   │   ├── sign.go               # The one signing path for keys on disk: expiry/revocation check, reserve-then-sign

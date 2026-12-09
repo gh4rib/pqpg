@@ -330,3 +330,56 @@ func TestListContactsHidesInvalidEntries(t *testing.T) {
 		t.Fatalf("contacts = %+v", contacts)
 	}
 }
+
+// TestPrivateKeyProtection: key protection v2 decrypts only with the right
+// passphrase and only for its own public key, and SaveKeyring round-trips.
+func TestPrivateKeyProtection(t *testing.T) {
+	dir := t.TempDir()
+	for _, n := range []string{"Pat", "Quinn"} {
+		if _, err := GenerateIdentity(newTestIdentity(n), dir, testPass); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pat := filepath.Join(dir, "keys_Pat", "private")
+	quinn := filepath.Join(dir, "keys_Quinn", "private")
+	data, err := os.ReadFile(filepath.Join(pat, PrivateKeyFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(string(data), "-----BEGIN PQPG PRIVATE KEY BLOCK-----") {
+		t.Fatalf("private key armor: %.40q", data)
+	}
+	if _, err := LoadKeyring(pat, "wrong"); !errors.Is(err, pqkey.ErrWrongPassphrase) {
+		t.Errorf("wrong passphrase: %v", err)
+	}
+	kr, err := LoadKeyring(pat, testPass)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Quinn's folder with Pat's private key file: refused.
+	if err := os.WriteFile(filepath.Join(quinn, PrivateKeyFile), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadKeyring(quinn, testPass); err == nil {
+		t.Error("a private key file was accepted for another public key")
+	}
+	// Re-encrypting under a new passphrase.
+	if err := SaveKeyring(pat, kr, "new passphrase"); err != nil {
+		t.Fatal(err)
+	}
+	again, err := LoadKeyring(pat, "new passphrase")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(again.KEMPrivKey, kr.KEMPrivKey) || !bytes.Equal(again.DSAPrivKey, kr.DSAPrivKey) {
+		t.Error("keys changed across SaveKeyring")
+	}
+	// The format before key protection v2 is refused with its own error.
+	old := "-----BEGIN PQPG PROTECTED PRIVATE KEY-----\neyJ9\n-----END PQPG PROTECTED PRIVATE KEY-----\n"
+	if err := os.WriteFile(filepath.Join(pat, PrivateKeyFile), []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadKeyring(pat, testPass); !errors.Is(err, pqkey.ErrOldPrivateKey) {
+		t.Errorf("old private key: %v", err)
+	}
+}
