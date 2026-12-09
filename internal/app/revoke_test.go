@@ -83,3 +83,37 @@ func mustRead(t *testing.T, path string) []byte {
 	}
 	return b
 }
+
+// TestApplyRevocationToIdentityFolder: a certificate applied to an identity
+// folder revokes both copies of the key; InspectKey reads all three path
+// forms.
+func TestApplyRevocationToIdentityFolder(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	alice := generateIn(t, dir, "Alice")
+	for _, p := range []string{alice, filepath.Join(alice, "public"), filepath.Join(alice, "private", identity.PublicKeyFile)} {
+		prof, err := InspectKey(p)
+		if err != nil || prof.Info.RevokedNow() {
+			t.Fatalf("InspectKey(%s): %v", p, err)
+		}
+	}
+	if _, err := InspectKey(filepath.Join(alice, "private", identity.RevocationFile)); !errors.Is(err, ErrNotAPublicKey) {
+		t.Errorf("InspectKey of a certificate: %v", err)
+	}
+	if _, err := InspectKey(dir); err == nil {
+		t.Error("InspectKey of a folder without a key succeeded")
+	}
+
+	u, _, err := ApplyRevocation(alice, filepath.Join(alice, "private", identity.RevocationFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(u.Updated) != 2 {
+		t.Fatalf("updated %v, want both copies", u.Updated)
+	}
+	for _, d := range []string{"private", "public"} {
+		if p, err := InspectKey(filepath.Join(alice, d)); err != nil || !p.Info.RevokedNow() {
+			t.Errorf("%s copy not revoked: %v", d, err)
+		}
+	}
+}

@@ -48,22 +48,60 @@ func RevokeIdentity(dir string, passphrase []byte, reason pqkey.RevocationReason
 // else, e.g. a revocation certificate.
 var ErrNotAPublicKey = errors.New("not a PQPG public key")
 
-// ApplyRevocation adds the revocations in the certificate certPath that
-// verify against the v2 public key in keyPath (a public_key.asc file or a
-// folder holding one) and replaces keyPath with the revoked key, keeping a
-// backup. A certificate made by another key changes nothing
-// (pqkey.ErrNoValidRevocation).
-func ApplyRevocation(keyPath, certPath string) (KeyUpdate, *identity.Profile, error) {
-	if fi, err := os.Stat(keyPath); err == nil && fi.IsDir() {
-		keyPath = filepath.Join(keyPath, identity.PublicKeyFile)
+// keyFiles resolves a key path the user gave: a public_key.asc file, a
+// folder holding one, or an identity folder (keys_<name>), whose private
+// and public folders each hold a copy.
+func keyFiles(keyPath string) ([]string, error) {
+	fi, err := os.Stat(keyPath)
+	if err != nil {
+		return nil, err
 	}
-	keyData, err := ReadKeyFile(keyPath)
+	if !fi.IsDir() {
+		return []string{keyPath}, nil
+	}
+	if p := filepath.Join(keyPath, identity.PublicKeyFile); fileExists(p) {
+		return []string{p}, nil
+	}
+	var files []string
+	for _, d := range []string{"private", "public"} {
+		if p := filepath.Join(keyPath, d, identity.PublicKeyFile); fileExists(p) {
+			files = append(files, p)
+		}
+	}
+	if len(files) == 0 {
+		return nil, fmt.Errorf("%s: no %s in this folder", keyPath, identity.PublicKeyFile)
+	}
+	return files, nil
+}
+
+// InspectKey reads and verifies the v2 public key at keyPath (a file, a
+// folder holding public_key.asc, or an identity folder).
+func InspectKey(keyPath string) (*identity.Profile, error) {
+	files, err := keyFiles(keyPath)
+	if err != nil {
+		return nil, err
+	}
+	data, err := ReadKeyFile(files[len(files)-1])
+	if err != nil {
+		return nil, err
+	}
+	prof, err := identity.ParseProfile(data)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w: %w", files[len(files)-1], ErrNotAPublicKey, err)
+	}
+	return prof, nil
+}
+
+// ApplyRevocation adds the revocations in the certificate certPath that
+// verify against the v2 public key at keyPath and replaces the key file
+// with the revoked key, keeping a backup. keyPath is a public_key.asc file,
+// a folder holding one, or an identity folder (keys_<name>), in which case
+// both of its copies are revoked. A certificate made by another key changes
+// nothing (pqkey.ErrNoValidRevocation). It returns the revoked key.
+func ApplyRevocation(keyPath, certPath string) (KeyUpdate, *identity.Profile, error) {
+	files, err := keyFiles(keyPath)
 	if err != nil {
 		return KeyUpdate{}, nil, err
-	}
-	prof, err := identity.ParseProfile(keyData)
-	if err != nil {
-		return KeyUpdate{}, nil, fmt.Errorf("%s: %w: %w", keyPath, ErrNotAPublicKey, err)
 	}
 	certData, err := ReadKeyFile(certPath)
 	if err != nil {
@@ -73,21 +111,35 @@ func ApplyRevocation(keyPath, certPath string) (KeyUpdate, *identity.Profile, er
 	if err != nil {
 		return KeyUpdate{}, nil, err
 	}
-	k := *prof.Key
-	if _, err := k.ApplyRevocationCertificate(cert); err != nil {
-		return KeyUpdate{}, nil, err
-	}
-	revoked, err := identity.ProfileFromKey(&k)
-	if err != nil {
-		return KeyUpdate{}, nil, err
-	}
-	armored, err := revoked.Armored()
-	if err != nil {
-		return KeyUpdate{}, nil, err
+	// Check every file before replacing any.
+	revoked := make([][]byte, len(files))
+	var prof *identity.Profile
+	for i, f := range files {
+		keyData, err := ReadKeyFile(f)
+		if err != nil {
+			return KeyUpdate{}, nil, err
+		}
+		p, err := identity.ParseProfile(keyData)
+		if err != nil {
+			return KeyUpdate{}, nil, fmt.Errorf("%s: %w: %w", f, ErrNotAPublicKey, err)
+		}
+		k := *p.Key
+		k.Revocations = append([]*pqkey.Signature(nil), p.Key.Revocations...)
+		if _, err := k.ApplyRevocationCertificate(cert); err != nil {
+			return KeyUpdate{}, nil, err
+		}
+		if prof, err = identity.ProfileFromKey(&k); err != nil {
+			return KeyUpdate{}, nil, err
+		}
+		if revoked[i], err = prof.Armored(); err != nil {
+			return KeyUpdate{}, nil, err
+		}
 	}
 	var u KeyUpdate
-	if err := u.replace(keyPath, armored); err != nil {
-		return u, nil, err
+	for i, f := range files {
+		if err := u.replace(f, revoked[i]); err != nil {
+			return u, nil, err
+		}
 	}
-	return u, revoked, nil
+	return u, prof, nil
 }

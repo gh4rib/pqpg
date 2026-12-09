@@ -28,6 +28,7 @@ PQPG operates as a **One-Shot Encrypted & Signed File Transfer (sealed sender, n
 | File transfer envelope (`.pqc`) | v3: the message key covers the KEM shared secret, the KEM ciphertext and the recipient's public key, and hybrid signatures are domain separated |
 | Personal vault | v3: every chunk authenticates the header, its position and whether it is the last one, so a changed header or a vault with chunks cut off the end is refused |
 | Detached signature | v2 (`"v":2`): hybrid signatures are domain separated, so neither half is a valid signature on its own |
+| Identity public key (`public_key.asc`) | key format v2: OpenPGP v6-style packets (RFC 9580 framing) with PQPG's own version and algorithm IDs, armored as `PQPG PUBLIC KEY BLOCK`; see [Identity keys](#identity-keys-expiry-and-revocation) |
 
 PQPG opens only these versions. Files written before key format v2 (older envelopes, vaults and detached signatures) are refused: they could only be opened with v1 identities, which PQPG no longer reads.
 
@@ -63,7 +64,7 @@ The Core and OQS engines number every algorithm and suite, following the OpenPGP
 * ID 0 is invalid in every registry. `0xFF00`-`0xFFFF` (public-key) and `100`-`110` (one-octet registries) are reserved for experiments and never assigned. An ID is never reused or renumbered, even when its algorithm is retired: `internal/crypto/testdata/ids.golden` and `suites.golden` freeze every entry, and the tests fail if one changes or disappears.
 * Each public-key entry records the NIST security category of its post-quantum part, how far it is standardized (standard, selected by NIST, candidate, pre-standard, non-standard) with a reference, the library it comes from, whether it is stateful, and its status: active, deprecated, or retired (refused; its ID is never reused).
 * A **suite** is a template for a new identity: a signature scheme for the primary key, a KEM for the encryption key, and the AEAD and hash the identity uses. Suites 1-119 belong to the Core engine and 120-239 to the OQS engine. Each also has a profile name built from its components, such as `hybrid-ml-kem-768-x448_hybrid-ml-dsa-65-ed448_aes-256-gcm_shake256`. The old menus offered two identical entries twice (Core 27 and 29, OQS 28 and 37); each pair is now one suite.
-* As in OpenPGP, keys and files never store a suite ID, only their component algorithms. In this release they still store algorithm names; the IDs enter the file formats with the next key format.
+* As in OpenPGP, keys and files never store a suite ID, only their component algorithms. Identity keys (key format v2) store the algorithm IDs; envelopes, vaults and signatures still name their algorithms.
 * The identity menus mark with `!` the 107 suites that fall short of a rule PQPG takes from OpenPGP: the hash must be as strong as the signature's NIST category needs (87 suites, mostly 128-bit BLAKE3 or KangarooTwelve with category-5 signatures), the AEAD as strong as the KEM's category (7), and pre-standard (31 suites) or non-standard (5) components are flagged. A suite can have several warnings. These suites remain available; choosing one shows its warnings. The full list is `internal/crypto/testdata/suite-warnings.txt`.
 * Adding an algorithm or a suite needs the project owner's approval. Append it with the next free ID, then run `go test ./internal/crypto -run 'Frozen|SuiteWarnings' -update` and commit the updated golden files.
 
@@ -101,8 +102,10 @@ pqc-messenger/
 │   ├── oqs/                      # Open Quantum Safe C-FFI bindings (links liboqs/oqs_static_env)
 │   ├── openpgp-pqc/              # OpenPGP engine: RFC 9580 + RFC 9980 via ProtonMail/gopenpgp v3 (testdata: RFC 9980 vectors)
 │   ├── spool/                    # Encrypted temporary buffer for unverified output
+│   ├── pqkey/                    # Key format v2: packets, v6-style self-signatures, fingerprint, expiry, revocation
 │   ├── identity/
-│   │   ├── keyring.go            # PKI management and disk I/O
+│   │   ├── keyring.go            # Identities: generation, profiles (verified keys), disk I/O
+│   │   ├── sign.go               # The one signing path for keys on disk: expiry/revocation check, reserve-then-sign
 │   │   ├── rollback.go           # Anti-rollback canary for LMS/XMSS counters (two copies, fsynced)
 │   │   └── session.go            # AES-GCM encrypted BoltDB: address book and anti-replay cache
 │   ├── phantom/                  # Per-operation workspace on /dev/shm (refuses to run without tmpfs)
@@ -207,11 +210,11 @@ Launch the interactive engine by running `./pqpg` in your terminal. The first me
 * **3: OpenPGP engine:** standard OpenPGP v6 with RFC 9980 post-quantum keys (see *OpenPGP engine* below).
 * **4: Browse all suites** of both native engines, and **5: the cryptographic encyclopedia**.
 
-Menus are built from tables: an option that cannot run here is still listed, marked `[unavailable: reason]` (for example, every operation that unpacks a private key needs `/dev/shm` to be a tmpfs). An operation has the same number in the Core and OQS menus: 1 generate an identity, 2 list identities, 3 browse the engine's suites, 4 import a contact, 5/6 send/receive, 7/8 personal vault, 11/12 detached signatures, 13/14 stateful signatures, 15/16 steganography, 98 liboqs diagnostics (OQS only).
+Menus are built from tables: an option that cannot run here is still listed, marked `[unavailable: reason]` (for example, every operation that unpacks a private key needs `/dev/shm` to be a tmpfs). An operation has the same number in the Core and OQS menus: 1 generate an identity, 2 list identities, 3 inspect a public key, 4 browse the engine's suites, 5 import a contact, 6 revoke your identity, 7 apply a revocation certificate, 8/9 send/receive, 10/11 personal vault, 12/13 detached signatures, 14/15 stateful signatures, 16/17 steganography, 98 liboqs diagnostics (OQS only).
 
-**Picking keys:** whenever an operation needs your key or a signer's key, PQPG lists the identities in the `keys_*` folders of the current directory; type a number, or a path to a key folder elsewhere. Keys that cannot do the operation are marked with the reason (a LMS/XMSS key cannot send files, a stateless key cannot make stateful signatures).
+**Picking keys:** whenever an operation needs your key or a signer's key, PQPG lists the identities in the `keys_*` folders of the current directory; type a number, or a path to a key folder elsewhere. Keys that cannot do the operation are marked with the reason (a LMS/XMSS key cannot send files, a stateless key cannot make stateful signatures, a revoked or expired key signs and encrypts nothing new). A revoked or expired key can still be picked to decrypt, to unlock a vault, or to verify a signature it made.
 
-**Browsing suites:** the suite browser (engine option 3, main option 4, and the suite choice when generating an identity) opens with the groups and their sizes, then filters with `/` followed by words, all of which must match:
+**Browsing suites:** the suite browser (engine option 4, main option 4, and the suite choice when generating an identity) opens with the groups and their sizes, then filters with `/` followed by words, all of which must match:
 
 * `/ml-kem-1024 sha3`: words match the KEM, signature, AEAD and hash names, the group and the profile name.
 * `/cat=5`: the NIST category of the suite's weaker half (KEM or signature).
@@ -245,11 +248,22 @@ The Core and OQS engines run the same workflows with the same file formats; they
 
 #### 1. Establish an Identity (PKI Setup)
 
-Generate a cryptographic profile from a suite (see [Algorithm and Suite IDs](#algorithm-and-suite-ids)): filter the list if you like, then enter its number or profile name. The **Core Engine** offers suites 1-119, built on CIRCL, hpqc, LMS/XMSS and Falcon, while the **OQS Engine** offers suites 120-239, including candidate algorithms like MAYO, OV, SNOVA, MQOM2, CROSS and HQC. After you choose, PQPG shows each component's NIST category, standardization status and any warnings. "List local identities" shows the suite of each identity. PQPG refuses to generate an identity whose `keys_<name>` folder already exists. OQS identity profiles use salted FrodoKEM rather than eFrodoKEM, because an identity KEM key is long-lived and receives many ciphertexts.
+Generate a cryptographic profile from a suite (see [Algorithm and Suite IDs](#algorithm-and-suite-ids)): filter the list if you like, then enter its number or profile name. The **Core Engine** offers suites 1-119, built on CIRCL, hpqc, LMS/XMSS and Falcon, while the **OQS Engine** offers suites 120-239, including candidate algorithms like MAYO, OV, SNOVA, MQOM2, CROSS and HQC. After you choose, PQPG shows each component's NIST category, standardization status and any warnings. You also choose a lifetime (default 3 years; `1y`, `18m`, `90d`, or `0` for never). "List local identities" shows the suite, expiry and revocation status of each identity. PQPG refuses to generate an identity whose `keys_<name>` folder already exists. OQS identity profiles use salted FrodoKEM rather than eFrodoKEM, because an identity KEM key is long-lived and receives many ciphertexts.
 
-#### 2. Encrypted & Signed File Transfer (Options 5 and 6)
+#### Identity keys, expiry and revocation
 
-Encrypt a file or a whole directory (bundled into a `.tar.gz` first) for a contact from your address book, and sign it. PQPG recomputes each profile's fingerprint whenever it imports or loads one, and refuses profiles whose stored fingerprint does not match their keys. Compare a contact's fingerprint with them over another channel before importing it. The fingerprint does not cover the profile's AEAD choice. Each file is a one-shot envelope: the engine encapsulates a fresh secret to the recipient's identity KEM key and derives the header and payload keys from it. There is no forward secrecy: anyone who later obtains the recipient's private key can decrypt old files.
+`keys_<name>/` holds `public/public_key.asc` (share this), and in `private/` the encrypted `private_key.asc`, a copy of the public key, and `revocation.asc`. The public key follows OpenPGP's structure: a signing primary key, a direct-key self-signature (expiry and algorithm preferences), one user ID with its certification, and an encryption subkey with its binding signature. PQPG verifies every self-signature whenever it loads a key, and refuses the whole key if one fails. The fingerprint is SHA-256 over a label and the primary key alone, shown as 16 groups of 4 hex digits; compare it with its owner over another channel before importing a contact.
+
+* **Expiry:** a key whose lifetime has passed is refused for new envelopes, vaults and signatures. Signatures made before it expired still verify.
+* **Revocation (option 6):** revoke your identity with a reason and a short text, confirmed by typing `REVOKE`. As in OpenPGP, *superseded* and *retired* are soft: signatures made before the revocation stay valid. *Compromised* and *no reason given* are hard: every signature of the key becomes invalid, whenever it was made. Revoking a LMS/XMSS key uses one of its one-time indexes (reserve-then-sign). PQPG writes the revoked key to both copies of `public_key.asc`, keeping the old file as a `.bak`; give the updated public key to your contacts.
+* **Revocation certificate (option 7):** `revocation.asc` is a hard revocation made when the identity was generated. Apply it to your identity folder if the private key or its passphrase is lost, or to a contact's key file when they send you theirs. Only revocations made by the key itself are accepted. Keep a copy somewhere safe and separate: anyone holding it can revoke your key.
+* **Contacts:** importing a key that your address book already holds adds its new revocations and never drops one, so importing an older copy of a revoked key leaves it revoked. A different key with the same fingerprint is refused.
+* Your own revoked or expired key still decrypts files sent to it and unlocks your vaults.
+* **Limitation:** detached signatures (v2) do not sign their timestamp, so the holder of a key could backdate a signature past its expiry or a soft revocation. Hard revocations apply regardless. Envelopes sign their timestamp.
+
+#### 2. Encrypted & Signed File Transfer (Options 8 and 9)
+
+Encrypt a file or a whole directory (bundled into a `.tar.gz` first) for a contact from your address book, and sign it. PQPG verifies each contact's key whenever it imports or loads one. Compare a contact's fingerprint with them over another channel before importing it. Each file is a one-shot envelope: the engine encapsulates a fresh secret to the recipient's identity KEM key and derives the header and payload keys from it. There is no forward secrecy: anyone who later obtains the recipient's private key can decrypt old files.
 
 #### 3. Personal Post-Quantum Vault
 

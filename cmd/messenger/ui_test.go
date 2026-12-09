@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -36,10 +37,11 @@ func TestEngineMenusShareNumbers(t *testing.T) {
 			}
 		}
 	}
+	// The operations are numbered 1-17 without gaps in both menus.
 	for _, m := range []menu{core, oqs} {
-		for _, gone := range []string{"9", "10"} { // the removed shared vault
-			if _, ok := m.find(gone); ok {
-				t.Errorf("%s offers option %s", m.title, gone)
+		for i := 1; i <= 18; i++ {
+			if _, ok := m.find(strconv.Itoa(i)); ok != (i <= 17) {
+				t.Errorf("%s: option %d present = %v", m.title, i, ok)
 			}
 		}
 	}

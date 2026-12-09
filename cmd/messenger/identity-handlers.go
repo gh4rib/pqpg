@@ -4,8 +4,10 @@ import (
 	"bufio"
 	"crypto/subtle"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/gh4rib/pqpg/internal/app"
 	"github.com/gh4rib/pqpg/internal/crypto"
@@ -47,6 +49,12 @@ func generateIdentity(reader *bufio.Reader, engine crypto.Engine) {
 		fmt.Printf("[-] %v\n", err)
 		return
 	}
+	fmt.Print("Key lifetime [Enter for 3y; e.g. 1y, 18m, 90d, or 0 for never]: ")
+	lifetime, err := parseLifetime(readInput(reader))
+	if err != nil {
+		fmt.Printf("[-] %v\n", err)
+		return
+	}
 
 	fmt.Print("Enter an Identity Protection Passphrase: ")
 	pass1 := readSecret(reader)
@@ -77,8 +85,8 @@ func generateIdentity(reader *bufio.Reader, engine crypto.Engine) {
 		fmt.Println(" Its security rests on the hash function alone, and every signature")
 		fmt.Println(" uses up one of a fixed number of one-time keys.")
 		fmt.Println("\n [!] LIMITATIONS:")
-		fmt.Println("  - You cannot send encrypted files (option 5): they need a stateless signature.")
-		fmt.Println("  - You can still receive and decrypt files sent to you (option 6).")
+		fmt.Println("  - You cannot send encrypted files (option 8): they need a stateless signature.")
+		fmt.Println("  - You can still receive and decrypt files sent to you (option 9).")
 		fmt.Println("  - You can issue release signatures (stateful signing menu).")
 		fmt.Println("=====================================================================")
 
@@ -92,7 +100,7 @@ func generateIdentity(reader *bufio.Reader, engine crypto.Engine) {
 
 	fmt.Println("\n[*] Generating keys in a RAM workspace on /dev/shm...")
 	prof, dst, err := app.GenerateIdentity(app.NewIdentity{
-		Name: name, Email: email, Comment: comment, Passphrase: pass1, Suite: suite,
+		Name: name, Email: email, Comment: comment, Passphrase: pass1, Suite: suite, Lifetime: lifetime,
 	})
 	if err != nil {
 		fmt.Printf("[-] Failed to generate identity: %v\n", err)
@@ -102,8 +110,17 @@ func generateIdentity(reader *bufio.Reader, engine crypto.Engine) {
 	fmt.Printf("    User ID:     %s\n", prof.UserID())
 	fmt.Printf("    Suite:       %d (%s)\n", suite.ID, suite.Name())
 	fmt.Printf("    Fingerprint: %s\n", prof.Fingerprint)
+	if prof.Info.Expires.IsZero() {
+		fmt.Println("    Expires:     never")
+	} else {
+		fmt.Printf("    Expires:     %s\n", prof.Info.Expires.Format(time.DateOnly))
+	}
 	fmt.Printf("    -> Public key to share: %s\n", filepath.Join(dst, "public", identity.PublicKeyFile))
 	fmt.Printf("    -> Encrypted key block: %s (PROTECTED)\n", filepath.Join(dst, "private", identity.PrivateKeyFile))
+	fmt.Printf("    -> Revocation certificate: %s\n", filepath.Join(dst, "private", identity.RevocationFile))
+	fmt.Println("[!] Keep a copy of the revocation certificate somewhere safe and separate: it revokes")
+	fmt.Println("    the key even if the private key or its passphrase is lost, and anyone who has it")
+	fmt.Println("    can revoke your key (option 7).")
 	fmt.Println("[+] RAM workspace removed.")
 }
 
@@ -119,12 +136,8 @@ func handleViewKeyrings() {
 		return
 	}
 	for _, id := range ids {
-		p := id.Profile
 		fmt.Println(strings.Repeat("-", 75))
-		fmt.Printf("User ID:     %s\n", p.UserID())
-		fmt.Printf("Fingerprint: %s\n", p.Fingerprint)
-		fmt.Printf("Algorithms:  KEM: %s | DSA: %s\n", p.KEMSuite, p.DSASuite)
-		fmt.Printf("             AEAD: %s | XOF: %s\n", p.AEADSuite, p.XOFSuite)
+		printProfile(os.Stdout, id.Profile)
 		if id.InSuite {
 			fmt.Printf("Suite:       %d (%s engine)\n", id.Suite.ID, id.Suite.Engine)
 		} else {

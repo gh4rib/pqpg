@@ -28,7 +28,7 @@ func handleStatefulDetachedSign(reader *bufio.Reader) {
 	scheme := app.StatefulScheme(prof)
 	if scheme == "" {
 		fmt.Println("[-] CRITICAL: Your identity does not use a Stateful Hash-Based Signature scheme.")
-		fmt.Println("    Please use detached signing (option 11) for Lattice/Stateless keys.")
+		fmt.Println("    Please use detached signing (option 12) for Lattice/Stateless keys.")
 		return
 	}
 	stateDir, err := app.StateDir()
@@ -83,7 +83,7 @@ func handleStatefulDetachedVerify(reader *bufio.Reader) {
 	scheme := app.StatefulScheme(signer)
 	if scheme == "" {
 		fmt.Println("[-] The sender's identity is not a Stateful Release Engineer profile.")
-		fmt.Println("    Please use detached verification (option 12).")
+		fmt.Println("    Please use detached verification (option 13).")
 		return
 	}
 

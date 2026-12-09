@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gh4rib/pqpg/internal/crypto"
 )
@@ -92,7 +93,7 @@ func suiteID(t *testing.T, kem, sig, aead, hash string) string {
 // generate creates keys_<name> in the current directory.
 func generate(t *testing.T, name, suite string) string {
 	t.Helper()
-	return runFlow(t, handleGenerateIdentity, lines(name, strings.ToLower(name)+"@example.invalid", "", testPass, testPass, suite))
+	return runFlow(t, handleGenerateIdentity, lines(name, strings.ToLower(name)+"@example.invalid", "", "", testPass, testPass, suite))
 }
 
 func TestCoreFlows(t *testing.T) {
@@ -136,7 +137,7 @@ func TestCoreFlows(t *testing.T) {
 
 	t.Run("wrong suite engine is refused", func(t *testing.T) {
 		oqs := crypto.Suites(crypto.EngineOQS)[0]
-		out := runFlow(t, handleGenerateIdentity, lines("Carol", "carol@example.invalid", "", testPass, testPass, fmt.Sprint(oqs.ID), "q"))
+		out := runFlow(t, handleGenerateIdentity, lines("Carol", "carol@example.invalid", "", "", testPass, testPass, fmt.Sprint(oqs.ID), "q"))
 		mustContain(t, out, "belongs to the oqs engine")
 		if _, err := os.Stat("keys_Carol"); err == nil {
 			t.Fatal("keys_Carol was created")
@@ -220,7 +221,7 @@ func TestCoreFlows(t *testing.T) {
 	t.Run("stateful signature", func(t *testing.T) {
 		t.Setenv("XDG_STATE_HOME", t.TempDir())
 		lms := suiteID(t, "Hybrid-ML-KEM-768+X25519", "LMS_H10_W4", "ChaCha20-Poly1305", "SHA3-512")
-		out := runFlow(t, handleGenerateIdentity, lines("Rel", "rel@example.invalid", "", testPass, testPass, lms, "y"))
+		out := runFlow(t, handleGenerateIdentity, lines("Rel", "rel@example.invalid", "", "", testPass, testPass, lms, "y"))
 		mustContain(t, out, "STATEFUL SIGNATURE IDENTITY", "[+] Identity created")
 
 		// A stateful identity cannot send envelopes.
@@ -255,6 +256,52 @@ func TestCoreFlows(t *testing.T) {
 		mustContain(t, out, "VERIFICATION SUCCESSFUL")
 		out = runFlow(t, handleStatefulDetachedVerify, lines("1"))
 		mustContain(t, out, "cannot be used here: not an LMS/XMSS key")
+	})
+
+	t.Run("expiry and revocation", func(t *testing.T) {
+		out := runFlow(t, handleGenerateIdentity, lines("Dan", "dan@example.invalid", "", "soon"))
+		mustContain(t, out, "is not a lifetime")
+		out = runFlow(t, handleGenerateIdentity, lines("Dan", "dan@example.invalid", "", "90d", testPass, testPass, stateless))
+		mustContain(t, out, "Expires:     "+time.Now().Add(90*24*time.Hour).Format(time.DateOnly),
+			"Revocation certificate: keys_Dan/private/revocation.asc")
+		out = runFlow(t, handleInspectKey, lines("keys_Dan/public"))
+		mustContain(t, out, "User ID:     Dan <dan@example.invalid>", "Status:      valid")
+		out = runFlow(t, handleImportContact, lines("keys_Bob/private", testPass, "keys_Dan/public"))
+		mustContain(t, out, "Dan has been securely added")
+
+		// Revoking needs the typed confirmation.
+		out = runFlow(t, handleRevokeIdentity, lines("keys_Dan/private", "2", "", "no"))
+		mustContain(t, out, "[-] Cancelled.")
+		out = runFlow(t, handleRevokeIdentity, lines("keys_Dan/private", "2", "moved to a new key", "REVOKE", "wrong"))
+		mustContain(t, out, "[-] Revocation failed")
+		out = runFlow(t, handleRevokeIdentity, lines("keys_Dan/private", "2", "moved to a new key", "REVOKE", testPass))
+		mustContain(t, out, "Updated keys_Dan/private/public_key.asc", "Updated keys_Dan/public/public_key.asc", "[+] Identity revoked")
+		out = runFlow(t, handleInspectKey, lines("keys_Dan/public"))
+		mustContain(t, out, "Status:      revoked: superseded by another key", "soft: signatures made before it stay valid", `"moved to a new key"`)
+
+		// keys_Alice, keys_Bob, keys_Dan, keys_Rel: Dan no longer signs, but
+		// may still be picked to verify.
+		out = runFlow(t, handleDetachedSign, lines("3"))
+		mustContain(t, out, "[unavailable: revoked: superseded by another key]", "cannot be used here")
+		out = runFlow(t, handleDetachedVerify, lines("9"))
+		mustContain(t, out, "3) Dan <dan@example.invalid>", "[revoked: superseded by another key]")
+		out = runFlow(t, func(*bufio.Reader) { handleViewKeyrings() }, "")
+		mustContain(t, out, "Status:      revoked")
+
+		// Bob's address book takes the revocation from the updated key.
+		out = runFlow(t, handleImportContact, lines("keys_Bob/private", testPass, "keys_Dan/public"))
+		mustContain(t, out, "1 revocation(s) of this key recorded", "cannot be used for new messages: the key is revoked")
+
+		// A revocation certificate revokes a copy of the key, and only its own key.
+		writeFile(t, "alice.asc", mustRead(t, "keys_Alice/public/public_key.asc"))
+		out = runFlow(t, handleApplyRevocation, lines("alice.asc", "keys_Dan/private/revocation.asc"))
+		mustContain(t, out, "[-] ")
+		out = runFlow(t, handleApplyRevocation, lines("alice.asc", "keys_Alice/private/revocation.asc"))
+		mustContain(t, out, "Updated alice.asc", "Alice <alice@example.invalid> is now revoked")
+		out = runFlow(t, handleApplyRevocation, lines("3", "keys_Dan/private/revocation.asc"))
+		mustContain(t, out, "Updated keys_Dan/private/public_key.asc", "Updated keys_Dan/public/public_key.asc")
+		out = runFlow(t, handleInspectKey, lines("keys_Dan/public"))
+		mustContain(t, out, "no reason given (hard: all its signatures are void)")
 	})
 
 	t.Run("steganography", func(t *testing.T) {

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"time"
 
 	"github.com/gh4rib/pqpg/internal/app"
 	"github.com/gh4rib/pqpg/internal/identity"
@@ -16,16 +17,22 @@ import (
 type keyUse int
 
 const (
-	useAny      keyUse = iota // decrypt, vaults, contacts
+	useAny      keyUse = iota // decrypt, unlock vaults, contacts, revoke
+	useLock                   // lock a vault: encrypts to your own key
 	useSend                   // signs envelopes: needs a stateless signature
 	useDetached               // stateless detached signatures
 	useStateful               // LMS/XMSS signatures
 )
 
-// keyUnusable says why an identity cannot be used for use, or "".
-func keyUnusable(p *identity.Profile, use keyUse) string {
+// keyUnusable says why an identity cannot be used for use, or "". own is
+// true when the private key is picked (to sign or encrypt with), false when
+// the public key is (to verify): a revoked or expired key makes nothing new
+// but its older signatures may still verify.
+func keyUnusable(p *identity.Profile, use keyUse, own bool) string {
 	stateful := app.StatefulScheme(p) != ""
 	switch {
+	case own && use != useAny && identityStatus(p, time.Now()) != "":
+		return identityStatus(p, time.Now())
 	case use == useSend && stateful:
 		return "LMS/XMSS keys cannot sign envelopes"
 	case use == useDetached && stateful:
@@ -46,7 +53,8 @@ func pickKeyFolder(reader *bufio.Reader, use keyUse, sub, whose string) (string,
 		fmt.Printf("\nEnter path to %s %s folder (e.g., ./keys_alice/%s): ", whose, sub, sub)
 		return readInput(reader), true
 	}
-	printKeyList(os.Stdout, ids, use)
+	own := sub == "private"
+	printKeyList(os.Stdout, ids, use, own)
 	fmt.Printf("%s key [1-%d, or the path to a %s folder]: ", whose, len(ids), sub)
 	in := readInput(reader)
 	n, err := strconv.Atoi(in)
@@ -58,7 +66,7 @@ func pickKeyFolder(reader *bufio.Reader, use keyUse, sub, whose string) (string,
 		return "", false
 	}
 	id := ids[n-1]
-	if why := keyUnusable(id.Profile, use); why != "" {
+	if why := keyUnusable(id.Profile, use, own); why != "" {
 		fmt.Printf("[-] %s cannot be used here: %s.\n", id.Profile.UserID(), why)
 		return "", false
 	}
@@ -66,7 +74,7 @@ func pickKeyFolder(reader *bufio.Reader, use keyUse, sub, whose string) (string,
 }
 
 // printKeyList writes the numbered identity list, marking unusable keys.
-func printKeyList(w io.Writer, ids []app.LocalIdentity, use keyUse) {
+func printKeyList(w io.Writer, ids []app.LocalIdentity, use keyUse, own bool) {
 	fmt.Fprintln(w, "\n Local identities:")
 	for i, id := range ids {
 		suite := "no suite"
@@ -78,8 +86,10 @@ func printKeyList(w io.Writer, ids []app.LocalIdentity, use keyUse) {
 			fp = fp[:16] + "..."
 		}
 		line := fmt.Sprintf(" %3d) %s  (%s, %s)", i+1, id.Profile.UserID(), suite, fp)
-		if why := keyUnusable(id.Profile, use); why != "" {
+		if why := keyUnusable(id.Profile, use, own); why != "" {
 			line += "  [unavailable: " + why + "]"
+		} else if status := identityStatus(id.Profile, time.Now()); status != "" {
+			line += "  [" + status + "]"
 		}
 		fmt.Fprintln(w, line)
 	}

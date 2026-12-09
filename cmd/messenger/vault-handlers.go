@@ -6,7 +6,7 @@ import (
 )
 
 func handleVaultLock(reader *bufio.Reader) {
-	s, ok := unlockIdentity(reader, useAny)
+	s, ok := unlockIdentity(reader, useLock)
 	if !ok {
 		return
 	}
