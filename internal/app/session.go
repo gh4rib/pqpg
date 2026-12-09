@@ -117,27 +117,30 @@ func (s *Session) Contacts() (contacts []identity.Profile, hidden *identity.Inva
 
 // ImportContact adds the public key in the public folder pubDir to the
 // address book and saves the address book to the private folder. The key's
-// self-signatures are verified first.
-func (s *Session) ImportContact(pubDir string) (*identity.Profile, error) {
+// self-signatures are verified first. If the address book already holds the
+// key, its revocations are merged in and none is ever dropped
+// (identity.SessionStore.ImportContact). It returns the contact as stored
+// and the number of revocations added.
+func (s *Session) ImportContact(pubDir string) (*identity.Profile, int, error) {
 	prof, err := identity.LoadProfile(pubDir)
 	if err != nil {
-		return nil, fmt.Errorf("load the contact's public key: %w", err)
+		return nil, 0, fmt.Errorf("load the contact's public key: %w", err)
 	}
 	store, err := s.openStore()
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	err = store.ImportContact(prof)
+	stored, added, err := store.ImportContact(prof)
 	if cerr := store.Close(); err == nil {
 		err = cerr
 	}
 	if err != nil {
-		return nil, fmt.Errorf("save the contact: %w", err)
+		return nil, 0, fmt.Errorf("save the contact: %w", err)
 	}
 	if err := s.commit(); err != nil {
-		return nil, &StateNotSavedError{Err: err}
+		return nil, 0, &StateNotSavedError{Err: err}
 	}
-	return prof, nil
+	return stored, added, nil
 }
 
 // StateNotSavedError means an operation succeeded but its change to the

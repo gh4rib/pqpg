@@ -105,34 +105,85 @@ func (s *SessionStore) RecordMessage(msgID []byte) error {
 	})
 }
 
+// ErrContactConflict is returned when the address book already holds a
+// different key (another user ID or encryption subkey) under the same
+// primary key fingerprint. The stored key is kept.
+var ErrContactConflict = errors.New("the address book holds a different key with this fingerprint")
+
+func (s *SessionStore) gcm() (cipher.AEAD, error) {
+	block, err := aes.NewCipher(s.masterKey)
+	if err != nil {
+		return nil, err
+	}
+	return cipher.NewGCM(block)
+}
+
+// openContact decrypts and verifies one address book entry; nil means the
+// entry is unreadable or does not verify.
+func openContact(gcm cipher.AEAD, v []byte) (*pqkey.Key, *Profile) {
+	if len(v) < gcm.NonceSize() {
+		return nil, nil
+	}
+	plaintext, err := gcm.Open(nil, v[:gcm.NonceSize()], v[gcm.NonceSize():], nil)
+	if err != nil {
+		return nil, nil
+	}
+	key, err := pqkey.Parse(plaintext)
+	if err != nil {
+		return nil, nil
+	}
+	prof, err := ProfileFromKey(key)
+	if err != nil {
+		return key, nil
+	}
+	return key, prof
+}
+
 // ImportContact AES-GCM encrypts the profile's v2 key (binary) and stores
 // it in the address book under its blinded fingerprint. The profile was
 // verified when it was made (ProfileFromKey).
-func (s *SessionStore) ImportContact(prof *Profile) error {
-	plaintext := prof.Key.Encode()
-
-	block, err := aes.NewCipher(s.masterKey)
+//
+// Revocations are never lost: if the address book already holds this key,
+// the stored copy is kept and the revocations of prof that verify against
+// it are added (pqkey.Key.Merge), so importing an older copy of a revoked
+// key leaves it revoked. ImportContact returns the profile as stored and
+// the number of revocations added. A stored entry that does not decrypt or
+// verify is replaced. A different key under the same fingerprint is
+// refused (ErrContactConflict).
+func (s *SessionStore) ImportContact(prof *Profile) (stored *Profile, added int, err error) {
+	gcm, err := s.gcm()
 	if err != nil {
-		return err
+		return nil, 0, err
 	}
-
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return err
-	}
-
-	nonce := make([]byte, gcm.NonceSize())
-	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
-		return err
-	}
-
-	ciphertext := gcm.Seal(nonce, nonce, plaintext, nil)
-
-	return s.db.Update(func(tx *bbolt.Tx) error {
+	err = s.db.Update(func(tx *bbolt.Tx) error {
 		b := tx.Bucket(BucketAddressBook)
-		// We use the blinded fingerprint as the database key
-		return b.Put(s.blindIndex([]byte(prof.Fingerprint)), ciphertext)
+		// The blinded fingerprint is the database key.
+		id := s.blindIndex([]byte(prof.Fingerprint))
+		stored, added = prof, len(prof.Key.Revocations)
+		if v := b.Get(id); v != nil {
+			if have, haveProf := openContact(gcm, v); haveProf != nil {
+				merged := *have
+				merged.Revocations = append([]*pqkey.Signature(nil), have.Revocations...)
+				n, err := merged.Merge(prof.Key)
+				if err != nil {
+					return fmt.Errorf("%w (%s): %w", ErrContactConflict, prof.Fingerprint, err)
+				}
+				if stored, err = ProfileFromKey(&merged); err != nil {
+					return err
+				}
+				added = n
+			}
+		}
+		nonce := make([]byte, gcm.NonceSize())
+		if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
+			return err
+		}
+		return b.Put(id, gcm.Seal(nonce, nonce, stored.Key.Encode(), nil))
 	})
+	if err != nil {
+		return nil, 0, err
+	}
+	return stored, added, nil
 }
 
 // InvalidContactsError reports address book entries that ListContacts left
@@ -159,39 +210,21 @@ func (s *SessionStore) ListContacts() ([]Profile, error) {
 		b := tx.Bucket(BucketAddressBook)
 		c := b.Cursor()
 
-		block, err := aes.NewCipher(s.masterKey)
-		if err != nil {
-			return err
-		}
-
-		gcm, err := cipher.NewGCM(block)
+		gcm, err := s.gcm()
 		if err != nil {
 			return err
 		}
 
 		for k, v := c.First(); k != nil; k, v = c.Next() {
-			if len(v) < gcm.NonceSize() {
+			key, prof := openContact(gcm, v)
+			switch {
+			case key == nil:
 				invalid.Unreadable++
-				continue
-			}
-			nonce, actualCiphertext := v[:gcm.NonceSize()], v[gcm.NonceSize():]
-			plaintext, err := gcm.Open(nil, nonce, actualCiphertext, nil)
-			if err != nil {
-				invalid.Unreadable++
-				continue
-			}
-
-			key, err := pqkey.Parse(plaintext)
-			if err != nil {
-				invalid.Unreadable++
-				continue
-			}
-			prof, err := ProfileFromKey(key)
-			if err != nil {
+			case prof == nil:
 				invalid.Forged = append(invalid.Forged, key.UserID)
-				continue
+			default:
+				contacts = append(contacts, *prof)
 			}
-			contacts = append(contacts, *prof)
 		}
 		return nil
 	})

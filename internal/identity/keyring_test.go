@@ -264,7 +264,7 @@ func TestContactsRoundTrip(t *testing.T) {
 	}
 	defer s.Close()
 	for _, n := range []string{"erin", "frank", "erin"} {
-		if err := s.ImportContact(testProfile(t, n)); err != nil {
+		if _, _, err := s.ImportContact(testProfile(t, n)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -304,7 +304,7 @@ func TestListContactsHidesInvalidEntries(t *testing.T) {
 	}
 	defer s.Close()
 
-	if err := s.ImportContact(testProfile(t, "frank")); err != nil {
+	if _, _, err := s.ImportContact(testProfile(t, "frank")); err != nil {
 		t.Fatal(err)
 	}
 	forged := *testProfile(t, "frank").Key

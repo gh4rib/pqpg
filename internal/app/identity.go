@@ -218,11 +218,11 @@ func ListIdentities(dir string) ([]LocalIdentity, error) {
 }
 
 // ImportContact unlocks the identity in privDir and adds the profile in the
-// public folder pubDir to its address book.
-func ImportContact(privDir string, passphrase []byte, pubDir string) (*identity.Profile, error) {
+// public folder pubDir to its address book (see Session.ImportContact).
+func ImportContact(privDir string, passphrase []byte, pubDir string) (*identity.Profile, int, error) {
 	s, err := Unlock(privDir, passphrase)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer s.Close()
 	return s.ImportContact(pubDir)
