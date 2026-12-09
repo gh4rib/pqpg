@@ -71,6 +71,9 @@ type Signature struct {
 	Reason       RevocationReason
 	ReasonText   string
 	hasReason    bool
+	// Recipients are the intended recipients' primary-key fingerprints of
+	// a message signature (RFC 9580 section 5.2.3.36).
+	Recipients []Fingerprint
 }
 
 // RevocationReason is a reason for revocation code (RFC 9580 section
@@ -116,6 +119,7 @@ type sigTemplate struct {
 	prefCompress []crypto.CompressionAlgo
 	reason       *RevocationReason
 	reasonText   string
+	recipients   []Fingerprint
 }
 
 func (t sigTemplate) subpackets(created time.Time, issuer Fingerprint) []subpacket {
@@ -138,6 +142,9 @@ func (t sigTemplate) subpackets(created time.Time, issuer Fingerprint) []subpack
 	}
 	if t.reason != nil {
 		subs = append(subs, subpacket{typ: subReasonRevocation, data: append([]byte{byte(*t.reason)}, t.reasonText...)})
+	}
+	for _, fp := range t.recipients {
+		subs = append(subs, subpacket{typ: subIntendedRecipient, data: append([]byte{Version}, fp[:]...)})
 	}
 	return append(subs, subpacket{typ: subIssuerFingerprint, data: append([]byte{Version}, issuer[:]...)})
 }
@@ -282,7 +289,7 @@ func (sig *Signature) decodeHashed() error {
 	}
 	seen := map[byte]bool{}
 	for _, s := range subs {
-		if seen[s.typ] {
+		if seen[s.typ] && s.typ != subIntendedRecipient {
 			return malformed("repeated subpacket %d", s.typ)
 		}
 		seen[s.typ] = true
@@ -307,6 +314,13 @@ func (sig *Signature) decodeHashed() error {
 				return malformed("bad issuer fingerprint")
 			}
 			copy(sig.Issuer[:], s.data[1:])
+		case subIntendedRecipient:
+			var fp Fingerprint
+			if len(s.data) != 1+len(fp) || s.data[0] != Version {
+				return malformed("bad intended recipient")
+			}
+			copy(fp[:], s.data[1:])
+			sig.Recipients = append(sig.Recipients, fp)
 		case subPreferredAEAD:
 			for _, id := range s.data {
 				if _, ok := crypto.AEADByID(crypto.AEADAlgo(id)); !ok {

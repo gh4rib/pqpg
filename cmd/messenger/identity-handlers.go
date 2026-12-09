@@ -113,7 +113,7 @@ func generateIdentity(reader *bufio.Reader, engine crypto.Engine) {
 	if prof.Info.Expires.IsZero() {
 		fmt.Println("    Expires:     never")
 	} else {
-		fmt.Printf("    Expires:     %s\n", prof.Info.Expires.Format(time.DateOnly))
+		fmt.Printf("    Expires:     %s\n", prof.Info.Expires.Local().Format(time.DateOnly))
 	}
 	fmt.Printf("    -> Public key to share: %s\n", filepath.Join(dst, "public", identity.PublicKeyFile))
 	fmt.Printf("    -> Encrypted key block: %s (PROTECTED)\n", filepath.Join(dst, "private", identity.PrivateKeyFile))

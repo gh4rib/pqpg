@@ -160,21 +160,21 @@ func TestCoreFlows(t *testing.T) {
 		out := runFlow(t, handleStatelessSend, lines("keys_Alice/private", testPass, "1", "msg.txt", "2"))
 		mustContain(t, out, "saved to 'stateless_msg.txt.asc'")
 
-		out = runFlow(t, handleStatelessReceive, lines("keys_Bob/private", testPass, "1", "stateless_msg.txt.asc"))
-		mustContain(t, out, "[+] STATELESS VERIFICATION SUCCESSFUL", "restored to: inbox_stateless_msg.txt")
+		out = runFlow(t, handleStatelessReceive, lines("keys_Bob/private", testPass, "stateless_msg.txt.asc"))
+		mustContain(t, out, "[+] VERIFICATION SUCCESSFUL", "signed by Alice <alice@example.invalid>", "restored to: inbox_stateless_msg.txt")
 		if !bytes.Equal(mustRead(t, "inbox_stateless_msg.txt"), msg) {
 			t.Fatal("received file differs")
 		}
 
 		// The same envelope again is a replay: refused, and no output is left.
-		out = runFlow(t, handleStatelessReceive, lines("keys_Bob/private", testPass, "1", "stateless_msg.txt.asc"))
+		out = runFlow(t, handleStatelessReceive, lines("keys_Bob/private", testPass, "stateless_msg.txt.asc"))
 		mustContain(t, out, "[-] CRITICAL: Verification or Decryption failed")
 		if _, err := os.Stat("inbox_stateless_msg (1).txt"); err == nil {
 			t.Fatal("a refused envelope left an output file")
 		}
 
 		// The sender cannot open an envelope addressed to Bob.
-		out = runFlow(t, handleStatelessReceive, lines("keys_Alice/private", testPass, "1", "stateless_msg.txt.asc"))
+		out = runFlow(t, handleStatelessReceive, lines("keys_Alice/private", testPass, "stateless_msg.txt.asc"))
 		mustContain(t, out, "[-] CRITICAL: Verification or Decryption failed")
 	})
 
@@ -229,7 +229,7 @@ func TestCoreFlows(t *testing.T) {
 
 		// A stateful identity cannot send envelopes.
 		out = runFlow(t, handleStatelessSend, lines("keys_Rel/private", testPass))
-		mustContain(t, out, "Stateful Keys Cannot Sign Envelopes")
+		mustContain(t, out, "Stateful keys cannot sign messages")
 
 		out = runFlow(t, handleStatefulDetachedSign, lines("keys_Rel/private", testPass, "msg.txt"))
 		mustContain(t, out, "Signature saved to: msg.txt.lms_sig")

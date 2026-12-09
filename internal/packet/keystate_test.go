@@ -48,10 +48,10 @@ func TestSealersRefuseUnusableKeys(t *testing.T) {
 
 	var out bytes.Buffer
 	cases := map[string]error{
-		"to a revoked recipient":    StatelessSeal(bytes.NewReader(nil), &out, alice, revBobPub, "None"),
-		"to an expired recipient":   StatelessSeal(bytes.NewReader(nil), &out, alice, expired(*bobPub), "None"),
-		"from a revoked sender":     StatelessSeal(bytes.NewReader(nil), &out, revAlice, bobPub, "None"),
-		"from an expired sender":    StatelessSeal(bytes.NewReader(nil), &out, &expAlice, bobPub, "None"),
+		"to a revoked recipient":    Seal(bytes.NewReader(nil), &out, alice, []*identity.Profile{revBobPub}, "None"),
+		"to an expired recipient":   Seal(bytes.NewReader(nil), &out, alice, []*identity.Profile{expired(*bobPub)}, "None"),
+		"from a revoked sender":     Seal(bytes.NewReader(nil), &out, revAlice, []*identity.Profile{bobPub}, "None"),
+		"from an expired sender":    Seal(bytes.NewReader(nil), &out, &expAlice, []*identity.Profile{bobPub}, "None"),
 		"vault with a revoked key":  VaultSeal(bytes.NewReader(nil), &out, revAlice, "None"),
 		"vault with an expired key": VaultSeal(bytes.NewReader(nil), &out, &expAlice, "None"),
 	}
@@ -74,7 +74,7 @@ func TestOpenChecksSignerStateAtSigningTime(t *testing.T) {
 	alice, alicePub := loadTestIdentity(t, "alice")
 	bob, bobPub := loadTestIdentity(t, "bob")
 	data := []byte("signed before the revocation")
-	env := sealStateless(t, alice, bobPub, data, "None")
+	env := seal(t, alice, data, "None", bobPub)
 	sig, err := SignDetached(bytes.NewReader(data), alice)
 	if err != nil {
 		t.Fatal(err)
@@ -93,7 +93,7 @@ func TestOpenChecksSignerStateAtSigningTime(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, sender := revoked(t, alice, c.reason, c.at)
-			got, err := openStateless(newTestStore(t), bob, sender, env)
+			got, _, err := open(newTestStore(t), bob, env, sender)
 			if c.valid != (err == nil) {
 				t.Errorf("envelope: err = %v, want valid %v", err, c.valid)
 			}
@@ -107,7 +107,7 @@ func TestOpenChecksSignerStateAtSigningTime(t *testing.T) {
 	}
 
 	// A signature dated after the signer's key expired is refused.
-	if _, err := openStateless(newTestStore(t), bob, expiredAt(*alicePub, time.Now().Add(-time.Hour)), env); !errors.Is(err, pqkey.ErrExpired) {
+	if _, _, err := open(newTestStore(t), bob, env, expiredAt(*alicePub, time.Now().Add(-time.Hour))); !errors.Is(err, pqkey.ErrExpired) {
 		t.Errorf("signature after expiry: %v", err)
 	}
 
@@ -126,7 +126,7 @@ func TestOpenChecksSignerStateAtSigningTime(t *testing.T) {
 
 	// The recipient's own key is revoked: decrypting still works.
 	revBob, _ := revoked(t, bob, pqkey.ReasonCompromised, earlier)
-	if got, err := openStateless(newTestStore(t), revBob, alicePub, env); err != nil || !bytes.Equal(got, data) {
+	if got, _, err := open(newTestStore(t), revBob, env, alicePub); err != nil || !bytes.Equal(got, data) {
 		t.Errorf("decrypt with a revoked key of your own: %v", err)
 	}
 }

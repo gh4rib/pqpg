@@ -24,7 +24,7 @@ func identityStatus(p *identity.Profile, now time.Time) string {
 		return "revoked: " + r.Reason.String()
 	}
 	if p.Info.Expired(now) {
-		return "expired " + p.Info.Expires.Format(time.DateOnly)
+		return "expired " + p.Info.Expires.Local().Format(time.DateOnly)
 	}
 	return ""
 }
@@ -36,11 +36,11 @@ func printProfile(w io.Writer, p *identity.Profile) {
 	fmt.Fprintf(w, "Fingerprint: %s\n", p.Fingerprint)
 	fmt.Fprintf(w, "Algorithms:  KEM: %s | DSA: %s\n", p.KEMSuite, p.DSASuite)
 	fmt.Fprintf(w, "             AEAD: %s | XOF: %s\n", p.AEADSuite, p.XOFSuite)
-	fmt.Fprintf(w, "Created:     %s\n", p.Info.Created.Format(time.DateTime))
+	fmt.Fprintf(w, "Created:     %s\n", p.Info.Created.Local().Format(time.DateTime))
 	if p.Info.Expires.IsZero() {
 		fmt.Fprintln(w, "Expires:     never")
 	} else {
-		fmt.Fprintf(w, "Expires:     %s\n", p.Info.Expires.Format(time.DateTime))
+		fmt.Fprintf(w, "Expires:     %s\n", p.Info.Expires.Local().Format(time.DateTime))
 	}
 	status := identityStatus(p, time.Now())
 	if status == "" {
@@ -52,7 +52,7 @@ func printProfile(w io.Writer, p *identity.Profile) {
 		if r.Reason.Soft() {
 			kind = "soft: signatures made before it stay valid"
 		}
-		fmt.Fprintf(w, "  revoked %s, %s (%s)\n", r.Created.Format(time.DateTime), r.Reason, kind)
+		fmt.Fprintf(w, "  revoked %s, %s (%s)\n", r.Created.Local().Format(time.DateTime), r.Reason, kind)
 		if r.Text != "" {
 			fmt.Fprintf(w, "    %q\n", r.Text)
 		}

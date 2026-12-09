@@ -18,47 +18,6 @@ import (
 // Regression tests for inputs that used to crash PQPG. Each one must now
 // fail with an error, never a panic.
 
-func TestVaultHeaderCannotCrashDecompression(t *testing.T) {
-	alice, _ := loadTestIdentity(t, "alice")
-	cases := map[string]string{
-		// A 1-byte nonce made decryption fail; the ignored gzip.NewReader
-		// error then left a nil reader that io.Copy dereferenced.
-		"gzip, bad nonce":   `{"v":2,"aead_suite":"AES-256-GCM","nonce":"AA==","compression":"Gzip"}`,
-		"zstd, bad nonce":   `{"v":2,"aead_suite":"AES-256-GCM","nonce":"AA==","compression":"Zstd"}`,
-		"unknown codec":     `{"v":2,"aead_suite":"AES-256-GCM","nonce":"AAAAAAAAAAAAAAAA","compression":"lz77"}`,
-		"chacha, bad nonce": `{"v":2,"aead_suite":"ChaCha20-Poly1305","nonce":"AA==","compression":"None"}`,
-	}
-	for name, meta := range cases {
-		t.Run(name, func(t *testing.T) {
-			vault := VaultHeaderBoundary + "\n" + b64(meta) + "\n" + VaultPayloadBoundary + "\n" + b64("chunk") + "\n" + VaultEndBoundary + "\n"
-			if _, err := openVault(alice, []byte(vault)); err == nil {
-				t.Fatal("malformed vault opened")
-			}
-		})
-	}
-
-	// A genuine vault whose unauthenticated compression field was flipped.
-	sealed := sealVault(t, alice, []byte("data"), "None")
-	lines := strings.Split(string(sealed), "\n")
-	i := envelopeLine(t, lines, VaultHeaderBoundary, 0)
-	lines[i] = retagCompression(t, lines[i], "Gzip")
-	if got, err := openVault(alice, []byte(strings.Join(lines, "\n"))); err == nil || len(got) != 0 {
-		t.Fatalf("compression flipped to Gzip: err=%v, %d bytes", err, len(got))
-	}
-}
-
-func retagCompression(t *testing.T, metaLine, comp string) string {
-	t.Helper()
-	return strings.TrimSpace(withOuterHeaderJSON(t, metaLine, func(m map[string]any) { m["compression"] = comp }))
-}
-
-// withOuterHeaderJSON edits one base64 JSON header line.
-func withOuterHeaderJSON(t *testing.T, line string, edit func(map[string]any)) string {
-	t.Helper()
-	env := withOuterHeader(t, []byte(OuterHeaderBoundary+"\n"+line+"\n"), edit)
-	return strings.Split(string(env), "\n")[1]
-}
-
 func TestDetachedArmorCannotCrash(t *testing.T) {
 	_, alicePub := loadTestIdentity(t, "alice")
 	for _, sig := range []string{
@@ -99,7 +58,7 @@ func TestDetachedSignatureMustMatchKey(t *testing.T) {
 	}
 }
 
-func TestStatelessSealRefusesStatefulIdentity(t *testing.T) {
+func TestSealRefusesStatefulIdentity(t *testing.T) {
 	id := newStatefulID(t, statefulSuites[0])
 	_, bobPub := loadTestIdentity(t, "bob")
 	kr, err := loadKeyringDir(id.privDir)
@@ -108,8 +67,8 @@ func TestStatelessSealRefusesStatefulIdentity(t *testing.T) {
 	}
 	var out bytes.Buffer
 	// Used to dereference the nil DSA that GetDSA returns for LMS/XMSS.
-	if err := StatelessSeal(strings.NewReader("x"), &out, kr, bobPub, "None"); err == nil {
-		t.Fatal("a stateful identity sealed an envelope")
+	if err := Seal(strings.NewReader("x"), &out, kr, []*identity.Profile{bobPub}, "None"); !errors.Is(err, ErrStatefulSigner) || out.Len() != 0 {
+		t.Fatalf("a stateful identity signed a message: %v, %d octets", err, out.Len())
 	}
 }
 

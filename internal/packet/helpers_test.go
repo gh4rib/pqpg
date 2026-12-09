@@ -117,8 +117,9 @@ func randomBytes(t *testing.T, n int) []byte {
 	return b
 }
 
-// payloadSizes covers the empty input and both sides of the chunk boundary.
-var payloadSizes = []int{0, 1, 100, ChunkSize - 1, ChunkSize, ChunkSize + 1, 2 * ChunkSize, 2*ChunkSize + 7}
+// payloadSizes covers the empty input and both sides of the 64 KiB chunk
+// boundary.
+var payloadSizes = []int{0, 1, 100, 1<<16 - 1, 1 << 16, 1<<16 + 1, 2<<16 + 7}
 
 var compressions = []string{"None", "Gzip", "Zstd"}
 

@@ -41,6 +41,12 @@ type DocumentSigner struct {
 
 // NewDocumentSigner starts a signature by primary made at created.
 func NewDocumentSigner(primary PublicKey, created time.Time) (*DocumentSigner, error) {
+	return newDocumentSigner(primary, created, nil)
+}
+
+// newDocumentSigner is NewDocumentSigner with intended recipients (message
+// signatures).
+func newDocumentSigner(primary PublicKey, created time.Time, recipients []Fingerprint) (*DocumentSigner, error) {
 	if err := unixTime(created); err != nil {
 		return nil, err
 	}
@@ -51,7 +57,7 @@ func NewDocumentSigner(primary PublicKey, created time.Time) (*DocumentSigner, e
 	if _, err := io.ReadFull(randReader, sig.salt); err != nil {
 		return nil, fmt.Errorf("signature salt: %w", err)
 	}
-	sig.hashed = appendSubpackets(nil, sigTemplate{typ: SigBinary}.subpackets(created.Truncate(time.Second), primary.Fingerprint()))
+	sig.hashed = appendSubpackets(nil, sigTemplate{typ: SigBinary, recipients: recipients}.subpackets(created.Truncate(time.Second), primary.Fingerprint()))
 	if err := sig.decodeHashed(); err != nil {
 		return nil, err
 	}
@@ -141,24 +147,33 @@ type DocumentVerifier struct {
 // signature's algorithm and issuer are primary's, and it is not dated
 // before the key was created or more than MaxClockSkew after now.
 func NewDocumentVerifier(sig *Signature, primary PublicKey, now time.Time) (*DocumentVerifier, error) {
-	if sig.Type != SigBinary {
-		return nil, malformed("signature type 0x%02x is not a document signature", sig.Type)
-	}
-	if sig.Algorithm != primary.Algorithm {
-		return nil, fmt.Errorf("signature algorithm %d differs from the key's %d", sig.Algorithm, primary.Algorithm)
-	}
-	if sig.Issuer != primary.Fingerprint() {
-		return nil, fmt.Errorf("signature made by another key (%s)", sig.Issuer)
-	}
-	if sig.Created.Before(primary.Created) {
-		return nil, errors.New("signature dated before its key was created")
-	}
-	if sig.Created.After(now.Add(MaxClockSkew)) {
-		return nil, fmt.Errorf("signature dated in the future (%s)", sig.Created.Format(time.RFC3339))
+	if err := checkDocumentSignature(sig, primary, now); err != nil {
+		return nil, err
 	}
 	h := sha3.New512()
 	h.Write(sig.salt) // #nosec G104 -- hash.Hash.Write never returns an error
 	return &DocumentVerifier{sig: sig, h: h, primary: primary}, nil
+}
+
+// checkDocumentSignature checks what NewDocumentVerifier checks before
+// hashing.
+func checkDocumentSignature(sig *Signature, primary PublicKey, now time.Time) error {
+	if sig.Type != SigBinary {
+		return malformed("signature type 0x%02x is not a document signature", sig.Type)
+	}
+	if sig.Algorithm != primary.Algorithm {
+		return fmt.Errorf("signature algorithm %d differs from the key's %d", sig.Algorithm, primary.Algorithm)
+	}
+	if sig.Issuer != primary.Fingerprint() {
+		return fmt.Errorf("signature made by another key (%s)", sig.Issuer)
+	}
+	if sig.Created.Before(primary.Created) {
+		return errors.New("signature dated before its key was created")
+	}
+	if sig.Created.After(now.Add(MaxClockSkew)) {
+		return fmt.Errorf("signature dated in the future (%s)", sig.Created.Format(time.RFC3339))
+	}
+	return nil
 }
 
 // Write hashes document data; it never fails.

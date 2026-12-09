@@ -2,6 +2,7 @@ package pqkey
 
 import (
 	"bytes"
+	"io"
 	"testing"
 	"time"
 )
@@ -85,6 +86,64 @@ func FuzzDocumentSignature(f *testing.F) {
 		v.Write(doc)
 		if v.Verify() == nil && !bytes.Equal(raw, enc) {
 			t.Fatal("a changed signature verifies")
+		}
+	})
+}
+
+// FuzzDecrypt feeds arbitrary input to Decrypt and OpenVault. Neither may
+// panic, and only the unchanged seed may open: every other input fails.
+func FuzzDecrypt(f *testing.F) {
+	alice := newParty(f, "ML-DSA-65", "ML-KEM-768")
+	content := []byte("fuzzed message")
+	var plain, armored, zst bytes.Buffer
+	for _, c := range []struct {
+		buf   *bytes.Buffer
+		comp  string
+		armor bool
+	}{{&plain, "None", false}, {&armored, "None", true}, {&zst, "Zstd", false}} {
+		w, err := Encrypt(c.buf, EncryptParams{
+			Recipients: []*Key{alice.key}, AEAD: aeadID(f, "AES-256-GCM"), Compression: compID(f, c.comp),
+			Signer: alice.key.Primary, Sign: alice.sign, Created: tMsg, Armor: c.armor,
+		})
+		if err != nil {
+			f.Fatal(err)
+		}
+		w.Write(content)
+		if err := w.Close(); err != nil {
+			f.Fatal(err)
+		}
+	}
+	owner := alice.key.Primary.Fingerprint()
+	var vault bytes.Buffer
+	vw, err := SealVault(&vault, owner, alice.secret, aeadID(f, "AES-256-GCM"), compID(f, "Gzip"), false)
+	if err != nil {
+		f.Fatal(err)
+	}
+	vw.Write(content)
+	if err := vw.Close(); err != nil {
+		f.Fatal(err)
+	}
+	seeds := [][]byte{plain.Bytes(), armored.Bytes(), zst.Bytes(), vault.Bytes()}
+	for _, s := range seeds {
+		f.Add(s)
+		f.Add(s[:len(s)/2])
+	}
+	isSeed := func(b []byte) bool {
+		for _, s := range seeds {
+			if bytes.Equal(b, s) {
+				return true
+			}
+		}
+		return false
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		_, _, err := decryptAs(alice, []party{alice}, data)
+		if err == nil && !isSeed(data) && !bytes.Equal(bytes.TrimSpace(data), bytes.TrimSpace(armored.Bytes())) {
+			t.Fatal("a changed message opened")
+		}
+		err = OpenVault(bytes.NewReader(data), io.Discard, owner, alice.secret, nil, 1<<20)
+		if err == nil && !bytes.Equal(data, vault.Bytes()) {
+			t.Fatal("a changed vault opened")
 		}
 	})
 }

@@ -126,6 +126,7 @@ const (
 	subReasonRevocation  = 29
 	subKeyFlags          = 27
 	subIssuerFingerprint = 33
+	subIntendedRecipient = 35
 	subPreferredAEAD     = 39
 	subCritical          = 0x80
 )

@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"github.com/gh4rib/pqpg/internal/crypto"
+	"github.com/gh4rib/pqpg/internal/identity"
+	"github.com/gh4rib/pqpg/internal/packet"
 )
 
 var testPass = []byte("correct horse battery staple")
@@ -93,7 +95,7 @@ func TestSendReceiveAndSignaturesDoNotOverwrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer as.Close()
-	env, err := as.Send(bobProf, msg, CompressZstd)
+	env, err := as.Send([]*identity.Profile{bobProf}, msg, CompressZstd)
 	if err != nil {
 		t.Fatalf("send: %v", err)
 	}
@@ -126,9 +128,19 @@ func TestSendReceiveAndSignaturesDoNotOverwrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer bs.Close()
-	got, err := bs.Receive(aliceProf, env)
+	// Alice is not in Bob's address book yet.
+	if _, err := bs.Receive(env); !errors.Is(err, packet.ErrUnknownSigner) {
+		t.Fatalf("receive from an unknown sender: %v", err)
+	}
+	if _, _, err := bs.ImportContact(filepath.Join(alice, "public")); err != nil {
+		t.Fatal(err)
+	}
+	got, err := bs.Receive(env)
 	if err != nil {
 		t.Fatalf("receive: %v", err)
+	}
+	if got.Signer.Fingerprint != aliceProf.Fingerprint {
+		t.Fatalf("signer %s", got.Signer.Fingerprint)
 	}
 	b, err := os.ReadFile(got.Output)
 	if err != nil || string(b) != "hello" {
@@ -137,7 +149,7 @@ func TestSendReceiveAndSignaturesDoNotOverwrite(t *testing.T) {
 
 	// A replayed envelope is refused and leaves no output behind.
 	entries, _ := os.ReadDir(dir)
-	if _, err := bs.Receive(aliceProf, env); err == nil {
+	if _, err := bs.Receive(env); err == nil {
 		t.Fatal("replay accepted")
 	}
 	if after, _ := os.ReadDir(dir); len(after) != len(entries) {

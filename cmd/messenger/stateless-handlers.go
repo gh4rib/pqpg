@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/gh4rib/pqpg/internal/app"
+	"github.com/gh4rib/pqpg/internal/identity"
 )
 
 func handleStatelessSend(reader *bufio.Reader) {
@@ -16,7 +17,7 @@ func handleStatelessSend(reader *bufio.Reader) {
 	defer s.Close()
 
 	if s.Stateful() {
-		fmt.Println("\n[-] CRITICAL ARCHITECTURE HALT: Stateful Keys Cannot Sign Envelopes.")
+		fmt.Println("\n[-] Stateful keys cannot sign messages.")
 		fmt.Printf("    Your identity uses %s, a stateful hash-based signature scheme.\n", s.Profile().DSASuite)
 		fmt.Println("    To prevent one-time key reuse, these keys are restricted to stateful")
 		fmt.Println("    detached signatures (option 14 of the engine menu).")
@@ -38,13 +39,13 @@ func handleStatelessSend(reader *bufio.Reader) {
 	}
 	compression := chooseCompression(reader)
 
-	fmt.Println("[*] Sealing Post-Quantum Stateless Envelope...")
-	out, err := s.Send(recipient, filePath, compression)
+	fmt.Println("[*] Encrypting and signing (PQPG message v4)...")
+	out, err := s.Send([]*identity.Profile{recipient}, filePath, compression)
 	if err != nil {
 		fmt.Printf("[-] Encryption failed: %v\n", err)
 		return
 	}
-	fmt.Printf("\n[+] SUCCESS! File encrypted statelessly and saved to '%s'\n", out)
+	fmt.Printf("\n[+] SUCCESS! File encrypted to %s and saved to '%s'\n", recipient.UserID(), out)
 	fmt.Println("[+] RAM workspace removed.")
 }
 
@@ -55,18 +56,11 @@ func handleStatelessReceive(reader *bufio.Reader) {
 	}
 	defer s.Close()
 
-	fmt.Println("\n[*] Select the SENDER:")
-	sender, err := selectContact(reader, s, "SENDER")
-	if err != nil {
-		fmt.Printf("[-] %v\n", err)
-		return
-	}
-
-	fmt.Print("\nEnter path to the stateless armored packet file (e.g., stateless_msg.asc): ")
+	fmt.Print("\nEnter path to the PQPG message (e.g., stateless_msg.asc): ")
 	envelope := readInput(reader)
 
 	fmt.Println("[*] Verifying and decrypting (with replay protection)...")
-	r, err := s.Receive(sender, envelope)
+	r, err := s.Receive(envelope)
 	var notSaved *app.StateNotSavedError
 	if err != nil && !errors.As(err, &notSaved) {
 		fmt.Printf("[-] CRITICAL: Verification or Decryption failed. Nothing was written. Reason: %v\n", err)
@@ -80,7 +74,8 @@ func handleStatelessReceive(reader *bufio.Reader) {
 		return
 	}
 
-	fmt.Printf("\n[+] STATELESS VERIFICATION SUCCESSFUL. Mathematical identity proven.\n")
+	fmt.Println("\n[+] VERIFICATION SUCCESSFUL")
+	fmt.Printf("    signed by %s\n    on %s (key %s)\n", r.Signer.UserID(), r.At.Local().Format("2006-01-02 15:04:05 MST"), r.Signer.Fingerprint)
 	fmt.Printf("[+] Decrypted file natively restored to: %s\n", r.Output)
 	fmt.Println("[+] RAM workspace removed.")
 }

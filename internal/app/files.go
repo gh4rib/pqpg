@@ -13,7 +13,7 @@ import (
 	"github.com/gh4rib/pqpg/internal/packet"
 )
 
-// Compression codecs for envelopes and vaults.
+// Compression codecs for messages and vaults.
 const (
 	CompressNone = "None"
 	CompressZstd = "Zstd"
@@ -21,14 +21,14 @@ const (
 )
 
 // ErrStatefulSender is returned when an LMS or XMSS identity tries to sign
-// an envelope or vault: stateful keys only make stateful detached
-// signatures, which keep their one-time index safe.
-var ErrStatefulSender = errors.New("stateful (LMS/XMSS) identities cannot sign envelopes; use the stateful signing menu")
+// a message: stateful keys only make stateful detached signatures, which
+// keep their one-time index safe.
+var ErrStatefulSender = packet.ErrStatefulSigner
 
-// Send encrypts the file inputPath to recipient and signs it, writing
-// stateless_<name>.asc in the current directory. It returns the output's
-// name.
-func (s *Session) Send(recipient *identity.Profile, inputPath, compression string) (string, error) {
+// Send encrypts the file inputPath to the recipients and signs it, writing
+// stateless_<name>.asc (a PQPG MESSAGE) in the current directory. It returns
+// the output's name.
+func (s *Session) Send(recipients []*identity.Profile, inputPath, compression string) (string, error) {
 	if s.Stateful() {
 		return "", ErrStatefulSender
 	}
@@ -38,16 +38,18 @@ func (s *Session) Send(recipient *identity.Profile, inputPath, compression strin
 	}
 	defer in.Close()
 	return writeOutput("stateless_"+filepath.Base(inputPath)+".asc", func(w io.Writer) error {
-		return packet.StatelessSeal(in, w, s.Keyring, recipient, compression)
+		return packet.Seal(in, w, s.Keyring, recipients, compression)
 	})
 }
 
-// Received describes an opened envelope.
+// Received describes an opened message.
 type Received struct {
-	Output string // the decrypted file
+	Output string            // the decrypted file
+	Signer *identity.Profile // who signed it: a contact, or this identity
+	At     time.Time         // when it was signed
 }
 
-// ReceivedName is the output name for an envelope file:
+// ReceivedName is the output name for a message file:
 // inbox_stateless_<name> with ".asc" and "stateless_" removed.
 func ReceivedName(envelopePath string) string {
 	name := strings.TrimPrefix(strings.TrimSuffix(filepath.Base(envelopePath), ".asc"), "stateless_")
@@ -57,11 +59,12 @@ func ReceivedName(envelopePath string) string {
 	return "inbox_stateless_" + name
 }
 
-// Receive verifies and decrypts an envelope from sender. Nothing is written
-// unless the signature verifies, and a replayed envelope is refused. On
-// success the replay cache is saved to the private folder; if that fails the
-// output is kept and a *StateNotSavedError is returned with the result.
-func (s *Session) Receive(sender *identity.Profile, envelopePath string) (Received, error) {
+// Receive verifies and decrypts a message. Its signer must be in the
+// address book (or be this identity). Nothing is written unless the
+// signature verifies, and a replayed message is refused. On success the
+// replay cache is saved to the private folder; if that fails the output is
+// kept and a *StateNotSavedError is returned with the result.
+func (s *Session) Receive(envelopePath string) (Received, error) {
 	in, err := os.Open(envelopePath) // #nosec G304 -- a file the user chose to open
 	if err != nil {
 		return Received{}, err
@@ -71,8 +74,19 @@ func (s *Session) Receive(sender *identity.Profile, envelopePath string) (Receiv
 	if err != nil {
 		return Received{}, err
 	}
+	var opened *packet.Opened
 	out, err := writeOutput(ReceivedName(envelopePath), func(w io.Writer) error {
-		return packet.StatelessOpen(in, w, store, s.Keyring, sender)
+		contacts, err := store.ListContacts()
+		var hidden *identity.InvalidContactsError
+		if err != nil && !errors.As(err, &hidden) {
+			return err
+		}
+		senders := make([]*identity.Profile, len(contacts))
+		for i := range contacts {
+			senders[i] = &contacts[i]
+		}
+		opened, err = packet.Open(in, w, store, s.Keyring, senders)
+		return err
 	})
 	if cerr := store.Close(); err == nil && cerr != nil {
 		err = errors.Join(cerr, removeLeftover(out))
@@ -80,7 +94,7 @@ func (s *Session) Receive(sender *identity.Profile, envelopePath string) (Receiv
 	if err != nil {
 		return Received{}, err
 	}
-	r := Received{Output: out}
+	r := Received{Output: out, Signer: opened.Signer, At: opened.At}
 	if err := s.commit(); err != nil {
 		return r, &StateNotSavedError{Err: err}
 	}

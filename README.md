@@ -11,7 +11,7 @@ PQPG operates as a **One-Shot Encrypted & Signed File Transfer (sealed sender, n
 * **239 Numbered Hybrid Suites:** Enforces a strict, 100% Hybrid-Only rule across distinct cryptographic profiles. By seamlessly bridging Cloudflare's lattice logic (`circl`), Katzenpost's code-based logic (`hpqc`), and the hardware-accelerated `liboqs` C-FFI pipeline with classical ECC (X25519/X448/Ed25519/Ed448), PQPG guarantees that even if a devastating quantum cryptanalytic breakthrough occurs, your payloads cannot fall below classical baseline security.
 * **Operational OQS Integration (MPC & Multivariate):** Natively binds experimental `liboqs` algorithms—such as MPC-in-the-head (MQOM, CROSS) and Multivariate Quadratics (MAYO, OV, SNOVA)—into pure Go architectures via strict CGO memory isolation and `SHA3-512` dynamic combiners.
 * **Cross-Library Paranoia Composites:** Dynamically combines entirely different mathematical hardness assumptions from entirely different software libraries. Seamlessly pair a native CGO McEliece-8192 KEM (Code-Based) alongside a Cloudflare Dilithium5 DSA (Lattice-Based) and lock it using a Skein-1024 Wide-Block Cipher.
-* **Encrypted & Signed File Transfer:** One-shot, sealed-sender envelopes. Each file uses direct KEM encapsulation to the recipient's identity key passing through a 64-byte `SHA3-512` Cryptographic Combiner to dynamically derive maximum-entropy keys for massive symmetric ciphers.
+* **Encrypted & Signed File Transfer:** One-shot OpenPGP-style messages (format v4) with the signature inside the encryption. Each file's session key is encapsulated to the recipient's KEM subkey through a generic combiner that binds the algorithm ID, the shared secret, the ciphertext and the recipient's public key.
 * **Detached Signatures (Stateless & Stateful):** Hash massive payloads natively from the hard drive to generate tiny, mathematically isolated `.pqc_sig` files (using advanced lattice, code-based, or multivariate combinations) or ultra-secure `.lms_sig` files for failsafe release engineering.
 * **Unified Wide-Block Architecture (Pure Skein):** Integrates the massive Threefish tweakable block cipher (up to 1024-bit block sizes) with the Skein hash function. This creates an ultra-conservative, unified cryptographic core immune to Grover's algorithm and future classical cryptanalysis, utilizing native Encrypt-then-MAC (EtM) processing for enormous payloads.
 * **Misuse-Resistant & Extended-Nonce AEADs:** The file-transfer and vault formats integrate CAESAR-winning **Deoxys-II**, RFC 8452 **AES-GCM-SIV**, and extended 24-byte nonce stream ciphers (**XChaCha20**, **XAES-GCM**). This mathematically eliminates the risk of nonce-reuse attacks, state-desynchronization leakage, and birthday-bound collisions on massive payloads.
@@ -25,18 +25,29 @@ PQPG operates as a **One-Shot Encrypted & Signed File Transfer (sealed sender, n
 
 | Format | Version |
 | --- | --- |
-| File transfer envelope (`.pqc`) | v3: the message key covers the KEM shared secret, the KEM ciphertext and the recipient's public key, and hybrid signatures are domain separated |
-| Personal vault | v3: every chunk authenticates the header, its position and whether it is the last one, so a changed header or a vault with chunks cut off the end is refused |
+| Encrypted message (`stateless_*.asc`) | v4: OpenPGP-style packets (RFC 9580 section 10.3), armored as `PQPG MESSAGE`. One PKESK-style packet per recipient (the KEM key-encryption key comes from the [generic combiner](#key-encapsulation-combiner), the 32-octet session key is AES key-wrapped), then one encrypted-data packet in the layout of RFC 9580's SEIPD v2 (random 32-octet salt, HKDF-SHA3-512, 64 KiB chunks, a final tag over the total length). Inside: a one-pass signature, the literal data (compressed or not) and a signature v3 that names every intended recipient |
+| Personal vault (`.pq_vault`) | v4: a vault key packet (the session key wrapped under a key derived from your identity's KEM private key) and the same encrypted-data packet, armored as `PQPG MESSAGE` |
 | Detached signature (`.pqc_sig`, `.lms_sig`, `.xmss_sig`) | v3: one OpenPGP-style document signature packet (RFC 9580 sections 5.2.1.1 and 5.2.4), armored as `PQPG SIGNATURE`. SHA3-512 covers a random 32-octet salt, the file, and the signed creation time and signer fingerprint; the key signs a labelled digest, so a document signature never passes for a key signature. Stateless and LMS/XMSS keys use the same format |
 | Identity public key (`public_key.asc`) | key format v2: OpenPGP v6-style packets (RFC 9580 framing) with PQPG's own version and algorithm IDs, armored as `PQPG PUBLIC KEY BLOCK`; see [Identity keys](#identity-keys-expiry-and-revocation) |
 
-PQPG opens only these versions. Files written before key format v2 (older envelopes and vaults) are refused: they could only be opened with v1 identities, which PQPG no longer reads. Detached signatures from before v3 (JSON, with an unsigned timestamp and hash choice) are refused with a message asking for a new signature.
+PQPG opens only these versions. Envelopes and vaults from before message format v4 (the JSON line formats, v1 to v3) are refused, as are detached signatures from before v3 (JSON, with an unsigned timestamp and hash choice); decrypt old files with a PQPG build from before the change if you still need them.
 
-When opening, PQPG holds decrypted data in a temporary file encrypted under a random key that exists only in memory, and writes the output only after everything has been verified. An envelope is decompressed only after the sender's signature checks out, and its message ID enters the replay cache only then. Output files never overwrite an existing file: PQPG picks `name (1)`, `name (2)`, and so on.
+When opening, PQPG holds decrypted data in a temporary file encrypted under a random key that exists only in memory, and writes the output only after everything has been verified. A message is decompressed before its signature can be checked (it sits after the data, as in OpenPGP), into that temporary file and up to a limit of 8 GiB; its message ID (the encrypted-data salt) is checked against the replay cache before anything is decrypted and enters it only after the signature verifies. Output files never overwrite an existing file: PQPG picks `name (1)`, `name (2)`, and so on.
 
 The Double Ratchet messaging mode has been removed.
 
 ---
+
+### Key encapsulation combiner
+
+Every KEM, hybrid or not, goes through one combiner before its secret is used (`crypto.CombineKEM`):
+
+```
+KEK = SHA3-256("PQPG-KEM-Combiner-v1\0" || algorithm ID (2 octets)
+               || len(ss) || ss || len(ct) || ct || len(pk) || pk)
+```
+
+with 4-octet lengths. It binds the shared secret to the whole ciphertext, the recipient's whole public key and the algorithm, which matters for KEMs that do not bind their ciphertext or key themselves (NTRU, HQC and others). For a hybrid KEM, `ss` is already SHA3-512 over both shared secrets and both ciphertexts, so the key depends on every part of the composite. The KEK wraps the message's session key with AES key wrap (RFC 3394), as OpenPGP does.
 
 ## Supported Cryptographic Suite
 
@@ -64,7 +75,7 @@ The Core and OQS engines number every algorithm and suite, following the OpenPGP
 * ID 0 is invalid in every registry. `0xFF00`-`0xFFFF` (public-key) and `100`-`110` (one-octet registries) are reserved for experiments and never assigned. An ID is never reused or renumbered, even when its algorithm is retired: `internal/crypto/testdata/ids.golden` and `suites.golden` freeze every entry, and the tests fail if one changes or disappears.
 * Each public-key entry records the NIST security category of its post-quantum part, how far it is standardized (standard, selected by NIST, candidate, pre-standard, non-standard) with a reference, the library it comes from, whether it is stateful, and its status: active, deprecated, or retired (refused; its ID is never reused).
 * A **suite** is a template for a new identity: a signature scheme for the primary key, a KEM for the encryption key, and the AEAD and hash the identity uses. Suites 1-119 belong to the Core engine and 120-239 to the OQS engine. Each also has a profile name built from its components, such as `hybrid-ml-kem-768-x448_hybrid-ml-dsa-65-ed448_aes-256-gcm_shake256`. The old menus offered two identical entries twice (Core 27 and 29, OQS 28 and 37); each pair is now one suite.
-* As in OpenPGP, keys and files never store a suite ID, only their component algorithms. Identity keys (key format v2) store the algorithm IDs; envelopes, vaults and signatures still name their algorithms.
+* As in OpenPGP, keys and files never store a suite ID, only their component algorithms' IDs.
 * The identity menus mark with `!` the 107 suites that fall short of a rule PQPG takes from OpenPGP: the hash must be as strong as the signature's NIST category needs (87 suites, mostly 128-bit BLAKE3 or KangarooTwelve with category-5 signatures), the AEAD as strong as the KEM's category (7), and pre-standard (31 suites) or non-standard (5) components are flagged. A suite can have several warnings. These suites remain available; choosing one shows its warnings. The full list is `internal/crypto/testdata/suite-warnings.txt`.
 * Adding an algorithm or a suite needs the project owner's approval. Append it with the next free ID, then run `go test ./internal/crypto -run 'Frozen|SuiteWarnings' -update` and commit the updated golden files.
 
@@ -102,8 +113,8 @@ pqc-messenger/
 │   ├── oqs/                      # Open Quantum Safe C-FFI bindings (links liboqs/oqs_static_env)
 │   ├── openpgp-pqc/              # OpenPGP engine: RFC 9580 + RFC 9980 via ProtonMail/gopenpgp v3 (testdata: RFC 9980 vectors)
 │   ├── spool/                    # Encrypted temporary buffer for unverified output
-│   ├── pqkey/                    # Key format v2 (packets, self-signatures, fingerprint, expiry, revocation)
-│   │                             # and signature v3 (detached document signatures)
+│   ├── pqkey/                    # Key format v2 (packets, self-signatures, fingerprint, expiry, revocation),
+│   │                             # signature v3 and message format v4 (PKESK, encrypted data, vault key packets)
 │   ├── identity/
 │   │   ├── keyring.go            # Identities: generation, profiles (verified keys), disk I/O
 │   │   ├── sign.go               # The one signing path for keys on disk: expiry/revocation check, reserve-then-sign
@@ -111,10 +122,7 @@ pqc-messenger/
 │   │   └── session.go            # AES-GCM encrypted BoltDB: address book and anti-replay cache
 │   ├── phantom/                  # Per-operation workspace on /dev/shm (refuses to run without tmpfs)
 │   └── packet/
-│       ├── chunks.go             # Chunked AEAD payloads, padding, line limits, associated data
-│       ├── envelope.go           # Envelope headers, versioning and key derivation
-│       ├── stateless.go          # One-shot sealed-sender file transfer (seal/open)
-│       ├── vault.go              # Personal vault (seal/open)
+│       ├── message.go            # Encrypted, signed messages and personal vaults (seal/open, replay cache, spool)
 ├── liboqs/                       # liboqs 0.16.0 source tree
 │   └── oqs_static_env/           # Prebuilt static liboqs.a (linux/amd64) + headers
 ├── go.mod                        # All third-party Go libraries (hpqc, lms-go, go-xmssmt, deoxysii, ...)
@@ -255,20 +263,22 @@ Generate a cryptographic profile from a suite (see [Algorithm and Suite IDs](#al
 
 `keys_<name>/` holds `public/public_key.asc` (share this), and in `private/` the encrypted `private_key.asc`, a copy of the public key, and `revocation.asc`. The public key follows OpenPGP's structure: a signing primary key, a direct-key self-signature (expiry and algorithm preferences), one user ID with its certification, and an encryption subkey with its binding signature. PQPG verifies every self-signature whenever it loads a key, and refuses the whole key if one fails. The fingerprint is SHA-256 over a label and the primary key alone, shown as 16 groups of 4 hex digits; compare it with its owner over another channel before importing a contact.
 
-* **Expiry:** a key whose lifetime has passed is refused for new envelopes, vaults and signatures. Signatures made before it expired still verify.
+* **Expiry:** a key whose lifetime has passed is refused for new messages, vaults and signatures. Signatures made before it expired still verify.
 * **Revocation (option 6):** revoke your identity with a reason and a short text, confirmed by typing `REVOKE`. As in OpenPGP, *superseded* and *retired* are soft: signatures made before the revocation stay valid. *Compromised* and *no reason given* are hard: every signature of the key becomes invalid, whenever it was made. Revoking a LMS/XMSS key uses one of its one-time indexes (reserve-then-sign). PQPG writes the revoked key to both copies of `public_key.asc`, keeping the old file as a `.bak`; give the updated public key to your contacts.
 * **Revocation certificate (option 7):** `revocation.asc` is a hard revocation made when the identity was generated. Apply it to your identity folder if the private key or its passphrase is lost, or to a contact's key file when they send you theirs. Only revocations made by the key itself are accepted. Keep a copy somewhere safe and separate: anyone holding it can revoke your key.
 * **Contacts:** importing a key that your address book already holds adds its new revocations and never drops one, so importing an older copy of a revoked key leaves it revoked. A different key with the same fingerprint is refused.
 * Your own revoked or expired key still decrypts files sent to it and unlocks your vaults.
-* Envelopes and detached signatures sign their creation time, and PQPG checks the signer's key at that time. A signature dated more than 10 minutes in the future, or before its key was created, is refused.
+* Messages and detached signatures sign their creation time, and PQPG checks the signer's key at that time. A signature dated more than 10 minutes in the future, or before its key was created, is refused.
 
 #### 2. Encrypted & Signed File Transfer (Options 8 and 9)
 
-Encrypt a file or a whole directory (bundled into a `.tar.gz` first) for a contact from your address book, and sign it. PQPG verifies each contact's key whenever it imports or loads one. Compare a contact's fingerprint with them over another channel before importing it. Each file is a one-shot envelope: the engine encapsulates a fresh secret to the recipient's identity KEM key and derives the header and payload keys from it. There is no forward secrecy: anyone who later obtains the recipient's private key can decrypt old files.
+Encrypt a file or a whole directory (bundled into a `.tar.gz` first) for a contact from your address book, and sign it. PQPG verifies each contact's key whenever it imports or loads one. Compare a contact's fingerprint with them over another channel before importing it. Each file is a one-shot message (format v4): a fresh session key is encapsulated to the recipient's KEM subkey, and the message uses the recipient's preferred AEAD (AES-256-GCM, which every key implicitly accepts, when several recipients share no preference). The signature is inside the encryption, so only the recipient learns who sent the file; the recipient's subkey fingerprint is visible, as in OpenPGP. The signature names the intended recipients, so a recipient cannot re-encrypt your signed file to someone else as if you had sent it to them.
+
+To receive, you no longer pick the sender: PQPG finds the signer among the contacts in your address book (import the sender's key first) and shows who signed and when. There is no forward secrecy: anyone who later obtains the recipient's private key can decrypt old files.
 
 #### 3. Personal Post-Quantum Vault
 
-Wrap a local file or directory inside a continuous stream-encrypted envelope deterministically bound to your own identity for secure cold storage.
+Encrypt a local file for yourself (vault v4). The session key is wrapped under a key derived (HKDF-SHA3-512, random salt) from your identity's KEM private key, so only the same identity can create or open the vault; the data uses the same chunked encrypted-data packet as messages.
 
 #### 4. Detached Signatures (Stateless)
 

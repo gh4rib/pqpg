@@ -7,48 +7,39 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
+
+	"github.com/gh4rib/pqpg/internal/identity"
 )
 
 // Fuzz targets for every parser and decrypt path that reads a file someone
 // else may have written. Each one checks that arbitrary input never panics
 // and never yields output together with an error. Run one with, e.g.
 //
-//	go test -run '^$' -fuzz FuzzStatelessOpen -fuzztime 60s ./internal/packet/
+//	go test -run '^$' -fuzz FuzzOpen -fuzztime 60s ./internal/packet/
 //
 // Without -fuzz, `go test` runs each target once per seed.
 
-func FuzzStatelessOpen(f *testing.F) {
+func FuzzOpen(f *testing.F) {
 	alice, alicePub := loadTestIdentity(f, "alice")
 	bob, bobPub := loadTestIdentity(f, "bob")
-	var env bytes.Buffer
-	if err := StatelessSeal(bytes.NewReader([]byte("fuzz seed")), &env, alice, bobPub, "Gzip"); err != nil {
-		f.Fatal(err)
+	for _, comp := range compressions {
+		var msg bytes.Buffer
+		if err := Seal(bytes.NewReader([]byte("fuzz seed")), &msg, alice, []*identity.Profile{bobPub}, comp); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(msg.Bytes())
 	}
-	f.Add(env.Bytes())
-	f.Add(withOuterHeaderNoT(env.Bytes(), `{"v":3,"outer_xof":"SHAKE256","outer_aead":"AES-256-GCM","outer_nonce":"AA==","is_stateless":true}`))
-	f.Add([]byte(OuterHeaderBoundary + "\n\n"))
+	f.Add([]byte("-----BEGIN PQPG MESSAGE-----\n\n"))
 	store := newTestStore(f)
 
 	f.Fuzz(func(t *testing.T, data []byte) {
 		var out bytes.Buffer
-		err := StatelessOpen(bytes.NewReader(data), &out, store, bob, alicePub)
+		_, err := Open(bytes.NewReader(data), &out, store, bob, []*identity.Profile{alicePub})
 		if err != nil && out.Len() != 0 {
 			t.Fatalf("error %v with %d bytes of output", err, out.Len())
 		}
 	})
-}
-
-// withOuterHeaderNoT replaces an envelope's outer header with raw JSON.
-func withOuterHeaderNoT(env []byte, json string) []byte {
-	lines := strings.Split(string(env), "\n")
-	for i, l := range lines {
-		if l == OuterHeaderBoundary && i+1 < len(lines) {
-			lines[i+1] = b64(json)
-		}
-	}
-	return []byte(strings.Join(lines, "\n"))
 }
 
 func FuzzVaultOpen(f *testing.F) {
@@ -60,7 +51,6 @@ func FuzzVaultOpen(f *testing.F) {
 		}
 		f.Add(v.Bytes())
 	}
-	f.Add([]byte(VaultHeaderBoundary + "\n" + b64(`{"v":2,"aead_suite":"AES-256-GCM","nonce":"AA==","compression":"Gzip"}`) + "\n" + VaultPayloadBoundary + "\n" + VaultEndBoundary + "\n"))
 
 	f.Fuzz(func(t *testing.T, data []byte) {
 		var out bytes.Buffer
