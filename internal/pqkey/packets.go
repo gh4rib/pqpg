@@ -28,7 +28,7 @@ const (
 const maxPacketLen = 4 << 20
 
 // ErrMalformed is wrapped by every parse error.
-var ErrMalformed = errors.New("malformed PQPG key")
+var ErrMalformed = errors.New("malformed PQPG data")
 
 func malformed(format string, args ...any) error {
 	return fmt.Errorf("%w: %s", ErrMalformed, fmt.Sprintf(format, args...))

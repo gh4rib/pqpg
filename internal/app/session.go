@@ -126,6 +126,12 @@ func (s *Session) ImportContact(pubDir string) (*identity.Profile, int, error) {
 	if err != nil {
 		return nil, 0, fmt.Errorf("load the contact's public key: %w", err)
 	}
+	return s.ImportContactKey(prof)
+}
+
+// ImportContactKey adds a verified public key (from InspectKey or
+// identity.ParseProfile) to the address book, as ImportContact does.
+func (s *Session) ImportContactKey(prof *identity.Profile) (*identity.Profile, int, error) {
 	store, err := s.openStore()
 	if err != nil {
 		return nil, 0, err

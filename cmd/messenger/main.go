@@ -7,6 +7,9 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 {
+		os.Exit(runCLIMain(os.Args[1:]))
+	}
 	reader := bufio.NewReader(os.Stdin)
 
 	defer func() {

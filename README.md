@@ -90,7 +90,8 @@ The codebase strictly adheres to SOLID principles, utilizing Adapter Patterns an
 pqc-messenger/
 ├── cmd/
 │   └── messenger/
-│       ├── main.go               # Top-level Subsystem Routing (Core, OQS, OpenPGP)
+│       ├── main.go               # Top-level Subsystem Routing (Core, OQS, OpenPGP); arguments run cli.go
+│       ├── cli.go                # Command-line mode for scripts: pqpg encrypt, decrypt, sign, verify, ...
 │       ├── openpgp-handlers.go   # CLI orchestration for the isolated OpenPGP v6 compartment
 │       ├── identity-handlers.go  # Identity generation for the Core and OQS engines
 │       ├── menu.go, ui.go        # Menus as tables; unavailable options show the reason
@@ -251,6 +252,29 @@ Option 3 reads and writes standard OpenPGP v6 files (RFC 9580) with RFC 9980 pos
 * **Interoperability** is tested against Sequoia `sq` 1.4 when it is installed: each side decrypts the other's key and password messages and reads the other's revocations and certifications.
 
 Passphrases are not shown on screen while you type them (all engines).
+
+### Command-line mode
+
+With arguments, PQPG runs one command and exits, like `gpg` or `sq`, so it can be used in scripts. It works with the Core engine's key format (`keys_<name>` folders, message format v4). `pqpg help` lists the commands; `pqpg <command> -h` shows one.
+
+```bash
+pqpg gen-key --name Alice --email alice@example.org   # default suite 2: ML-KEM-1024+X25519, ML-DSA-87+Ed25519
+pqpg export -k Alice > alice.asc                      # give this to your contacts
+pqpg import -k Alice bob.asc                          # add Bob's key to Alice's address book
+pqpg encrypt -k Alice -r Bob report.pdf               # writes report.pdf.asc, signed by Alice
+pqpg decrypt -k Bob -o report.pdf report.pdf.asc      # verifies, then decrypts
+tar cz project/ | pqpg encrypt -r bob@example.org > project.tgz.asc
+pqpg sign -k Alice release.tar.gz                     # writes release.tar.gz.pqc_sig (.lms_sig/.xmss_sig for LMS/XMSS keys)
+pqpg verify --signer alice.asc release.tar.gz.pqc_sig
+pqpg vault-lock notes.txt && pqpg vault-unlock -o notes.txt notes.txt.pq_vault
+pqpg list-keys; pqpg inspect bob.asc; pqpg contacts
+```
+
+* **Keys:** `-k` takes a `keys_<name>` folder, its `private` folder, or the name; without `-k` the only identity in the current folder is used. A recipient (`-r`, repeatable) is a contact's fingerprint or its last 16 or more hex digits, a part of its user ID that matches one contact only, or a public key file or folder. The sender can be a recipient too.
+* **Passphrases:** `--passphrase-fd N` or `--passphrase-file FILE` (the first line), otherwise a prompt on the terminal (`/dev/tty`, so data can come from a pipe). Without a terminal and without either option, the command fails.
+* **Input and output:** a missing file argument or `-` means stdin. `encrypt`, `sign` and `vault-lock` write next to the input file by default (stdout for stdin); `decrypt` and `vault-unlock` write to stdout unless `-o` is given. Output files are never overwritten, and a failed command leaves no output file. `decrypt` and `vault-unlock` write nothing unless the whole input authenticated and the signature verified; the signer and the signing time go to stderr. Folders are refused: make an archive first.
+* **Exit status:** 0 on success, 1 when the operation failed (bad signature, wrong passphrase, replay, ...), 2 for a wrong command line.
+* For an LMS/XMSS key, `sign` reserves the one-time key before signing, as the menu does; `--accept-missing-canary` takes the place of typing `ACCEPT`.
 
 ### Application Workflows
 
