@@ -27,10 +27,10 @@ PQPG operates as a **One-Shot Encrypted & Signed File Transfer (sealed sender, n
 | --- | --- |
 | File transfer envelope (`.pqc`) | v3: the message key covers the KEM shared secret, the KEM ciphertext and the recipient's public key, and hybrid signatures are domain separated |
 | Personal vault | v3: every chunk authenticates the header, its position and whether it is the last one, so a changed header or a vault with chunks cut off the end is refused |
-| Detached signature | v2 (`"v":2`): hybrid signatures are domain separated, so neither half is a valid signature on its own |
+| Detached signature (`.pqc_sig`, `.lms_sig`, `.xmss_sig`) | v3: one OpenPGP-style document signature packet (RFC 9580 sections 5.2.1.1 and 5.2.4), armored as `PQPG SIGNATURE`. SHA3-512 covers a random 32-octet salt, the file, and the signed creation time and signer fingerprint; the key signs a labelled digest, so a document signature never passes for a key signature. Stateless and LMS/XMSS keys use the same format |
 | Identity public key (`public_key.asc`) | key format v2: OpenPGP v6-style packets (RFC 9580 framing) with PQPG's own version and algorithm IDs, armored as `PQPG PUBLIC KEY BLOCK`; see [Identity keys](#identity-keys-expiry-and-revocation) |
 
-PQPG opens only these versions. Files written before key format v2 (older envelopes, vaults and detached signatures) are refused: they could only be opened with v1 identities, which PQPG no longer reads.
+PQPG opens only these versions. Files written before key format v2 (older envelopes and vaults) are refused: they could only be opened with v1 identities, which PQPG no longer reads. Detached signatures from before v3 (JSON, with an unsigned timestamp and hash choice) are refused with a message asking for a new signature.
 
 When opening, PQPG holds decrypted data in a temporary file encrypted under a random key that exists only in memory, and writes the output only after everything has been verified. An envelope is decompressed only after the sender's signature checks out, and its message ID enters the replay cache only then. Output files never overwrite an existing file: PQPG picks `name (1)`, `name (2)`, and so on.
 
@@ -102,7 +102,8 @@ pqc-messenger/
 │   ├── oqs/                      # Open Quantum Safe C-FFI bindings (links liboqs/oqs_static_env)
 │   ├── openpgp-pqc/              # OpenPGP engine: RFC 9580 + RFC 9980 via ProtonMail/gopenpgp v3 (testdata: RFC 9980 vectors)
 │   ├── spool/                    # Encrypted temporary buffer for unverified output
-│   ├── pqkey/                    # Key format v2: packets, v6-style self-signatures, fingerprint, expiry, revocation
+│   ├── pqkey/                    # Key format v2 (packets, self-signatures, fingerprint, expiry, revocation)
+│   │                             # and signature v3 (detached document signatures)
 │   ├── identity/
 │   │   ├── keyring.go            # Identities: generation, profiles (verified keys), disk I/O
 │   │   ├── sign.go               # The one signing path for keys on disk: expiry/revocation check, reserve-then-sign
@@ -259,7 +260,7 @@ Generate a cryptographic profile from a suite (see [Algorithm and Suite IDs](#al
 * **Revocation certificate (option 7):** `revocation.asc` is a hard revocation made when the identity was generated. Apply it to your identity folder if the private key or its passphrase is lost, or to a contact's key file when they send you theirs. Only revocations made by the key itself are accepted. Keep a copy somewhere safe and separate: anyone holding it can revoke your key.
 * **Contacts:** importing a key that your address book already holds adds its new revocations and never drops one, so importing an older copy of a revoked key leaves it revoked. A different key with the same fingerprint is refused.
 * Your own revoked or expired key still decrypts files sent to it and unlocks your vaults.
-* **Limitation:** detached signatures (v2) do not sign their timestamp, so the holder of a key could backdate a signature past its expiry or a soft revocation. Hard revocations apply regardless. Envelopes sign their timestamp.
+* Envelopes and detached signatures sign their creation time, and PQPG checks the signer's key at that time. A signature dated more than 10 minutes in the future, or before its key was created, is refused.
 
 #### 2. Encrypted & Signed File Transfer (Options 8 and 9)
 
@@ -271,7 +272,7 @@ Wrap a local file or directory inside a continuous stream-encrypted envelope det
 
 #### 4. Detached Signatures (Stateless)
 
-Hash a massive file natively from the hard drive to generate a tiny, mathematically isolated `.pqc_sig` file using advanced lattice, code-based, or multivariate quadratic signature combinations.
+Sign a file of any size, streamed from disk, into a `.pqc_sig` next to it (signature v3, hashed with SHA3-512). Verifying shows who signed and when.
 
 #### 5. Release Engineering (SP 800-208 Stateful Signatures)
 

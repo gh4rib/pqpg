@@ -3,13 +3,16 @@ package packet
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"hash/crc32"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gh4rib/pqpg/internal/identity"
+	"github.com/gh4rib/pqpg/internal/pqkey"
 )
 
 // Regression tests for inputs that used to crash PQPG. Each one must now
@@ -60,37 +63,39 @@ func TestDetachedArmorCannotCrash(t *testing.T) {
 	_, alicePub := loadTestIdentity(t, "alice")
 	for _, sig := range []string{
 		"",
-		DetachedHeader,
-		DetachedFooter,
-		DetachedFooter + "\n" + DetachedHeader, // footer first: used to slice [start:end] with end < start
-		DetachedHeader + "\n!!!not base64!!!\n" + DetachedFooter,
-		DetachedHeader + "\n" + b64(`{"dsa_suite":"No-Such-DSA","hash_suite":"SHAKE256"}`) + "\n" + DetachedFooter,
-		DetachedHeader + "\n" + b64(`{"dsa_suite":"ML-DSA-65","hash_suite":"No-Such-XOF"}`) + "\n" + DetachedFooter,
+		"-----BEGIN PQPG SIGNATURE-----",
+		"-----END PQPG SIGNATURE-----\n-----BEGIN PQPG SIGNATURE-----",
+		"-----BEGIN PQPG SIGNATURE-----\n\n!!!not base64!!!\n-----END PQPG SIGNATURE-----",
+		"-----BEGIN PQPG PUBLIC KEY BLOCK-----\n\n-----END PQPG PUBLIC KEY BLOCK-----",
+		"\xc2\xff\xff\xff\xff\xff",
 	} {
-		if err := VerifyCleartextStream(strings.NewReader("m"), sig, alicePub); err == nil {
-			t.Errorf("VerifyCleartextStream accepted %q", sig)
-		}
-		if err := VerifyStatefulCleartextStream(strings.NewReader("m"), sig, alicePub); err == nil {
-			t.Errorf("VerifyStatefulCleartextStream accepted %q", sig)
+		if _, err := VerifyDetached(strings.NewReader("m"), []byte(sig), alicePub); err == nil {
+			t.Errorf("VerifyDetached accepted %q", sig)
 		}
 	}
 }
 
-// TestDetachedSignatureSuiteMustMatchProfile: a signature naming another
-// scheme than the sender's profile is refused, not verified with it.
-func TestDetachedSignatureSuiteMustMatchProfile(t *testing.T) {
+// TestDetachedSignatureMustMatchKey: a signature is verified only against
+// the key that made it.
+func TestDetachedSignatureMustMatchKey(t *testing.T) {
 	alice, alicePub := loadTestIdentity(t, "alice")
-	sig, err := SignCleartextStream(strings.NewReader("m"), alice, "SHAKE256")
+	_, bobPub := loadTestIdentity(t, "bob")
+	sig, err := SignDetached(strings.NewReader("m"), alice)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := VerifyCleartextStream(strings.NewReader("m"), sig, alicePub); err != nil {
+	info, err := VerifyDetached(strings.NewReader("m"), []byte(sig), alicePub)
+	if err != nil {
 		t.Fatalf("genuine signature: %v", err)
 	}
-	other := *alicePub
-	other.DSASuite = "ML-DSA-87"
-	if err := VerifyCleartextStream(strings.NewReader("m"), sig, &other); err == nil {
-		t.Fatal("signature verified against a profile with a different suite")
+	if info.Fingerprint != alicePub.Fingerprint || time.Since(info.Created) > time.Minute {
+		t.Errorf("info %+v", info)
+	}
+	if _, err := VerifyDetached(strings.NewReader("m"), []byte(sig), bobPub); err == nil {
+		t.Fatal("signature verified against another key")
+	}
+	if _, err := VerifyDetached(strings.NewReader("n"), []byte(sig), alicePub); !errors.Is(err, pqkey.ErrBadDocumentSignature) {
+		t.Fatalf("changed file: %v", err)
 	}
 }
 

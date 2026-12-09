@@ -203,10 +203,13 @@ func TestCoreFlows(t *testing.T) {
 	})
 
 	t.Run("detached signature", func(t *testing.T) {
-		out := runFlow(t, handleDetachedSign, lines("keys_Alice/private", testPass, "msg.txt", "2"))
+		out := runFlow(t, handleDetachedSign, lines("keys_Alice/private", testPass, "msg.txt"))
 		mustContain(t, out, "saved to 'msg.txt.pqc_sig'")
 		out = runFlow(t, handleDetachedVerify, lines("keys_Alice/public", "msg.txt", "msg.txt.pqc_sig"))
-		mustContain(t, out, "[+] VERIFICATION SUCCESSFUL")
+		mustContain(t, out, "[+] VERIFICATION SUCCESSFUL: signed by Alice <alice@example.invalid>", "on "+time.Now().Format(time.DateOnly))
+		if !strings.HasPrefix(string(mustRead(t, "msg.txt.pqc_sig")), "-----BEGIN PQPG SIGNATURE-----") {
+			t.Fatal("not a signature v3")
+		}
 		out = runFlow(t, handleDetachedVerify, lines("keys_Bob/public", "msg.txt", "msg.txt.pqc_sig"))
 		if strings.Contains(out, "SUCCESSFUL") {
 			t.Fatal("verified with the wrong key")
@@ -231,7 +234,7 @@ func TestCoreFlows(t *testing.T) {
 		out = runFlow(t, handleStatefulDetachedSign, lines("keys_Rel/private", testPass, "msg.txt"))
 		mustContain(t, out, "Signature saved to: msg.txt.lms_sig")
 		out = runFlow(t, handleStatefulDetachedVerify, lines("keys_Rel/public", "msg.txt", "msg.txt.lms_sig"))
-		mustContain(t, out, "[+] LMS VERIFICATION SUCCESSFUL")
+		mustContain(t, out, "[+] LMS VERIFICATION SUCCESSFUL: signed by Rel <rel@example.invalid>")
 
 		// A stateless identity is sent to the other menu.
 		out = runFlow(t, handleStatefulDetachedSign, lines("keys_Alice/private", testPass))
@@ -250,7 +253,7 @@ func TestCoreFlows(t *testing.T) {
 		mustContain(t, out, "Invalid selection")
 
 		// Picking by number works like typing the folder.
-		out = runFlow(t, handleDetachedSign, lines("1", testPass, "msg.txt", "2"))
+		out = runFlow(t, handleDetachedSign, lines("1", testPass, "msg.txt"))
 		mustContain(t, out, "Detached signature saved to 'msg.txt (1).pqc_sig'")
 		out = runFlow(t, handleDetachedVerify, lines("1", "msg.txt", "msg.txt (1).pqc_sig"))
 		mustContain(t, out, "VERIFICATION SUCCESSFUL")

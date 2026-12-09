@@ -18,7 +18,8 @@ func checkUsable(p *identity.Profile, whose string) error {
 	return nil
 }
 
-// checkSignedAt refuses a signature the key made at unix time ts if the
+// checkSignedAt refuses a signature the key made at unix time ts (a signed
+// time: an envelope's inner header, a signature v3's creation time) if the
 // key did not exist or had expired then, or a revocation voids it (any
 // hard revocation, or a soft one made at or before ts; see
 // pqkey.Info.Revoked).

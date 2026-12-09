@@ -1,8 +1,6 @@
 package packet
 
 import (
-	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -11,149 +9,127 @@ import (
 
 	"github.com/gh4rib/pqpg/internal/crypto"
 	"github.com/gh4rib/pqpg/internal/identity"
+	"github.com/gh4rib/pqpg/internal/pqkey"
 )
 
-// DetachedSignature is the JSON inside an armored detached signature.
-// Stateless signatures carry Version DetachedVersion, the only version
-// VerifyCleartextStream accepts. Stateful (LMS/XMSS) signatures carry no
-// version.
-type DetachedSignature struct {
-	Version    int    `json:"v,omitempty"`
-	SenderName string `json:"sender_name"`
-	Timestamp  int64  `json:"timestamp"`
-	DSASuite   string `json:"dsa_suite"`
-	HashSuite  string `json:"hash_suite"`
-	Signature  []byte `json:"signature"`
+// Detached signatures are signature v3: one OpenPGP-style document
+// signature packet (pqkey.DocumentSigner), armored as PQPG SIGNATURE. The
+// signed data covers a random salt, the file, the signature's creation
+// time and the signer's fingerprint, hashed with SHA3-512. Stateless and
+// stateful (LMS/XMSS) keys use the same format.
+
+// ErrOldSignatureFormat is returned for a detached signature written
+// before signature v3 (JSON in a PQPG DETACHED SIGNATURE armor). PQPG no
+// longer verifies those: their timestamp and hash choice were not signed.
+var ErrOldSignatureFormat = errors.New("this signature uses the old format from before signature v3, which PQPG no longer verifies; ask the signer to sign the file again")
+
+// oldDetachedHeader is the armor line of the old formats.
+const oldDetachedHeader = "-----BEGIN PQPG DETACHED SIGNATURE-----"
+
+// DetachedInfo describes a detached signature that verified.
+type DetachedInfo struct {
+	Created     time.Time
+	Fingerprint string
 }
 
-// DetachedVersion is the only detached signature format SignCleartextStream
-// writes and VerifyCleartextStream accepts.
-const DetachedVersion = 2
-
-// SignCleartextStream hashes in with hashSuite (domain separated) and signs
-// the 64-byte digest with senderKr's stateless DSA. It returns an armored
-// detached signature naming the sender, the suites and DetachedVersion. A
-// revoked or expired key does not sign.
-func SignCleartextStream(in io.Reader, senderKr *identity.Keyring, hashSuite string) (string, error) {
-	if err := checkUsable(&senderKr.Profile, "your"); err != nil {
-		return "", err
-	}
-	registry := crypto.NewRegistry()
-
-	hasher, err := registry.GetXOF(hashSuite)
+// signDetached hashes in into a document signature by p's primary key made
+// at created and signs it with sign.
+func signDetached(in io.Reader, p *identity.Profile, created time.Time, sign pqkey.SignFunc) (string, error) {
+	ds, err := pqkey.NewDocumentSigner(p.Key.Primary, created)
 	if err != nil {
 		return "", err
 	}
-
-	// DOMAIN SEPARATION
-	hasher.Write([]byte("PQPG-Detached-Signature-v1"))
-
-	// io.Copy automatically handles the streaming chunk loop with a 32KB buffer
-	if _, err := io.Copy(hasher.NewWriter(), in); err != nil {
+	if _, err := io.Copy(ds, in); err != nil {
 		return "", fmt.Errorf("file hashing interrupted: %w", err)
 	}
+	sig, err := ds.Sign(sign)
+	if err != nil {
+		return "", err
+	}
+	armored, err := pqkey.ArmorDocumentSignature(sig)
+	if err != nil {
+		return "", err
+	}
+	return string(armored), nil
+}
 
-	// 64-byte digest standardizes the DSA signing block
-	digest := hasher.Derive(nil, XOFDeriveSize)
-
-	dsa, err := registry.GetDSA(senderKr.Profile.DSASuite)
+// SignDetached signs the stream in with senderKr's stateless signature key
+// and returns the armored signature v3. A revoked or expired key does not
+// sign; a stateful key is refused (see SignStatefulDetached).
+func SignDetached(in io.Reader, senderKr *identity.Keyring) (string, error) {
+	p := &senderKr.Profile
+	if err := checkUsable(p, "your"); err != nil {
+		return "", err
+	}
+	dsa, err := crypto.NewRegistry().GetDSA(p.DSASuite)
 	if err != nil {
 		return "", fmt.Errorf("your identity has no stateless signature scheme: %w", err)
 	}
-	sigBytes, err := dsa.Sign(senderKr.DSAPrivKey, digest)
-	if err != nil {
-		return "", fmt.Errorf("post-quantum signing failed: %w", err)
-	}
+	return signDetached(in, p, time.Now(), func(m []byte) ([]byte, error) {
+		sig, err := dsa.Sign(senderKr.DSAPrivKey, m)
+		if err != nil {
+			return nil, fmt.Errorf("post-quantum signing failed: %w", err)
+		}
+		return sig, nil
+	})
+}
 
-	sigStruct := DetachedSignature{
-		Version:    DetachedVersion,
-		SenderName: senderKr.Profile.Name,
-		Timestamp:  time.Now().Unix(),
-		DSASuite:   senderKr.Profile.DSASuite,
-		HashSuite:  hashSuite,
-		Signature:  sigBytes,
-	}
+// StatefulSignOptions configures SignStatefulDetached; see
+// identity.SignOptions.
+type StatefulSignOptions = identity.SignOptions
 
-	rawJSON, err := json.MarshalIndent(sigStruct, "", "  ")
+// SignStatefulDetached signs the stream in with the stateful (LMS/XMSS)
+// identity in privDir and returns the armored signature v3. The file is
+// hashed first; the signature itself is made by identity.Sign, which
+// follows reserve-then-sign: the advanced key and the anti-rollback
+// canaries are on disk before the signature exists outside it. A revoked or
+// expired key does not sign.
+func SignStatefulDetached(in io.Reader, privDir, passphrase string, opts StatefulSignOptions) (string, error) {
+	prof, err := identity.LoadProfile(privDir)
 	if err != nil {
 		return "", err
 	}
-	return armorDetached(rawJSON), nil
+	if info, _ := crypto.PubKeyByName(prof.DSASuite); !info.Stateful {
+		return "", fmt.Errorf("identity does not use a stateful signature scheme (%s)", prof.DSASuite)
+	}
+	if opts.Now.IsZero() {
+		opts.Now = time.Now()
+	}
+	return signDetached(in, prof, opts.Now, func(m []byte) ([]byte, error) {
+		sig, signer, err := identity.Sign(privDir, passphrase, opts, m)
+		if err == nil && signer.Fingerprint != prof.Fingerprint {
+			return nil, errors.New("the private key changed while signing")
+		}
+		return sig, err
+	})
 }
 
-// parseDetachedArmor decodes an armored detached signature (stateless or
-// stateful) and checks that it names the sender profile's DSA suite: a
-// signature is only ever verified with the scheme of the key it claims.
-func parseDetachedArmor(armoredSig string, senderProf *identity.Profile) (DetachedSignature, error) {
-	var sigStruct DetachedSignature
-	start := strings.Index(armoredSig, DetachedHeader)
-	if start < 0 {
-		return sigStruct, errors.New("invalid or missing detached signature armor headers")
+// VerifyDetached checks the stream in against the armored signature v3 by
+// senderProf. The signature must name senderProf's key as its issuer, use
+// its algorithm, be dated no earlier than the key and not in the future,
+// and verify; the key must have been valid at the signed creation time
+// (not expired then, and not revoked: a hard revocation voids every
+// signature, a soft one those made at or after it).
+func VerifyDetached(in io.Reader, armoredSig []byte, senderProf *identity.Profile) (DetachedInfo, error) {
+	if strings.Contains(string(armoredSig), oldDetachedHeader) {
+		return DetachedInfo{}, ErrOldSignatureFormat
 	}
-	start += len(DetachedHeader)
-	end := strings.Index(armoredSig[start:], DetachedFooter)
-	if end < 0 {
-		return sigStruct, errors.New("invalid or missing detached signature armor headers")
-	}
-	b64Payload := strings.NewReplacer("\n", "", "\r", "").Replace(armoredSig[start : start+end])
-
-	rawJSON, err := base64.StdEncoding.DecodeString(b64Payload)
+	sig, err := pqkey.ParseDocumentSignature(armoredSig)
 	if err != nil {
-		return sigStruct, fmt.Errorf("base64 decoding failed: %w", err)
+		return DetachedInfo{}, err
 	}
-	if err := json.Unmarshal(rawJSON, &sigStruct); err != nil {
-		return sigStruct, fmt.Errorf("signature json unmarshal failed: %w", err)
-	}
-	if sigStruct.DSASuite != senderProf.DSASuite {
-		return sigStruct, fmt.Errorf("signature names suite %q, but the sender's profile uses %q", sigStruct.DSASuite, senderProf.DSASuite)
-	}
-	return sigStruct, nil
-}
-
-// VerifyCleartextStream checks in against an armored detached signature by
-// senderProf. The signature must be version DetachedVersion and name
-// senderProf's DSA suite, and the key must have been valid at the
-// signature's timestamp. Version 2 does not sign the timestamp, so a hard
-// revocation voids every signature, while a soft one or the expiry can be
-// dodged by a signer who edits it.
-func VerifyCleartextStream(in io.Reader, armoredSig string, senderProf *identity.Profile) error {
-	registry := crypto.NewRegistry()
-
-	sigStruct, err := parseDetachedArmor(armoredSig, senderProf)
+	v, err := pqkey.NewDocumentVerifier(sig, senderProf.Key.Primary, time.Now())
 	if err != nil {
-		return err
+		return DetachedInfo{}, fmt.Errorf("signature does not belong to %s: %w", senderProf.UserID(), err)
 	}
-	if sigStruct.Version != DetachedVersion {
-		return fmt.Errorf("unsupported detached signature (version %d): PQPG accepts only version %d", sigStruct.Version, DetachedVersion)
+	if _, err := io.Copy(v, in); err != nil {
+		return DetachedInfo{}, fmt.Errorf("file hashing interrupted: %w", err)
 	}
-
-	hasher, err := registry.GetXOF(sigStruct.HashSuite)
-	if err != nil {
-		return err
+	if err := v.Verify(); err != nil {
+		return DetachedInfo{}, err
 	}
-
-	// DOMAIN SEPARATION
-	hasher.Write([]byte("PQPG-Detached-Signature-v1"))
-
-	// Stream the raw file through the designated hash engine
-	if _, err := io.Copy(hasher.NewWriter(), in); err != nil {
-		return fmt.Errorf("file hashing interrupted: %w", err)
+	if err := checkSignedAt(senderProf, sig.Created.Unix()); err != nil {
+		return DetachedInfo{}, err
 	}
-	digest := hasher.Derive(nil, XOFDeriveSize)
-
-	dsa, err := registry.GetDSA(sigStruct.DSASuite)
-	if err != nil {
-		return err
-	}
-
-	if !dsa.Verify(senderProf.DSAPubKey, digest, sigStruct.Signature) {
-		return errors.New("CRITICAL: FILE TAMPERED OR CORRUPTED. SIGNATURE INVALID")
-	}
-	// Detached signature v2 does not sign its timestamp; a hard revocation
-	// voids it whatever the timestamp says.
-	if err := checkSignedAt(senderProf, sigStruct.Timestamp); err != nil {
-		return err
-	}
-
-	return nil
+	return DetachedInfo{Created: sig.Created, Fingerprint: senderProf.Fingerprint}, nil
 }

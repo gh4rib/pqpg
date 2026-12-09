@@ -3,6 +3,7 @@ package packet
 import (
 	"bytes"
 	"encoding/base64"
+	"errors"
 	"strings"
 	"testing"
 )
@@ -100,50 +101,25 @@ func TestVaultV3AuthenticatesHeader(t *testing.T) {
 	}
 }
 
-func mustB64(t *testing.T, s string) []byte {
-	t.Helper()
-	b, err := base64.StdEncoding.DecodeString(s)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return b
-}
-
-// TestDetachedSignatureVersions: signatures carry "v":2; one without a
-// version or with another version is refused.
-func TestDetachedSignatureVersions(t *testing.T) {
+// TestDetachedSignatureV3: a hybrid key signs and verifies; a signature in
+// the old JSON format (detached v2, or the unversioned stateful one) is
+// refused with ErrOldSignatureFormat.
+func TestDetachedSignatureV3(t *testing.T) {
 	bob, bobPub := loadTestIdentity(t, "bob") // hybrid DSA
 	msg := []byte("signed data")
-	sig, err := SignCleartextStream(bytes.NewReader(msg), bob, "SHAKE256")
+	sig, err := SignDetached(bytes.NewReader(msg), bob)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := VerifyCleartextStream(bytes.NewReader(msg), sig, bobPub); err != nil {
+	if !strings.HasPrefix(sig, "-----BEGIN PQPG SIGNATURE-----") {
+		t.Fatalf("armor %.40q", sig)
+	}
+	if _, err := VerifyDetached(bytes.NewReader(msg), []byte(sig), bobPub); err != nil {
 		t.Fatalf("current signature: %v", err)
 	}
-	relabel := func(edit func(string) string) string {
-		lines := strings.Split(sig, "\n")
-		var b64Body string
-		for _, l := range lines[1:] {
-			if l == DetachedFooter {
-				break
-			}
-			b64Body += l
-		}
-		raw := string(mustB64(t, b64Body))
-		edited := edit(raw)
-		if edited == raw {
-			t.Fatalf("edit changed nothing in %s", raw)
-		}
-		return DetachedHeader + "\n" + base64.StdEncoding.EncodeToString([]byte(edited)) + "\n" + DetachedFooter + "\n"
-	}
-	for name, edit := range map[string]func(string) string{
-		"no version":     func(s string) string { return strings.Replace(s, `"v": 2,`, ``, 1) },
-		"future version": func(s string) string { return strings.Replace(s, `"v": 2,`, `"v": 3,`, 1) },
-	} {
-		if err := VerifyCleartextStream(bytes.NewReader(msg), relabel(edit), bobPub); err == nil {
-			t.Errorf("signature relabelled %s verified", name)
-		}
+	old := "-----BEGIN PQPG DETACHED SIGNATURE-----\n" + b64(`{"v":2,"sender_name":"bob","timestamp":1,"dsa_suite":"x","hash_suite":"SHAKE256","signature":""}`) + "\n-----END PQPG DETACHED SIGNATURE-----\n"
+	if _, err := VerifyDetached(bytes.NewReader(msg), []byte(old), bobPub); !errors.Is(err, ErrOldSignatureFormat) {
+		t.Errorf("old format: %v", err)
 	}
 }
 

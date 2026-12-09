@@ -587,9 +587,15 @@ func (k *Key) Merge(other *Key) (added int, err error) {
 }
 
 // Armor encodes data as an armored PQPG PUBLIC KEY BLOCK.
-func Armor(data []byte) ([]byte, error) {
+func Armor(data []byte) ([]byte, error) { return armorAs(ArmorType, data) }
+
+// Dearmor decodes an armored PQPG PUBLIC KEY BLOCK; binary input is
+// returned unchanged.
+func Dearmor(data []byte) ([]byte, error) { return dearmorAs(ArmorType, data) }
+
+func armorAs(typ string, data []byte) ([]byte, error) {
 	var buf bytes.Buffer
-	w, err := armor.Encode(&buf, ArmorType, nil)
+	w, err := armor.Encode(&buf, typ, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -603,9 +609,7 @@ func Armor(data []byte) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// Dearmor decodes an armored PQPG PUBLIC KEY BLOCK; binary input is
-// returned unchanged.
-func Dearmor(data []byte) ([]byte, error) {
+func dearmorAs(typ string, data []byte) ([]byte, error) {
 	if !bytes.HasPrefix(bytes.TrimLeft(data, " \t\r\n"), []byte("-----BEGIN ")) {
 		return data, nil
 	}
@@ -613,8 +617,8 @@ func Dearmor(data []byte) ([]byte, error) {
 	if err != nil {
 		return nil, malformed("armor: %v", err)
 	}
-	if block.Type != ArmorType {
-		return nil, malformed("armor type %q, want %q", block.Type, ArmorType)
+	if block.Type != typ {
+		return nil, malformed("armor type %q, want %q", block.Type, typ)
 	}
 	b, err := io.ReadAll(io.LimitReader(block.Body, 8*maxPacketLen))
 	if err != nil {

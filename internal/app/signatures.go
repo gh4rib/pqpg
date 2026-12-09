@@ -11,15 +11,15 @@ import (
 	"github.com/gh4rib/pqpg/internal/packet"
 )
 
-// SignDetached signs the file at path with hash, writing path + ".pqc_sig".
-// It returns the signature file's name.
-func (s *Session) SignDetached(path, hash string) (string, error) {
+// SignDetached signs the file at path (signature v3, SHA3-512), writing
+// path + ".pqc_sig". It returns the signature file's name.
+func (s *Session) SignDetached(path string) (string, error) {
 	in, err := os.Open(path) // #nosec G304 -- a file the user chose to sign
 	if err != nil {
 		return "", err
 	}
 	defer in.Close()
-	sig, err := packet.SignCleartextStream(in, s.Keyring, hash)
+	sig, err := packet.SignDetached(in, s.Keyring)
 	if err != nil {
 		return "", err
 	}
@@ -34,24 +34,18 @@ func (s *Session) SignDetached(path, hash string) (string, error) {
 func LoadProfile(dir string) (*identity.Profile, error) { return identity.LoadProfile(dir) }
 
 // VerifyDetached checks the detached signature in sigPath over the file at
-// path against the signer's profile.
-func VerifyDetached(prof *identity.Profile, path, sigPath string) error {
-	return verifyFile(path, sigPath, func(in io.Reader, sig string) error {
-		return packet.VerifyCleartextStream(in, sig, prof)
-	})
-}
-
-func verifyFile(path, sigPath string, verify func(io.Reader, string) error) error {
+// path against the signer's profile and returns when it was made.
+func VerifyDetached(prof *identity.Profile, path, sigPath string) (packet.DetachedInfo, error) {
 	in, err := os.Open(path) // #nosec G304 -- a file the user chose to verify
 	if err != nil {
-		return err
+		return packet.DetachedInfo{}, err
 	}
 	defer in.Close()
 	sig, err := readSmall(sigPath, maxSignatureFile)
 	if err != nil {
-		return fmt.Errorf("read the signature: %w", err)
+		return packet.DetachedInfo{}, fmt.Errorf("read the signature: %w", err)
 	}
-	return verify(in, string(sig))
+	return packet.VerifyDetached(in, sig, prof)
 }
 
 // maxSignatureFile bounds signature files read into memory. The largest
@@ -159,11 +153,9 @@ func (e *SignatureNotSavedError) Unwrap() error { return e.Err }
 
 // VerifyStateful checks a stateful detached signature over the file at
 // path against the signer's LMS or XMSS profile.
-func VerifyStateful(prof *identity.Profile, path, sigPath string) error {
+func VerifyStateful(prof *identity.Profile, path, sigPath string) (packet.DetachedInfo, error) {
 	if StatefulScheme(prof) == "" {
-		return ErrNotStateful
+		return packet.DetachedInfo{}, ErrNotStateful
 	}
-	return verifyFile(path, sigPath, func(in io.Reader, sig string) error {
-		return packet.VerifyStatefulCleartextStream(in, sig, prof)
-	})
+	return VerifyDetached(prof, path, sigPath)
 }

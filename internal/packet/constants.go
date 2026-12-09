@@ -1,21 +1,10 @@
 package packet
 
-// Protocol versions and file extensions
+// File extensions of stateful signatures.
 const (
-	ProtocolVersion = "v1"
-	ExtLMS          = ".lms_sig"
-	ExtXMSS         = ".xmss_sig"
+	ExtLMS  = ".lms_sig"
+	ExtXMSS = ".xmss_sig"
 )
-
-// Cryptographic Domain Separation Tags (Mandatory for cross-protocol collision prevention)
-const (
-	DomainStatefulDetached  = "PQPG-Stateful-Detached-Signature-" + ProtocolVersion
-	DomainStatelessDetached = "PQPG-Stateless-Detached-Signature-" + ProtocolVersion
-	DomainMessage           = "PQPG-Standard-Message-" + ProtocolVersion
-	DomainVault             = "PQPG-Local-Vault-" + ProtocolVersion
-)
-
-const ()
 
 const (
 	OuterHeaderBoundary = "-----BEGIN PQC OUTER ENVELOPE-----"
@@ -35,10 +24,4 @@ const (
 	VaultHeaderBoundary      = "-----BEGIN PQPG VAULT METADATA-----"
 	VaultPayloadBoundary     = "-----BEGIN PQPG VAULT PAYLOAD-----"
 	VaultEndBoundary         = "-----END PQPG VAULT-----"
-)
-
-// ASCII Armor Headers
-const (
-	DetachedHeader = "-----BEGIN PQPG DETACHED SIGNATURE-----"
-	DetachedFooter = "-----END PQPG DETACHED SIGNATURE-----"
 )

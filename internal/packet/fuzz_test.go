@@ -74,18 +74,16 @@ func FuzzVaultOpen(f *testing.F) {
 func FuzzVerifyDetached(f *testing.F) {
 	alice, alicePub := loadTestIdentity(f, "alice")
 	msg := []byte("fuzz seed message")
-	sig, err := SignCleartextStream(bytes.NewReader(msg), alice, "SHAKE256")
+	sig, err := SignDetached(bytes.NewReader(msg), alice)
 	if err != nil {
 		f.Fatal(err)
 	}
-	f.Add(sig, msg)
-	f.Add(DetachedFooter+"\n"+DetachedHeader, msg)
-	f.Add(DetachedHeader, msg)
-	f.Add("", msg)
+	f.Add([]byte(sig), msg)
+	f.Add([]byte("-----BEGIN PQPG SIGNATURE-----"), msg)
+	f.Add([]byte{}, msg)
 
-	f.Fuzz(func(t *testing.T, sig string, msg []byte) {
-		_ = VerifyCleartextStream(bytes.NewReader(msg), sig, alicePub)
-		_ = VerifyStatefulCleartextStream(bytes.NewReader(msg), sig, alicePub)
+	f.Fuzz(func(t *testing.T, sig []byte, msg []byte) {
+		_, _ = VerifyDetached(bytes.NewReader(msg), sig, alicePub)
 	})
 }
 

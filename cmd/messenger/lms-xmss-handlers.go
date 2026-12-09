@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/gh4rib/pqpg/internal/app"
 	"github.com/gh4rib/pqpg/internal/crypto"
@@ -40,7 +41,7 @@ func handleStatefulDetachedSign(reader *bufio.Reader) {
 	fmt.Print("Enter path to the release artifact to sign (e.g., ubuntu.iso): ")
 	filePath := readInput(reader)
 
-	fmt.Printf("\n[*] Identity Profile enforces %s for payload hashing.\n", prof.XOFSuite)
+	fmt.Println("\n[*] Hashing the file with SHA3-512 (signature v3).")
 	fmt.Printf("[*] Signing with %s: the advanced key and the anti-rollback canary are\n", scheme)
 	fmt.Println("    written to disk (fsync) before the signature is released.")
 
@@ -92,12 +93,13 @@ func handleStatefulDetachedVerify(reader *bufio.Reader) {
 	fmt.Printf("Enter path to the stateful detached signature file (e.g., ubuntu.iso.%s_sig): ", strings.ToLower(scheme))
 	sigPath := readInput(reader)
 
-	fmt.Printf("\n[*] Identity Profile enforces %s for payload hashing.\n", signer.XOFSuite)
 	fmt.Printf("[*] Streaming raw file into %s verification engine...\n", scheme)
-	if err := app.VerifyStateful(signer, filePath, sigPath); err != nil {
+	info, err := app.VerifyStateful(signer, filePath, sigPath)
+	if err != nil {
 		fmt.Printf("\n[-] %v\n", err)
 		return
 	}
-	fmt.Printf("\n[+] %s VERIFICATION SUCCESSFUL. Mathematical identity proven.\n", scheme)
-	fmt.Printf("[+] The artifact '%s' is authentic and completely unaltered.\n", filePath)
+	fmt.Printf("\n[+] %s VERIFICATION SUCCESSFUL: signed by %s\n", scheme, signer.UserID())
+	fmt.Printf("    on %s (key %s).\n", info.Created.Local().Format(time.DateTime), info.Fingerprint)
+	fmt.Printf("[+] The artifact '%s' is unchanged since it was signed.\n", filePath)
 }

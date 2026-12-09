@@ -99,18 +99,18 @@ func TestSendReceiveAndSignaturesDoNotOverwrite(t *testing.T) {
 	}
 
 	// Detached signatures never replace an existing file.
-	sig, err := as.SignDetached(msg, "SHA3-512")
+	sig, err := as.SignDetached(msg)
 	if err != nil {
 		t.Fatalf("sign: %v", err)
 	}
-	if err := VerifyDetached(aliceProf, msg, sig); err != nil {
+	if _, err := VerifyDetached(aliceProf, msg, sig); err != nil {
 		t.Fatalf("verify: %v", err)
 	}
 	first, err := os.ReadFile(sig)
 	if err != nil {
 		t.Fatal(err)
 	}
-	sig2, err := as.SignDetached(msg, "SHA3-512")
+	sig2, err := as.SignDetached(msg)
 	if err != nil {
 		t.Fatalf("second sign: %v", err)
 	}

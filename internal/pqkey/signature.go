@@ -173,6 +173,13 @@ func signedData(sig *Signature, primary PublicKey, userID string, subkey *Public
 	case SigSubkeyBinding:
 		b = appendKeyForHash(b, *subkey)
 	}
+	return appendTrailer(b, sig)
+}
+
+// appendTrailer appends what every signature's digest ends with (RFC 9580
+// section 5.2.4): the signature's version, type, algorithms and hashed
+// subpackets, then the final trailer with their length.
+func appendTrailer(b []byte, sig *Signature) []byte {
 	trailerStart := len(b)
 	b = append(b, Version, sig.Type)
 	b = binary.BigEndian.AppendUint16(b, uint16(sig.Algorithm))

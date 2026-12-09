@@ -90,7 +90,8 @@ func (id *statefulID) verify(t *testing.T, msg []byte, sig string) error {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return VerifyStatefulCleartextStream(bytes.NewReader(msg), sig, prof)
+	_, err = VerifyDetached(bytes.NewReader(msg), []byte(sig), prof)
+	return err
 }
 
 func copyDir(t *testing.T, src, dst string) {
@@ -305,7 +306,7 @@ func TestStatefulVerifyHonoursRevocation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := VerifyStatefulCleartextStream(bytes.NewReader(msg), sig, p); !errors.Is(err, pqkey.ErrRevoked) {
+	if _, err := VerifyDetached(bytes.NewReader(msg), []byte(sig), p); !errors.Is(err, pqkey.ErrRevoked) {
 		t.Errorf("signature by a key revoked for compromise: %v", err)
 	}
 	armored, _ := p.Armored()
