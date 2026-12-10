@@ -1,23 +1,21 @@
 # PQPG (Post-Quantum Privacy Guard)
 
-By utilizing Cloudflare's `circl` library, the **Open Quantum Safe (`liboqs`) C-FFI engine**, Katzenpost's **`hpqc` (Hybrid Post-Quantum Cryptography) engine**, PQPG implements the latest FIPS 203, 204, and 205 post-quantum standards alongside an exhaustive, mathematically absolute composite hybrid architecture. It guarantees absolute data confidentiality and metadata anonymity against both traditional and quantum adversaries.
+PQPG is a command-line tool for hybrid post-quantum file encryption and signatures. It encrypts and signs files for other people, locks files for yourself, makes detached signatures (including LMS/XMSS for software releases), and reads and writes standard post-quantum OpenPGP. It runs as an interactive menu or as single commands for scripts.
 
-PQPG operates as a **One-Shot Encrypted & Signed File Transfer (sealed sender, no forward secrecy)**, a **Personal Post-Quantum Vault**, and an **Interoperable OpenPGP Node**, allowing users to wrap local files, directories, and networks inside an impenetrable quantum-resistant armor.
+PQPG has not been independently audited. It has no forward secrecy: whoever obtains a private key and its passphrase later can open the files encrypted to it.
 
 ---
 
-## Core Features & Security Guarantees
+## Features
 
-* **239 Numbered Hybrid Suites:** Enforces a strict, 100% Hybrid-Only rule across distinct cryptographic profiles. By seamlessly bridging Cloudflare's lattice logic (`circl`), Katzenpost's code-based logic (`hpqc`), and the hardware-accelerated `liboqs` C-FFI pipeline with classical ECC (X25519/X448/Ed25519/Ed448), PQPG guarantees that even if a devastating quantum cryptanalytic breakthrough occurs, your payloads cannot fall below classical baseline security.
-* **Operational OQS Integration (MPC & Multivariate):** Natively binds experimental `liboqs` algorithms—such as MPC-in-the-head (MQOM, CROSS) and Multivariate Quadratics (MAYO, OV, SNOVA)—into pure Go architectures via strict CGO memory isolation and `SHA3-512` dynamic combiners.
-* **Cross-Library Paranoia Composites:** Dynamically combines entirely different mathematical hardness assumptions from entirely different software libraries. Seamlessly pair a native CGO McEliece-8192 KEM (Code-Based) alongside a Cloudflare Dilithium5 DSA (Lattice-Based) and lock it using a Skein-1024 Wide-Block Cipher.
-* **Encrypted & Signed File Transfer:** One-shot OpenPGP-style messages (format v4) with the signature inside the encryption. Each file's session key is encapsulated to the recipient's KEM subkey through a generic combiner that binds the algorithm ID, the shared secret, the ciphertext and the recipient's public key.
-* **Detached Signatures (Stateless & Stateful):** Hash massive payloads natively from the hard drive to generate tiny, mathematically isolated `.pqc_sig` files (using advanced lattice, code-based, or multivariate combinations) or ultra-secure `.lms_sig` files for failsafe release engineering.
-* **Unified Wide-Block Architecture (Pure Skein):** Integrates the massive Threefish tweakable block cipher (up to 1024-bit block sizes) with the Skein hash function. This creates an ultra-conservative, unified cryptographic core immune to Grover's algorithm and future classical cryptanalysis, utilizing native Encrypt-then-MAC (EtM) processing for enormous payloads.
-* **Misuse-Resistant & Extended-Nonce AEADs:** The file-transfer and vault formats integrate CAESAR-winning **Deoxys-II**, RFC 8452 **AES-GCM-SIV**, and extended 24-byte nonce stream ciphers (**XChaCha20**, **XAES-GCM**). This mathematically eliminates the risk of nonce-reuse attacks, state-desynchronization leakage, and birthday-bound collisions on massive payloads.
-* **OpenPGP Post-Quantum Engine:** Standard OpenPGP v6 (RFC 9580) with the post-quantum composite algorithms of RFC 9980 (`draft-ietf-openpgp-pqc`), through ProtonMail's `gopenpgp` v3: ML-DSA-65+Ed25519 with ML-KEM-768+X25519, or ML-DSA-87+Ed448 with ML-KEM-1024+X448. Its files interoperate with other implementations of these standards. It accepts only post-quantum keys and keeps its keys separate from the native engines.
-* **Stateful Post-Quantum Root Identities (LMS/XMSS):** Stateful hash-based signatures (RFC 8554 / RFC 8391, NIST SP 800-208) for software release engineering, through `lms-go` and `go-xmssmt`.
-* **Private keys at rest:** OpenPGP-style secret-key packets protected with Argon2id (a fresh salt every time the key is written) and AEAD, bound to the public key. Guarantees that all highly sensitive private key byte-slices (and C-FFI allocated buffers) are explicitly shredded from RAM immediately after cryptographic operations conclude.
+* **Hybrid algorithms:** the default identity combines ML-KEM-1024 with X25519 and ML-DSA-87 with Ed25519, so it stays secure as long as either half does. 239 [suites](#algorithm-and-suite-ids) are available; many use algorithms that are not standardized, and PQPG marks them.
+* **Three engines:** the default one uses Cloudflare's CIRCL and Katzenpost's `hpqc`; a second uses Open Quantum Safe's `liboqs` for experimental algorithms; the third is OpenPGP through ProtonMail's `gopenpgp`.
+* **Encrypted and signed files:** OpenPGP-style messages (format v4) with the signature inside the encryption, for one or several recipients. Nothing is released until the whole message and its signature verify, and a replayed message is refused.
+* **Personal vaults:** files encrypted to your own identity.
+* **Detached signatures:** stateless (`.pqc_sig`) and stateful LMS/XMSS (`.lms_sig`, `.xmss_sig`; RFC 8554, RFC 8391, NIST SP 800-208). LMS/XMSS state is written to disk before a signature is released.
+* **OpenPGP:** v6 (RFC 9580) with the post-quantum algorithms of RFC 9980: ML-DSA-65+Ed25519 with ML-KEM-768+X25519, or ML-DSA-87+Ed448 with ML-KEM-1024+X448. Only post-quantum keys are accepted.
+* **Steganography:** hides an (already encrypted) file in an image or audio file. It resists casual inspection, not statistical analysis.
+* **Private keys at rest:** protected with Argon2id (3 passes, 256 MiB) and AEAD, bound to the public key. While in use, files are unpacked to a RAM workspace (tmpfs) that is overwritten afterwards, and key buffers are wiped where possible. This is best effort: Go may copy memory, tmpfs may be swapped out, and a killed (`SIGKILL`) process cleans up nothing.
 
 ---
 
@@ -84,14 +82,15 @@ The Core and OQS engines number every algorithm and suite, following the OpenPGP
 
 ## Architecture Layout
 
-The codebase strictly adheres to SOLID principles, utilizing Adapter Patterns and dynamic Factory Registries to isolate cryptographic mathematics from network framing, anti-replay state validation, and identity management.
+`cmd/messenger` prompts and prints, `internal/app` holds the operations, `internal/packet` and `internal/pqkey` the formats, and `internal/crypto` the algorithms.
 
 ```text
 pqc-messenger/
 ├── cmd/
 │   └── messenger/
 │       ├── main.go               # Top-level Subsystem Routing (Core, OQS, OpenPGP); arguments run cli.go
-│       ├── cli.go                # Command-line mode for scripts: pqpg encrypt, decrypt, sign, verify, ...
+│       ├── cli.go, cli_more.go   # Command-line mode for scripts: pqpg encrypt, decrypt, sign, verify, pgp-*, ...
+│       ├── signals.go            # Cleanup on SIGINT, SIGTERM and SIGHUP
 │       ├── openpgp-handlers.go   # CLI orchestration for the isolated OpenPGP v6 compartment
 │       ├── identity-handlers.go  # Identity generation for the Core and OQS engines
 │       ├── menu.go, ui.go        # Menus as tables; unavailable options show the reason
@@ -122,7 +121,8 @@ pqc-messenger/
 │   │   ├── sign.go               # The one signing path for keys on disk: expiry/revocation check, reserve-then-sign
 │   │   ├── rollback.go           # Anti-rollback canary for LMS/XMSS counters (two copies, fsynced)
 │   │   └── session.go            # AES-GCM encrypted BoltDB: address book and anti-replay cache
-│   ├── phantom/                  # Per-operation workspace on /dev/shm (refuses to run without tmpfs)
+│   ├── phantom/                  # Unpacks an identity into a RAM workspace for one operation
+│   ├── ramdir/                   # RAM workspaces on /dev/shm (refuses to run without tmpfs)
 │   └── packet/
 │       ├── message.go            # Encrypted, signed messages and personal vaults (seal/open, replay cache, spool)
 ├── liboqs/                       # liboqs 0.16.0 source tree
@@ -200,6 +200,9 @@ GOOS=linux \
 GOARCH=amd64 \
 go build -trimpath -o pqpg-linux-amd64 ./cmd/messenger
 
+# Without liboqs (no OQS engine; no liboqs archive needed)
+CGO_ENABLED=1 go build -trimpath -tags nooqs -o pqpg-linux-nooqs ./cmd/messenger
+
 # ARM64 (needs the arm64 liboqs archive from Phase 1 and a cross compiler)
 CGO_ENABLED=1 \
 CC=aarch64-linux-gnu-gcc \
@@ -208,15 +211,19 @@ GOARCH=arm64 \
 go build -trimpath -o pqpg-linux-arm64 ./cmd/messenger
 ```
 
-Run it with `./pqpg-linux-amd64`.
+Run it with `./pqpg-linux-amd64`, or install it as `pqpg`:
+
+```bash
+install -Dm755 pqpg-linux-amd64 ~/.local/bin/pqpg
+```
 
 ---
 
 ## 📖 Usage Manual
 
-Launch the interactive engine by running `./pqpg` in your terminal. The first menu chooses an engine; each entry shows how many suites it offers and how many identities in the current directory use it:
+Launch the interactive engine by running `./pqpg` in your terminal. The first menu chooses an engine; each engine shows how many suites it offers and how many identities in the current directory use it:
 
-* **1: CIRCL/HPQC engine:** the native pure-Go engine (every platform).
+* **1: CIRCL/HPQC engine:** the default engine.
 * **2: Open Quantum Safe engine:** the same operations over `liboqs` (Linux). On other platforms the entry is marked unavailable, with the reason.
 * **3: OpenPGP engine:** standard OpenPGP v6 with RFC 9980 post-quantum keys (see *OpenPGP engine* below).
 * **4: Browse all suites** of both native engines, and **5: the cryptographic encyclopedia**.
@@ -255,7 +262,7 @@ Passphrases are not shown on screen while you type them (all engines).
 
 ### Command-line mode
 
-With arguments, PQPG runs one command and exits, like `gpg` or `sq`, so it can be used in scripts. It works with the Core engine's key format (`keys_<name>` folders, message format v4). `pqpg help` lists the commands; `pqpg <command> -h` shows one.
+With arguments, PQPG runs one command and exits, like `gpg` or `sq`, so it can be used in scripts. Commands without a prefix use PQPG identities (`keys_<name>` folders, Core and OQS engines); `pgp-` commands use OpenPGP keys (`<name>_openpgp_keys` folders). `pqpg help` lists the commands; `pqpg <command> -h` shows one.
 
 ```bash
 pqpg gen-key --name Alice --email alice@example.org   # default suite 2: ML-KEM-1024+X25519, ML-DSA-87+Ed25519
@@ -268,12 +275,25 @@ pqpg sign -k Alice release.tar.gz                     # writes release.tar.gz.pq
 pqpg verify --signer alice.asc release.tar.gz.pqc_sig
 pqpg vault-lock notes.txt && pqpg vault-unlock -o notes.txt notes.txt.pq_vault
 pqpg list-keys; pqpg inspect bob.asc; pqpg contacts
+pqpg revoke -k Alice --reason retired --yes           # or: apply-revocation KEY CERTIFICATE
+pqpg stego-hide report.pdf.asc photo.png              # writes photo_stego.png
+pqpg stego-extract -o report.pdf.asc photo_stego.png
+
+pqpg pgp-gen-key --name Alice --email alice@example.org
+pqpg pgp-export -k Alice > alice-pgp.asc
+pqpg pgp-encrypt -k Alice -r bob-pgp.asc report.pdf   # writes report.pdf.pgp
+pqpg pgp-decrypt -k Bob --signer alice-pgp.asc -o report.pdf report.pdf.pgp
+pqpg pgp-sign -k Alice file && pqpg pgp-verify --signer alice-pgp.asc file.sig
+pqpg pgp-encrypt --unsigned --password-file pw.txt notes.txt   # password only
 ```
 
-* **Keys:** `-k` takes a `keys_<name>` folder, its `private` folder, or the name; without `-k` the only identity in the current folder is used. A recipient (`-r`, repeatable) is a contact's fingerprint or its last 16 or more hex digits, a part of its user ID that matches one contact only, or a public key file or folder. The sender can be a recipient too.
-* **Passphrases:** `--passphrase-fd N` or `--passphrase-file FILE` (the first line), otherwise a prompt on the terminal (`/dev/tty`, so data can come from a pipe). Without a terminal and without either option, the command fails.
+* **Keys:** `-k` takes a `keys_<name>` folder, its `private` folder, or the name; without `-k` the only identity in the current folder is used. A recipient (`-r`, repeatable) is a contact's fingerprint or its last 16 or more hex digits, a part of its user ID that matches one contact only, or a public key file or folder. Contacts come first, so a file that happens to have a contact's name is not taken for it; write `./name` to mean the file. The sender can be a recipient too. For `pgp-` commands a key is a local name, a key folder or a key file.
+* **Passphrases:** `--passphrase-fd N` or `--passphrase-file FILE` (the first line), otherwise a prompt on the terminal (`/dev/tty`, so data can come from a pipe). Surrounding space is ignored, as in the menu. With `--passphrase-fd 0` the first line of stdin is the passphrase and the rest is the data. Without a terminal and without either option, the command fails.
 * **Input and output:** a missing file argument or `-` means stdin. `encrypt`, `sign` and `vault-lock` write next to the input file by default (stdout for stdin); `decrypt` and `vault-unlock` write to stdout unless `-o` is given. Output files are never overwritten, and a failed command leaves no output file. `decrypt` and `vault-unlock` write nothing unless the whole input authenticated and the signature verified; the signer and the signing time go to stderr. Folders are refused: make an archive first.
 * **Exit status:** 0 on success, 1 when the operation failed (bad signature, wrong passphrase, replay, ...), 2 for a wrong command line.
+* **Confirmations:** what the menu confirms by typing a word is an option here: `--yes` to revoke or to certify a key, `--unsigned` to open an unsigned password message, `--unprotected` to store an OpenPGP private key without a passphrase.
+* **Several processes** may use one identity at once: changes to its address book and replay cache wait for each other. Two signatures with one LMS/XMSS key at the same time are refused instead.
+* **Interruption:** SIGINT, SIGTERM and SIGHUP remove the RAM workspace and incomplete output files.
 * For an LMS/XMSS key, `sign` reserves the one-time key before signing, as the menu does; `--accept-missing-canary` takes the place of typing `ACCEPT`.
 
 ### Application Workflows
@@ -317,26 +337,26 @@ Generate a `.lms_sig` or `.xmss_sig` file for software release engineering. LMS 
 2. It checks the key's counter against the anti-rollback canaries and refuses if the key is older than what was already committed (for example, a key folder restored from a backup).
 3. It signs, writes the advanced key to `private_key.asc`, then commits the new counter to the canaries. Each write is fsynced, and only then is the signature written out. If any step fails, the signature is discarded.
 
-The canary is stored twice: `pqpg_system_canary.asc` next to the key, and `$XDG_STATE_HOME/pqpg/` (default `~/.local/state/pqpg/`). Restoring the key folder from a backup does not roll back the second copy. Restoring your whole home directory defeats both, so do not restore stateful keys from backups. If a key that has already signed has no canary at all, PQPG stops and asks you to type `ACCEPT` before trusting the key's current counter.
+The canary is encrypted under the key's passphrase, stretched as hard as for the private key. It is stored twice: `pqpg_system_canary.asc` next to the key, and `$XDG_STATE_HOME/pqpg/` (default `~/.local/state/pqpg/`). Restoring the key folder from a backup does not roll back the second copy. Restoring your whole home directory defeats both, so do not restore stateful keys from backups. If a key that has already signed has no canary at all, PQPG stops and asks you to type `ACCEPT` before trusting the key's current counter.
 
 ---
 
 ## Acknowledgements & Upstream Projects
 
 **Cloudflare CIRCL**
-The core lattice and ECC mathematics of PQPG are powered by CIRCL (Cloudflare Interoperable, Reusable Cryptographic Library), an advanced open-source engine bringing state-of-the-art post-quantum primitives to Go.
+CIRCL (Cloudflare Interoperable, Reusable Cryptographic Library) provides most of the lattice and elliptic-curve primitives.
 
 **Katzenpost HPQC**
-This library contains highly optimized, native CGO/Assembly Golang implementations of leading quantum-resistant Code-based primitives (McEliece, HQC) and NTRU lattices (SNTRUP). Available at: `https://github.com/katzenpost/hpqc`
+Implementations of code-based KEMs (McEliece, HQC), NTRU lattices (SNTRUP) and others. Available at: `https://github.com/katzenpost/hpqc`
 
 **Open Quantum Safe (liboqs)**
-The C-FFI pipeline providing hardware-accelerated Stateful Hash-Based Signatures (LMS/XMSS) and experimental MPC-in-the-head/Multivariate algorithms by statically linking `liboqs`, the premier C library for prototyping quantum-resistant cryptography.
+`liboqs`, linked statically, provides the OQS engine's KEMs and signatures, including experimental MPC-in-the-head and multivariate ones.
 
 **Oasis Protocol & Deoxys-II**
-The CAESAR competition-winning Deoxys-II algorithm is powered by the highly audited implementations developed for the Oasis network core, bringing Misuse-Resistant Authenticated Encryption (MRAE) to PQPG.
+The Deoxys-II implementation, a nonce-misuse-resistant AEAD.
 
 **MinIO (secure-io) & Fernandezvara**
-AES-SIV-CMAC and RFC 8452 AES-GCM-SIV implementations utilize the high-performance logic provided by the MinIO cryptography team and the `fernandezvara` BoringSSL Go ports.
+AES-SIV-CMAC (`secure-io/siv-go`) and the origin of the RFC 8452 AES-GCM-SIV code.
 
 **Skein & Threefish**
 The wide-block cryptographic primitives are based on the Skein hash function family designed by Bruce Schneier, Niels Ferguson, Stefan Lucks, Doug Whiting, Mihir Bellare, Tadayoshi Kohno, Jon Callas, and Jesse Walker. Implemented via Go adaptations.

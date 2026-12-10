@@ -12,7 +12,7 @@ import (
 )
 
 func TestPrintable(t *testing.T) {
-	if got := printable("Al\x1b[31mice\u009b‮é\n"); strings.ContainsAny(got, "\x1b\u009b‮\n") || !strings.Contains(got, "é") {
+	if got := printable("Al\x1b[31mice\u009b\u202eé\n"); strings.ContainsAny(got, "\x1b\u009b\u202e\n") || !strings.Contains(got, "é") {
 		t.Fatalf("got %q", got)
 	}
 }
