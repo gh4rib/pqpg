@@ -90,6 +90,9 @@ func (e *OpenPGPEngine) GenerateKey(opts KeyOptions) (GeneratedKey, error) {
 	if err := RequirePostQuantum(key); err != nil {
 		return GeneratedKey{}, fmt.Errorf("gopenpgp generated an unexpected key: %w", err)
 	}
+	if err := e.resignWithoutAES128(key); err != nil {
+		return GeneratedKey{}, err
+	}
 
 	var out GeneratedKey
 	if out.Revocation, err = e.revocationCertificate(key, packet.NoReason, "", created); err != nil {

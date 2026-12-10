@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"time"
 
 	"github.com/ProtonMail/go-crypto/openpgp/packet"
 	"github.com/ProtonMail/gopenpgp/v3/crypto"
@@ -203,6 +204,9 @@ func (e *OpenPGPEngine) Encrypt(in io.Reader, out io.Writer, opts EncryptOptions
 	if ring != nil {
 		builder = builder.Recipients(ring)
 	}
+	if err := checkAES256Recipients(ring, time.Now()); err != nil {
+		return err
+	}
 	if len(opts.Password) > 0 {
 		// gopenpgp zeroes the password when the handle is cleared; give it
 		// a copy so the caller's slice stays the caller's to wipe.
@@ -268,7 +272,9 @@ func (e *OpenPGPEngine) Decrypt(in io.Reader, out io.Writer, opts DecryptOptions
 		return errors.New("give either a private key or a password")
 	}
 
-	builder := e.pgp.Decryption().MaxDecompressedMessageSize(e.maxMessageSize)
+	// RetrieveSessionKey makes gopenpgp report the cipher, so AES-128 is
+	// refused before any plaintext is read (ErrAES128).
+	builder := e.pgp.Decryption().MaxDecompressedMessageSize(e.maxMessageSize).RetrieveSessionKey()
 	if len(opts.Senders) > 0 {
 		var senders *crypto.KeyRing
 		for i, data := range opts.Senders {
@@ -305,6 +311,9 @@ func (e *OpenPGPEngine) Decrypt(in io.Reader, out io.Writer, opts DecryptOptions
 	r, err := dec.DecryptingReader(in, crypto.Auto)
 	if err != nil {
 		return fmt.Errorf("decryption failed: %w", err)
+	}
+	if err := checkNotAES128(r.SessionKey()); err != nil {
+		return err
 	}
 
 	held, err := spool.New()

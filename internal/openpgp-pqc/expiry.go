@@ -234,7 +234,8 @@ func newSignature(key *packet.PublicKey, typ packet.SignatureType, hash gocrypto
 }
 
 // newSelfSignature starts a self-signature by primary that repeats old's
-// key flags, preferences and features with keyLifetime seconds (0: never).
+// key flags, preferences and features with keyLifetime seconds (0: never),
+// without AES-128 in the preferences (see aes256Only).
 func newSelfSignature(primary *packet.PublicKey, typ packet.SignatureType, old *packet.Signature, now time.Time, keyLifetime uint32) *packet.Signature {
 	s := newSignature(primary, typ, old.Hash, now)
 	s.KeyLifetimeSecs = &keyLifetime
@@ -250,6 +251,7 @@ func newSelfSignature(primary *packet.PublicKey, typ packet.SignatureType, old *
 	s.KeyserverPrefsValid, s.KeyserverPrefNoModify = old.KeyserverPrefsValid, old.KeyserverPrefNoModify
 	s.PreferredKeyserver, s.PolicyURI = old.PreferredKeyserver, old.PolicyURI
 	s.Notations = slices.Clone(old.Notations)
+	aes256Only(s)
 	return s
 }
 
