@@ -25,11 +25,41 @@ func TestSuitesFrozen(t *testing.T) {
 	checkFrozen(t, filepath.Join("testdata", "suites.golden"), suiteLines())
 }
 
+// TestRemovedSuites: the ID, profile name and components of a removed suite
+// are never used again.
+func TestRemovedSuites(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("testdata", "suites-removed.golden"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, l := range strings.Split(string(data), "\n") {
+		v := strings.Fields(l)
+		if len(v) != 7 || v[0] != "suite" {
+			continue
+		}
+		n++
+		id, err := strconv.ParseUint(v[1], 10, 16)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s, ok := SuiteByID(SuiteID(id)); ok {
+			t.Errorf("removed suite ID %d is in use: %s", id, s.Name())
+		}
+		if s, ok := SuiteFor(v[3], v[4], v[5], v[6]); ok {
+			t.Errorf("removed suite %d is offered again as %d", id, s.ID)
+		}
+	}
+	if n != 31 {
+		t.Errorf("%d removed suites listed, want 31: removing more needs the owner's decision", n)
+	}
+}
+
 func TestSuitesWellFormed(t *testing.T) {
 	combos := map[string]SuiteID{}
 	for i, s := range suites {
-		if s.ID != SuiteID(i+1) {
-			t.Errorf("suite at position %d has ID %d; suites are numbered in order from 1", i, s.ID)
+		if i > 0 && s.ID <= suites[i-1].ID {
+			t.Errorf("suite %d follows suite %d; suites are in ID order", s.ID, suites[i-1].ID)
 		}
 		if err := s.Check(); err != nil {
 			t.Errorf("suite %d: %v", s.ID, err)
@@ -69,7 +99,8 @@ func TestSuitesWellFormed(t *testing.T) {
 }
 
 // TestLegacyMenusCovered: every combination the old menus offered is still
-// one suite of the same engine, and no suite was invented.
+// one suite of the same engine, except those with retired Kyber or Dilithium,
+// and no suite was invented.
 func TestLegacyMenusCovered(t *testing.T) {
 	f, err := os.Open(filepath.Join("testdata", "legacy-menus.txt"))
 	if err != nil {
@@ -88,6 +119,12 @@ func TestLegacyMenusCovered(t *testing.T) {
 			t.Fatalf("bad fixture line %q", l)
 		}
 		s, ok := SuiteFor(v[2], v[3], v[4], v[5])
+		if strings.Contains(l, "Kyber") || strings.Contains(l, "Dilithium") {
+			if ok {
+				t.Errorf("suite %d uses a retired algorithm", s.ID)
+			}
+			continue
+		}
 		if !ok {
 			t.Errorf("old %s menu %s (%s) is no longer offered", v[0], v[1], strings.Join(v[2:], " "))
 			continue

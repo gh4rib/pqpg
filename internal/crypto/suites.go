@@ -152,7 +152,7 @@ func (s Suite) Check() error {
 }
 
 // Warnings lists where the suite falls short of the OpenPGP v6 rules that
-// PQPG follows. They are advice: every suite stays usable.
+// PQPG follows. They are advice: the suite stays usable.
 //
 //   - The hash must be as strong as the signature scheme's category needs
 //     (PubKeyInfo.RequiredStrength), as RFC 9580 section 5.2.4 and RFC 9980

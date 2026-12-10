@@ -48,7 +48,7 @@ func printKEMs(reader *bufio.Reader) {
 	fmt.Println("=========================================================================================")
 	fmt.Print(`
 [ LATTICE-BASED CRYPTOGRAPHY ]
-* ML-KEM (Kyber):
+* ML-KEM (standardized from Kyber; pre-standard Kyber is retired):
   - Standard: NIST FIPS 203 (Published August 13, 2024).
   - Origin: The CRYSTALS (Cryptographic Suite for Algebraic Lattices) Team.
   - Mathematics: Module Learning With Errors (MLWE). It operates over polynomial rings, 
@@ -61,7 +61,7 @@ func printKEMs(reader *bufio.Reader) {
   - Standard: ISO/IEC 18033-2. Recommended by Germany (BSI) and France (ANSSI).
   - Origin: NIST PQC Round 3 Alternate Candidate.
   - Mathematics: Unstructured Learning With Errors (LWE).
-  - Profile: Unlike Kyber, Frodo avoids the "algebraic structure" of ideal lattices. 
+  - Profile: Unlike ML-KEM, Frodo avoids the "algebraic structure" of ideal lattices. 
     It is considered extremely conservative and immune to specialized ring-based algebraic 
     attacks. The trade-off is massive key and ciphertext sizes (approx. 10–20 KB).
   - Variants (liboqs 0.16.0): salted FrodoKEM is meant for keys that receive many
@@ -119,7 +119,7 @@ func printDSAs(reader *bufio.Reader) {
 	fmt.Println("=========================================================================================")
 	fmt.Print(`
 [ LATTICE-BASED ]
-* ML-DSA (Dilithium):
+* ML-DSA (standardized from Dilithium; pre-standard Dilithium is retired):
   - Standard: NIST FIPS 204 (Published August 13, 2024).
   - Origin: The CRYSTALS Team.
   - Mathematics: Fiat-Shamir with Aborts paradigm over Module Lattices.

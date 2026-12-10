@@ -29,7 +29,6 @@ var keyReuseKEMs = []string{
 	"Oqs-eFrodoKEM-640-AES",
 	"Oqs-NTRU-HPS-2048-509",
 	"Oqs-sntrup761",
-	"Oqs-Kyber512",
 	"Oqs-Classic-McEliece-348864",
 	"Hybrid-Oqs-ML-KEM-1024+X448",
 	"Hybrid-Oqs-HQC-5+X448",

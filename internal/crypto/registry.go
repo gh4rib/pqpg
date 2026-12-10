@@ -42,8 +42,8 @@ func (r *Registry) GetXOF(name string) (XOF, error) {
 }
 
 func (r *Registry) GetKEM(name string) (KEM, error) {
-	if info, ok := PubKeyByName(name); ok && info.Status == Retired {
-		return nil, fmt.Errorf("%s: %w", name, ErrRetired)
+	if err := checkNotRetired(name); err != nil {
+		return nil, err
 	}
 	// 1. DYNAMIC COMBINER NAMESPACE
 	if strings.HasPrefix(name, "Hybrid-") {
@@ -82,6 +82,9 @@ func (r *Registry) GetKEM(name string) (KEM, error) {
 }
 
 func (r *Registry) GetDSA(name string) (DSA, error) {
+	if err := checkNotRetired(name); err != nil {
+		return nil, err
+	}
 	// 1. DYNAMIC COMBINER NAMESPACE
 	if strings.HasPrefix(name, "Hybrid-") {
 		base := strings.TrimPrefix(name, "Hybrid-")
@@ -153,9 +156,21 @@ func (r *Registry) CheckSuite(kemSuite, dsaSuite, aeadSuite, hashSuite string) e
 	return err
 }
 
-// ErrRetired is returned for a retired algorithm (see Retired); it was
-// identity.
+// ErrRetired is returned for a retired algorithm (see Retired).
 var ErrRetired = errors.New("algorithm is retired and no longer supported")
+
+// checkNotRetired refuses a retired algorithm. Pre-standard Kyber and
+// Dilithium are refused by family, because hpqc and liboqs still offer them
+// under names that never had an ID, such as Oqs-Kyber512. ML-KEM and ML-DSA
+// are different algorithms under different names and are not affected.
+func checkNotRetired(name string) error {
+	info, ok := PubKeyByName(name)
+	lower := strings.ToLower(name)
+	if ok && info.Status == Retired || strings.Contains(lower, "kyber") || strings.Contains(lower, "dilithium") {
+		return fmt.Errorf("%s: %w", name, ErrRetired)
+	}
+	return nil
+}
 
 func checkComponents(kem, sig, aead, hash string) error {
 	k, ok := PubKeyByName(kem)

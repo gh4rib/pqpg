@@ -4,11 +4,6 @@ import (
 	"fmt"
 
 	"github.com/cloudflare/circl/sign"
-	"github.com/cloudflare/circl/sign/dilithium/mode2"
-	"github.com/cloudflare/circl/sign/dilithium/mode3"
-	"github.com/cloudflare/circl/sign/dilithium/mode5"
-	"github.com/cloudflare/circl/sign/eddilithium2"
-	"github.com/cloudflare/circl/sign/eddilithium3"
 	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
 	"github.com/cloudflare/circl/sign/mldsa/mldsa87"
 	"github.com/cloudflare/circl/sign/slhdsa"
@@ -70,20 +65,6 @@ func GetDSA(name string) (DSA, error) {
 		return &genericDSAAdapter{name: name, scheme: mldsa65.Scheme()}, nil
 	case "ML-DSA-87":
 		return &genericDSAAdapter{name: name, scheme: mldsa87.Scheme()}, nil
-
-	// Pre-standardization Dilithium
-	case "Dilithium2":
-		return &genericDSAAdapter{name: name, scheme: mode2.Scheme()}, nil
-	case "Dilithium3":
-		return &genericDSAAdapter{name: name, scheme: mode3.Scheme()}, nil
-	case "Dilithium5":
-		return &genericDSAAdapter{name: name, scheme: mode5.Scheme()}, nil
-
-	// Composite Hybrid Signatures (Classical Curve + Post-Quantum Lattice)
-	case "EdDilithium2":
-		return &genericDSAAdapter{name: name, scheme: eddilithium2.Scheme()}, nil
-	case "EdDilithium3":
-		return &genericDSAAdapter{name: name, scheme: eddilithium3.Scheme()}, nil
 
 	// FIX 4: Call .Scheme() on the SLH-DSA ID constants
 

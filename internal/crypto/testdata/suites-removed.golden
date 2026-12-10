@@ -1,0 +1,33 @@
+# Suites removed from the table. Their IDs and profile names are never used again.
+# 2026-12-10: pre-standard Kyber and Dilithium (owner's decision).
+suite 5 core Hybrid-Kyber1024+X448 Hybrid-Dilithium5+Ed448 AES-256-GCM BLAKE3-512
+suite 10 core Hybrid-ML-KEM-768+X448 Hybrid-Dilithium5+Ed25519 AES-256-GCM SHA3-512
+suite 39 core Hybrid-ML-KEM-768+X25519 Hybrid-Dilithium5+Ed25519 XAES-256-GCM BLAKE3-512
+suite 42 core Hybrid-ML-KEM-768+X25519 Hybrid-Dilithium5+Ed448 XChaCha20-Poly1305 BLAKE3-512
+suite 45 core Hybrid-ML-KEM-768+X25519 Hybrid-Dilithium5+Ed25519 AES-256-GCM-SIV BLAKE3-512
+suite 48 core Hybrid-ML-KEM-768+X25519 Hybrid-Dilithium3+Ed25519 AES-256-SIV-CMAC SHA3-512
+suite 51 core Hybrid-ML-KEM-768+X25519 Hybrid-Dilithium5+Ed448 Deoxys-II-256-128 BLAKE3-512
+suite 55 core Hybrid-ML-KEM-768+X25519 Hybrid-Dilithium3+Ed448 Camellia-256-EtM SHA3-512
+suite 58 core Hybrid-ML-KEM-768+X25519 Hybrid-Dilithium5+Ed25519 Serpent-256-EtM SHA3-512
+suite 61 core Hybrid-ML-KEM-768+X25519 Hybrid-Dilithium5+Ed25519 Threefish-1024-EtM KangarooTwelve
+suite 64 core Hybrid-ML-KEM-768+X25519 Hybrid-Dilithium3+Ed25519 Ascon-80pq SHA3-512
+suite 66 core Hybrid-FrodoKEM-640-SHAKE+X448 Hybrid-Dilithium5+Ed448 Ascon-80pq KangarooTwelve
+suite 69 core Hybrid-ML-KEM-768+X25519 Hybrid-Dilithium5+Ed25519 Threefish-1024-EtM Skein-1024
+suite 92 core Hpqc-mceliece8192128-X25519 Hybrid-Dilithium5+Ed448 XAES-256-GCM BLAKE3-512
+suite 95 core Hybrid-Hpqc-sntrup4591761+X448 Hybrid-Dilithium5+Ed25519 Deoxys-II-256-128 BLAKE3-512
+suite 98 core Hybrid-Hpqc-mceliece8192128f+X448 Hybrid-Dilithium5+Ed448 Threefish-1024-EtM SHA3-512
+suite 102 core Hybrid-Kyber1024+X448 Hpqc-Falcon-padded-1024-Ed25519 XAES-256-GCM Skein-1024
+suite 107 core Hybrid-Kyber1024+X448 Hybrid-Hpqc-Falcon-padded-1024+Ed448 Serpent-256-EtM Skein-512
+suite 123 oqs Hybrid-Oqs-Kyber1024+X448 Hybrid-Oqs-SLH_DSA_PURE_SHAKE_256S+Ed448 AES-256-GCM-SIV KangarooTwelve
+suite 124 oqs Hybrid-Oqs-Kyber768+X25519 Hybrid-Oqs-Falcon-padded-1024+Ed25519 Deoxys-II-256-128 SHA3-384
+suite 128 oqs Hybrid-Oqs-Kyber1024+X448 Hybrid-Oqs-OV-V-pkc-skc+Ed448 XChaCha20-Poly1305 KangarooTwelve
+suite 129 oqs Hybrid-Oqs-Kyber1024+X448 Hybrid-Oqs-mqom2_cat5_gf16_fast_r5+Ed448 AES-256-GCM SHA3-512
+suite 156 oqs Hybrid-Oqs-Kyber512+X25519 Hybrid-Oqs-OV-Is+Ed25519 AES-256-GCM SHA3-256
+suite 157 oqs Hybrid-Oqs-Kyber768+X448 Hybrid-Oqs-OV-III-pkc+Ed448 XAES-256-GCM SHA3-512
+suite 158 oqs Hybrid-Oqs-Kyber1024+X448 Hybrid-Oqs-OV-V-pkc-skc+Ed448 XChaCha20-Poly1305 BLAKE3-512
+suite 188 oqs Hybrid-Oqs-Kyber1024+X448 Hybrid-Oqs-MAYO-5+Ed448 Ascon-80pq SHA3-512
+suite 189 oqs Hybrid-Oqs-Kyber1024+X448 Hybrid-Oqs-cross-rsdpg-256-small+Ed448 XAES-256-GCM Skein-512
+suite 190 oqs Hybrid-Oqs-Kyber1024+X448 Hybrid-Oqs-SNOVA_49_11_3+Ed448 Deoxys-II-256-128 BLAKE3-512
+suite 191 oqs Hybrid-Oqs-Kyber1024+X448 Hybrid-Oqs-mqom2_cat5_gf16_short_r5+Ed448 Serpent-256-EtM KangarooTwelve
+suite 227 oqs Hybrid-Oqs-Kyber1024+X448 Hybrid-Oqs-SNOVA_37_8_4+Ed448 Serpent-256-EtM KangarooTwelve
+suite 235 oqs Hybrid-Oqs-Kyber512+X25519 Hybrid-Oqs-SNOVA_29_6_5+Ed25519 Serpent-256-EtM SHA3-256

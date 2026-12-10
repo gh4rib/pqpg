@@ -5,8 +5,6 @@ import (
 
 	"github.com/cloudflare/circl/kem"
 	"github.com/cloudflare/circl/kem/frodo/frodo640shake"
-	"github.com/cloudflare/circl/kem/kyber/kyber1024"
-	"github.com/cloudflare/circl/kem/kyber/kyber768"
 	"github.com/cloudflare/circl/kem/mlkem/mlkem1024"
 	"github.com/cloudflare/circl/kem/mlkem/mlkem768"
 	"github.com/cloudflare/circl/kem/xwing"
@@ -71,10 +69,6 @@ func GetKEM(name string) (KEM, error) {
 		return &genericKEMAdapter{name: name, scheme: mlkem768.Scheme()}, nil
 	case "ML-KEM-1024":
 		return &genericKEMAdapter{name: name, scheme: mlkem1024.Scheme()}, nil
-	case "Kyber768":
-		return &genericKEMAdapter{name: name, scheme: kyber768.Scheme()}, nil
-	case "Kyber1024":
-		return &genericKEMAdapter{name: name, scheme: kyber1024.Scheme()}, nil
 	case "FrodoKEM-640-SHAKE":
 		return &genericKEMAdapter{name: name, scheme: frodo640shake.Scheme()}, nil
 	case "Hybrid-X25519-MLKEM768", "X-Wing":

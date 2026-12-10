@@ -178,6 +178,13 @@ func TestRegistryResolves(t *testing.T) {
 	for _, p := range pubKeyAlgos {
 		var err error
 		switch {
+		case p.Status == Retired:
+			// Retired algorithms must be refused.
+			_, kerr := r.GetKEM(p.Name)
+			_, serr := r.GetDSA(p.Name)
+			if !errors.Is(kerr, ErrRetired) || !errors.Is(serr, ErrRetired) {
+				err = fmt.Errorf("retired, but GetKEM returned %v and GetDSA %v", kerr, serr)
+			}
 		case p.Library == LibOQS && !OQSAvailable:
 			if _, rerr := r.GetKEM(p.Name); rerr == nil {
 				err = errors.New("resolves in a build without liboqs")
@@ -193,11 +200,6 @@ func TestRegistryResolves(t *testing.T) {
 				err = perr
 			} else if rfc := xmssmt.ParamsFromName(p.Name) != nil; rfc != (p.Standard == StdStandard) {
 				err = fmt.Errorf("standardized parameter set: %v, table says %v", rfc, p.Standard)
-			}
-		case p.Status == Retired:
-			// Retired algorithms must be refused.
-			if _, rerr := r.GetKEM(p.Name); !errors.Is(rerr, ErrRetired) {
-				err = fmt.Errorf("retired, but GetKEM returned %v", rerr)
 			}
 		case p.Kind == KindKEM:
 			// Adapter names drop the Oqs- prefix, so only the size is checked.
@@ -238,6 +240,8 @@ func TestCheckSuite(t *testing.T) {
 		kem, sig, aead, hash string
 	}{
 		{"retired KEM", "Hybrid-Oqs-BIKE-L1+X25519", ok[1], ok[2], ok[3]},
+		{"retired Kyber", "Hybrid-Kyber1024+X448", ok[1], ok[2], ok[3]},
+		{"retired Dilithium", ok[0], "Hybrid-Dilithium5+Ed448", ok[2], ok[3]},
 		{"unregistered KEM", "Hybrid-ML-KEM-768+X9999", ok[1], ok[2], ok[3]},
 		{"KEM as signature", ok[0], ok[0], ok[2], ok[3]},
 		{"signature as KEM", ok[1], ok[1], ok[2], ok[3]},
@@ -250,6 +254,22 @@ func TestCheckSuite(t *testing.T) {
 	}
 	if err := r.CheckSuite("Hybrid-Oqs-BIKE-L1+X25519", ok[1], ok[2], ok[3]); !errors.Is(err, ErrRetired) {
 		t.Errorf("retired error = %v", err)
+	}
+}
+
+// TestKyberDilithiumRefused: the engines' own names for pre-standard Kyber and
+// Dilithium, which never had an ID, are refused too.
+func TestKyberDilithiumRefused(t *testing.T) {
+	r := NewRegistry()
+	for _, n := range []string{"Kyber768", "Oqs-Kyber512", "Hpqc-Kyber768-X25519", "hpqc-kyber768-x25519", "Hybrid-Oqs-Kyber768+X25519"} {
+		if _, err := r.GetKEM(n); !errors.Is(err, ErrRetired) {
+			t.Errorf("GetKEM(%s) = %v", n, err)
+		}
+	}
+	for _, n := range []string{"Dilithium3", "EdDilithium2", "Hpqc-eddilithium3", "Hybrid-Dilithium2+Ed25519"} {
+		if _, err := r.GetDSA(n); !errors.Is(err, ErrRetired) {
+			t.Errorf("GetDSA(%s) = %v", n, err)
+		}
 	}
 }
 
