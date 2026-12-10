@@ -36,3 +36,5 @@ messenger
 # PQPG build outputs (README build guide)
 pqpg-linux-*
 plan.md
+# Release notes (kept local)
+RELEASE_NOTES_*.md
