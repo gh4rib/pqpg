@@ -1,6 +1,6 @@
 //go:build !linux
 
-package phantom
+package ramdir
 
 import "errors"
 

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 
 	"github.com/bwesterb/go-xmssmt"
+	"github.com/gh4rib/pqpg/internal/ramdir"
 )
 
 type xmssAdapter struct {
@@ -16,24 +17,22 @@ type xmssAdapter struct {
 
 func (a *xmssAdapter) Name() string { return a.algName }
 
-// getSecureTempDir creates a collision-proof temporary directory.
-// Routed to the OS Secure Temp Directory (tmpfs/RAM on Linux)
-// to prevent local directory clutter if the program exits forcefully.
-func getSecureTempDir() (string, error) {
-	// os.MkdirTemp automatically enforces strict 0700 permissions
-	return os.MkdirTemp("", "pqpg_virtual_xmss_*")
-}
+// go-xmssmt keeps a private key in files. The adapter gives it a RAM
+// workspace (tmpfs), never a disk directory, and overwrites the files
+// afterwards: they hold the unencrypted key. Without a tmpfs /dev/shm,
+// XMSS keys cannot be generated or used to sign.
 
 func packState(keyPath string) ([]byte, error) {
-	keyData, err := os.ReadFile(keyPath)
+	keyData, err := os.ReadFile(keyPath) // #nosec G304 -- our workspace
 	if err != nil {
 		return nil, fmt.Errorf("failed to read xmss key file: %v", err)
 	}
-	cacheData, err := os.ReadFile(keyPath + ".cache")
+	cacheData, err := os.ReadFile(keyPath + ".cache") // #nosec G304 -- our workspace
 	if err != nil {
 		return nil, fmt.Errorf("failed to read xmss cache file: %v", err)
 	}
 
+	defer Wipe(keyData)
 	out := make([]byte, 8+len(keyData)+len(cacheData))
 	binary.BigEndian.PutUint64(out[:8], uint64(len(keyData)))
 	copy(out[8:], keyData)
@@ -46,7 +45,7 @@ func unpackState(privKey []byte, keyPath string) error {
 		return errors.New("invalid xmss state length")
 	}
 	keyLen := binary.BigEndian.Uint64(privKey[:8])
-	if uint64(len(privKey)) < 8+keyLen {
+	if keyLen > uint64(len(privKey)-8) { // #nosec G115 -- at least 8, checked above
 		return errors.New("corrupt xmss state payload")
 	}
 
@@ -63,13 +62,13 @@ func unpackState(privKey []byte, keyPath string) error {
 }
 
 func (a *xmssAdapter) GenerateKeyPair() ([]byte, []byte, error) {
-	tempDir, err := getSecureTempDir()
+	ws, err := ramdir.NewWorkspace()
 	if err != nil {
 		return nil, nil, err
 	}
-	defer os.RemoveAll(tempDir) // Aggressive cleanup
+	defer ws.Destroy()
 
-	keyPath := filepath.Join(tempDir, "key")
+	keyPath := filepath.Join(ws.MountPoint, "key")
 
 	sk, pk, err := xmssmt.GenerateKeyPair(a.algName, keyPath)
 	if err != nil {
@@ -82,9 +81,10 @@ func (a *xmssAdapter) GenerateKeyPair() ([]byte, []byte, error) {
 		return nil, nil, err
 	}
 
-	// Explicitly close the file descriptors BEFORE packing state.
-	// This ensures OS file locks are released so defer RemoveAll succeeds.
-	sk.Close()
+	// Closing flushes the key's files; read them only after that.
+	if err := sk.Close(); err != nil {
+		return nil, nil, fmt.Errorf("close the XMSS key: %w", err)
+	}
 
 	privPacked, err := packState(keyPath)
 	if err != nil {
@@ -95,13 +95,13 @@ func (a *xmssAdapter) GenerateKeyPair() ([]byte, []byte, error) {
 }
 
 func (a *xmssAdapter) Sign(privKey []byte, message []byte, privDir string) ([]byte, []byte, error) {
-	tempDir, err := getSecureTempDir()
+	ws, err := ramdir.NewWorkspace()
 	if err != nil {
 		return nil, nil, err
 	}
-	defer os.RemoveAll(tempDir)
+	defer ws.Destroy()
 
-	keyPath := filepath.Join(tempDir, "key")
+	keyPath := filepath.Join(ws.MountPoint, "key")
 	if err := unpackState(privKey, keyPath); err != nil {
 		return nil, nil, err
 	}
@@ -123,8 +123,10 @@ func (a *xmssAdapter) Sign(privKey []byte, message []byte, privDir string) ([]by
 		return nil, nil, err
 	}
 
-	// Explicit release to prevent OS lock blocking the defer RemoveAll
-	sk.Close()
+	// Closing flushes the key's files; read the advanced key only after that.
+	if err := sk.Close(); err != nil {
+		return nil, nil, fmt.Errorf("close the XMSS key: %w", err)
+	}
 
 	newPrivBytes, err := packState(keyPath)
 	if err != nil {
@@ -140,13 +142,13 @@ func (a *xmssAdapter) Verify(pubKey []byte, message []byte, signature []byte) bo
 }
 
 func (a *xmssAdapter) ExtractCounter(privKey []byte) (uint64, error) {
-	tempDir, err := getSecureTempDir()
+	ws, err := ramdir.NewWorkspace()
 	if err != nil {
 		return 0, err
 	}
-	defer os.RemoveAll(tempDir)
+	defer ws.Destroy()
 
-	keyPath := filepath.Join(tempDir, "key")
+	keyPath := filepath.Join(ws.MountPoint, "key")
 	if err := unpackState(privKey, keyPath); err != nil {
 		return 0, err
 	}
@@ -158,9 +160,9 @@ func (a *xmssAdapter) ExtractCounter(privKey []byte) (uint64, error) {
 
 	seqNo := uint64(sk.SeqNo())
 
-	// Explicitly close rather than deferring to guarantee file lock release
-	// before defer os.RemoveAll triggers on exit.
-	sk.Close()
+	if err := sk.Close(); err != nil {
+		return 0, fmt.Errorf("close the XMSS key: %w", err)
+	}
 
 	return seqNo, nil
 }
