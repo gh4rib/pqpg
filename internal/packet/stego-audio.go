@@ -35,18 +35,15 @@ func decodeAudio(carrierFile *os.File, ext string) (*audio.IntBuffer, error) {
 	}
 }
 
-// EmbedInAudio hides a raw data stream inside the LSBs of a WAV or AIFF file, outputting to WAV/AIFF.
+// EmbedInAudio hides payload in the least significant bits of a WAV or AIFF
+// carrier and writes it to outputPath, then checks that it can be extracted.
+// It does not encrypt: hide only data that is already encrypted.
 func EmbedInAudio(payload io.Reader, carrierPath, outputPath, outputFormat string) error {
-	// 1. Read Payload and Calculate Size
-	payloadBytes, err := io.ReadAll(payload)
+	payloadBytes, err := readPayload(payload)
 	if err != nil {
-		return fmt.Errorf("failed to read payload: %w", err)
+		return err
 	}
-
-	payloadLen := uint32(len(payloadBytes))
-	if payloadLen == 0 {
-		return errors.New("payload is empty")
-	}
+	payloadLen := uint32(len(payloadBytes)) // #nosec G115 -- at most maxStegoPayload
 
 	bitStream := new(bytes.Buffer)
 	lengthHeader := make([]byte, 4)
@@ -58,7 +55,7 @@ func EmbedInAudio(payload io.Reader, carrierPath, outputPath, outputFormat strin
 	totalBits := len(data) * 8
 
 	// 2. Load the Carrier Track
-	carrierFile, err := os.Open(carrierPath)
+	carrierFile, err := os.Open(carrierPath) // #nosec G304 -- chosen by the user
 	if err != nil {
 		return fmt.Errorf("failed to open carrier audio: %w", err)
 	}
@@ -88,7 +85,7 @@ func EmbedInAudio(payload io.Reader, carrierPath, outputPath, outputFormat strin
 	}
 
 	// 5. Save as pristine, uncompressed WAV or AIFF
-	outFile, err := os.Create(outputPath)
+	outFile, err := os.Create(outputPath) // #nosec G304 -- chosen by the user
 	if err != nil {
 		return fmt.Errorf("failed to create stego audio file: %w", err)
 	}
@@ -113,13 +110,15 @@ func EmbedInAudio(payload io.Reader, carrierPath, outputPath, outputFormat strin
 			return err
 		}
 	}
-
-	return nil
+	if err := outFile.Close(); err != nil {
+		return err
+	}
+	return checkEmbedded(outputPath, payloadBytes, ExtractFromAudio)
 }
 
 // ExtractFromAudio pulls an LSB-hidden payload out of a WAV or AIFF carrier track.
 func ExtractFromAudio(carrierPath string, output io.Writer) error {
-	carrierFile, err := os.Open(carrierPath)
+	carrierFile, err := os.Open(carrierPath) // #nosec G304 -- chosen by the user
 	if err != nil {
 		return fmt.Errorf("failed to open stego audio: %w", err)
 	}
@@ -152,13 +151,13 @@ func ExtractFromAudio(carrierPath string, output io.Writer) error {
 				lengthFound = true
 				extractedData = nil
 
-				maxPossibleBytes := uint32(len(buf.Data) / 8)
-				if payloadLen > maxPossibleBytes || payloadLen == 0 {
+				maxPossibleBytes := uint64(len(buf.Data) / 8)
+				if uint64(payloadLen) > maxPossibleBytes || payloadLen == 0 {
 					return errors.New("CRITICAL: Stated payload length exceeds audio capacity. Carrier is corrupt or empty")
 				}
 			}
 
-			if lengthFound && uint32(len(extractedData)) == payloadLen {
+			if lengthFound && uint64(len(extractedData)) == uint64(payloadLen) {
 				_, err := output.Write(extractedData)
 				return err
 			}
