@@ -46,7 +46,7 @@ func (a *genericDSAAdapter) Sign(privKeyBytes, message []byte) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("invalid signature private key: %w", err)
 	}
-	
+
 	// FIX 2: CIRCL's Sign method only returns []byte. We wrap it with a nil error.
 	sig := a.scheme.Sign(priv, message, nil)
 	return sig, nil
@@ -57,8 +57,8 @@ func (a *genericDSAAdapter) Verify(pubKeyBytes, message, signature []byte) bool 
 	if err != nil {
 		return false
 	}
-	
-	// FIX 3: Corrected the argument order. 
+
+	// FIX 3: Corrected the argument order.
 	// Signature is the 3rd argument, Options (nil) is the 4th.
 	return a.scheme.Verify(pub, message, signature, nil)
 }
@@ -86,7 +86,7 @@ func GetDSA(name string) (DSA, error) {
 		return &genericDSAAdapter{name: name, scheme: eddilithium3.Scheme()}, nil
 
 	// FIX 4: Call .Scheme() on the SLH-DSA ID constants
-	
+
 	// Category 1
 	case "SLH-DSA-SHA2-128s":
 		return &genericDSAAdapter{name: name, scheme: slhdsa.SHA2_128s.Scheme()}, nil

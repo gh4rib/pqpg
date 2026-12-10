@@ -46,7 +46,7 @@ func printKEMs(reader *bufio.Reader) {
 	fmt.Println("\n=========================================================================================")
 	fmt.Println("                 KEY ENCAPSULATION MECHANISMS (KEMs - Asymmetric)                        ")
 	fmt.Println("=========================================================================================")
-	fmt.Println(`
+	fmt.Print(`
 [ LATTICE-BASED CRYPTOGRAPHY ]
 * ML-KEM (Kyber):
   - Standard: NIST FIPS 203 (Published August 13, 2024).
@@ -117,7 +117,7 @@ func printDSAs(reader *bufio.Reader) {
 	fmt.Println("\n=========================================================================================")
 	fmt.Println("                 DIGITAL SIGNATURE ALGORITHMS (DSAs - Stateless)                         ")
 	fmt.Println("=========================================================================================")
-	fmt.Println(`
+	fmt.Print(`
 [ LATTICE-BASED ]
 * ML-DSA (Dilithium):
   - Standard: NIST FIPS 204 (Published August 13, 2024).
@@ -177,13 +177,14 @@ func printStatefulDSAs(reader *bufio.Reader) {
 	fmt.Println("\n=========================================================================================")
 	fmt.Println("          STATEFUL HASH-BASED SIGNATURES (Release Engineering & Root PKI)                ")
 	fmt.Println("=========================================================================================")
-	fmt.Println(`
-Stateful signatures are mathematically pristine and invulnerable to quantum computers. 
+	fmt.Print(`
+Stateful hash-based signatures rest only on the security of their hash function. 
 However, the signer MUST maintain a strict, persistent internal counter. If the signer 
 ever signs two different messages with the exact same state (counter reuse), the 
 private key is immediately, permanently compromised. 
 
-PQPG handles this via the OQS C-FFI pipeline using Hardware-Safe Atomic AES-GCM Canaries.
+PQPG signs with lms-go and go-xmssmt. It writes the advanced key and an encrypted
+anti-rollback record to disk before it releases a signature.
 
 * LMS (Leighton-Micali Signature):
   - Standard: NIST SP 800-208 / IETF RFC 8554.
@@ -208,7 +209,7 @@ func printAEADs(reader *bufio.Reader) {
 	fmt.Println("\n=========================================================================================")
 	fmt.Println("              AUTHENTICATED ENCRYPTION (AEADs & Symmetric Ciphers)                       ")
 	fmt.Println("=========================================================================================")
-	fmt.Println(`
+	fmt.Print(`
 [ NIST STANDARDS ]
 * AES-256-GCM / XAES-256-GCM:
   - Standard: FIPS 197. (XAES utilizes 24-byte extended nonces).
@@ -254,7 +255,7 @@ func printAEADs(reader *bufio.Reader) {
 * Serpent:
   - Standard: AES Competition Finalist (Ranked 2nd to Rijndael).
   - Origin: Ross Anderson, Eli Biham, Lars Knudsen.
-  - Profile: Designed for absolute maximum paranoia. While AES-256 uses 14 rounds, 
+  - Profile: A conservative design. While AES-256 uses 14 rounds, 
     Serpent uses 32 rounds of Substitution-Permutation networks.
 
 * Threefish (256/512/1024):
@@ -270,7 +271,7 @@ func printHashes(reader *bufio.Reader) {
 	fmt.Println("\n=========================================================================================")
 	fmt.Println("             CRYPTOGRAPHIC HASHES & EXTENDABLE-OUTPUT FUNCTIONS (XOFs)                   ")
 	fmt.Println("=========================================================================================")
-	fmt.Println(`
+	fmt.Print(`
 [ NIST STANDARDS ]
 * SHA-2 (256/384/512):
   - Standard: FIPS 180-4.
