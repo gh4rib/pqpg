@@ -269,7 +269,7 @@ Passphrases are not shown on screen while you type them (all engines).
 
 ### Command-line mode
 
-With arguments, PQPG runs one command and exits, like `gpg` or `sq`, so it can be used in scripts. Commands without a prefix use PQPG identities (`keys_<name>` folders, Core and OQS engines); `pgp-` commands use OpenPGP keys (`<name>_openpgp_keys` folders). `pqpg help` lists the commands; `pqpg <command> -h` shows one.
+With arguments, PQPG runs one command and exits, like `gpg` or `sq`, so it can be used in scripts. Commands without a prefix use PQPG identities (`keys_<name>` folders, Core and OQS engines); `pgp-` commands use OpenPGP keys (`<name>_openpgp_keys` folders). `pqpg help` lists the commands; `pqpg <command> -h` shows one; `pqpg version` prints the release (2.0.0).
 
 ```bash
 pqpg gen-key --name Alice --email alice@example.org   # default suite 2: ML-KEM-1024+X25519, ML-DSA-87+Ed25519

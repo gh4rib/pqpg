@@ -175,7 +175,7 @@ func TestGenerateIdentityRefuses(t *testing.T) {
 func TestStatefulGeneration(t *testing.T) {
 	dir, stateDir := t.TempDir(), t.TempDir()
 	req := newTestIdentity("lms")
-	req.DSASuite, req.StateDir = "LMS_H10_W2", stateDir
+	req.DSASuite, req.StateDir = "LMS_H5_W4", stateDir
 	p, err := GenerateIdentity(req, dir, testPass)
 	if err != nil {
 		t.Fatal(err)
@@ -185,7 +185,7 @@ func TestStatefulGeneration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sdsa, _ := crypto.NewRegistry().GetStatefulDSA("LMS_H10_W2")
+	sdsa, _ := crypto.NewRegistry().GetStatefulDSA("LMS_H5_W4")
 	counter, err := sdsa.ExtractCounter(kr.DSAPrivKey)
 	if err != nil {
 		t.Fatal(err)

@@ -70,7 +70,7 @@ func TestKEMEncapsulateEveryKEM(t *testing.T) {
 		if info.Kind != KindKEM || info.Status == Retired {
 			continue
 		}
-		if testing.Short() && strings.Contains(info.Name, "McEliece") {
+		if testing.Short() && strings.Contains(strings.ToLower(info.Name), "mceliece") {
 			continue
 		}
 		t.Run(info.Name, func(t *testing.T) {

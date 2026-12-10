@@ -118,7 +118,10 @@ func copyDir(t *testing.T, src, dst string) {
 }
 
 func forEachStatefulSuite(t *testing.T, f func(t *testing.T, id *statefulID)) {
-	for _, suite := range statefulSuites {
+	for i, suite := range statefulSuites {
+		if testing.Short() && i > 0 {
+			break // -short: LMS only; every signature costs several Argon2 runs
+		}
 		t.Run(suite, func(t *testing.T) { f(t, newStatefulID(t, suite)) })
 	}
 }

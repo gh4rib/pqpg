@@ -39,6 +39,9 @@ type command struct {
 // ML-DSA-87+Ed25519, AES-256-GCM, SHA3-512.
 const defaultSuite = 2
 
+// version is the release; keep it equal to the git tag (v2.0.0).
+const version = "2.0.0"
+
 var commands = []command{
 	{"gen-key", "--name NAME --email EMAIL [--comment C] [--suite ID] [--lifetime 3y] [--dir DIR]", "generate an identity in DIR/keys_<name>", cmdGenKey},
 	{"list-keys", "[--dir DIR]", "list the identities (keys_* folders) in DIR", cmdListKeys},
@@ -65,7 +68,7 @@ type cli struct {
 
 func printUsage(w io.Writer) {
 	fmt.Fprintln(w, "Usage: pqpg [COMMAND [OPTIONS] [ARGS]]")
-	fmt.Fprintln(w, "Without a command, PQPG runs the interactive menu.")
+	fmt.Fprintln(w, "Without a command, PQPG runs the interactive menu. pqpg version prints", version+".")
 	fmt.Fprintln(w, "\nCommands:")
 	for _, c := range commands {
 		fmt.Fprintf(w, "  %-13s %s\n  %-13s   %s\n", c.name, c.args, "", c.help)
@@ -83,6 +86,10 @@ prompt on the terminal. Output files are never overwritten.`)
 func runCLI(args []string, stdin io.Reader, stdout, stderr io.Writer, askPass func() ([]byte, error)) int {
 	if len(args) == 0 || args[0] == "help" || args[0] == "--help" || args[0] == "-h" {
 		printUsage(stdout)
+		return 0
+	}
+	if args[0] == "version" || args[0] == "--version" {
+		fmt.Fprintln(stdout, "pqpg", version)
 		return 0
 	}
 	var cmd *command
