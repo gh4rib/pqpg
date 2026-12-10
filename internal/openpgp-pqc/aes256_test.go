@@ -135,7 +135,7 @@ func TestDecryptRefusesAES128(t *testing.T) {
 func TestEncryptRefusesAES128OnlyRecipient(t *testing.T) {
 	e := NewEngine()
 	alice, _ := testKeys(t, false)
-	k := generate(t, KeyOptions{Name: "Legacy", Email: "legacy@example.org"})
+	k := generate(t, KeyOptions{Name: "Legacy", Email: "legacy@example.org", Created: time.Now().Add(-time.Hour)})
 	unlocked, err := crypto.NewPrivateKeyFromArmored(string(k.priv), passphrase)
 	if err != nil {
 		t.Fatal(err)
@@ -143,7 +143,7 @@ func TestEncryptRefusesAES128OnlyRecipient(t *testing.T) {
 	defer unlocked.ClearPrivateParams()
 	ent := unlocked.GetEntity()
 	old, _ := ent.PrimarySelfSignature(time.Time{}, nil)
-	now := time.Now().Add(2 * time.Second)
+	now := time.Now() // later than the key's self-signature, made an hour ago
 	sig := newSignature(ent.PrimaryKey, packet.SigTypeDirectSignature, old.Hash, now)
 	sig.FlagsValid, sig.FlagCertify, sig.FlagSign = true, true, true
 	sig.SEIPDv2 = true
@@ -158,7 +158,6 @@ func TestEncryptRefusesAES128OnlyRecipient(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(time.Until(now) + time.Second)
 	var out bytes.Buffer
 	err = e.Encrypt(strings.NewReader("x"), &out, EncryptOptions{Recipients: [][]byte{[]byte(pub)}, SignerPriv: alice.priv, Passphrase: passphrase})
 	if err == nil || !strings.Contains(err.Error(), "AES-256") {
