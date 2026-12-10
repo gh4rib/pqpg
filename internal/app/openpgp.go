@@ -237,6 +237,44 @@ func PGPRevoke(engine *openpgp_pqc.OpenPGPEngine, dir string, passphrase []byte,
 	return applyToFolder(dir, cert)
 }
 
+// PGPSetExpiry gives the key in the folder dir a new expiry: valid for
+// lifetime from now, or for ever if lifetime is 0 (see
+// openpgp_pqc.SetExpiry). The private and public key files are each
+// replaced atomically, the old ones kept as backups. Publish the updated
+// public key so others see the new expiry.
+func PGPSetExpiry(engine *openpgp_pqc.OpenPGPEngine, dir string, passphrase []byte, lifetime time.Duration) (KeyUpdate, time.Time, error) {
+	priv, err := ReadKeyFile(filepath.Join(dir, PGPPrivateFile))
+	if err != nil {
+		return KeyUpdate{}, time.Time{}, err
+	}
+	defer crypto.Wipe(priv)
+	pubPath := filepath.Join(dir, PGPPublicFile)
+	pub, err := ReadKeyFile(pubPath)
+	if err != nil {
+		return KeyUpdate{}, time.Time{}, err
+	}
+	pubInfo, err := openpgp_pqc.InspectKey(pub, nil, time.Now())
+	if err != nil {
+		return KeyUpdate{}, time.Time{}, fmt.Errorf("%s: %w", pubPath, err)
+	}
+	if pubInfo.Revoked {
+		return KeyUpdate{}, time.Time{}, openpgp_pqc.ErrKeyRevoked
+	}
+	n, err := engine.SetExpiry(priv, passphrase, lifetime, time.Time{})
+	if err != nil {
+		return KeyUpdate{}, time.Time{}, err
+	}
+	defer crypto.Wipe(n.Private)
+	if info, err := openpgp_pqc.InspectKey(n.Public, nil, time.Now()); err != nil || info.Fingerprint != pubInfo.Fingerprint {
+		return KeyUpdate{}, time.Time{}, fmt.Errorf("%s and %s hold different keys", PGPPublicFile, PGPPrivateFile)
+	}
+	var u KeyUpdate
+	if err := u.replace(filepath.Join(dir, PGPPrivateFile), n.Private); err != nil {
+		return u, time.Time{}, err
+	}
+	return u, n.Expires, u.replace(pubPath, n.Public)
+}
+
 // applyToFolder applies a revocation certificate to the public key and,
 // if present, the private key of a key folder.
 func applyToFolder(dir string, cert []byte) (KeyUpdate, error) {

@@ -104,6 +104,17 @@ func TestOpenPGPFlows(t *testing.T) {
 		mustContain(t, out, "Failed:")
 	})
 
+	t.Run("expiry", func(t *testing.T) {
+		out := run(handlePGPSetExpiry, lines("3", "soon"))
+		mustContain(t, out, "not a lifetime")
+		out = run(handlePGPSetExpiry, lines("3", "2y", "wrong"))
+		mustContain(t, out, "Changing the expiry failed")
+		out = run(handlePGPSetExpiry, lines("3", "2y", testPass))
+		mustContain(t, out, "Updated Carol_openpgp_keys/private_key.asc", "Updated Carol_openpgp_keys/public_key.asc", "The key now expires "+time.Now().Add(2*365*24*time.Hour).Format(time.DateOnly))
+		out = run(handlePGPInspect, lines("3"))
+		mustContain(t, out, time.Now().Add(2*365*24*time.Hour).Format(time.DateOnly))
+	})
+
 	t.Run("revocation", func(t *testing.T) {
 		// Dave keeps a copy of Carol's key, then gets her certificate.
 		pub := mustRead(t, "Carol_openpgp_keys/public_key.asc")

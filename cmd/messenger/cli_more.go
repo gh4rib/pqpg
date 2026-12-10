@@ -38,6 +38,7 @@ var moreCommands = []command{
 	{"pgp-clearsign", "[-k KEY] [-o OUT] [FILE]", "make a cleartext signed message (output stdout)", cmdPGPClearsign},
 	{"pgp-verify-clear", "--signer KEY [-o OUT] [FILE]", "check a cleartext signed message and print the signed text", cmdPGPVerifyClear},
 	{"pgp-certify", "[-k KEY] [--user-id ID] [--yes] KEY", "certify someone's public key file, after checking its fingerprint with them", cmdPGPCertify},
+	{"pgp-set-expiry", "[-k KEY] --lifetime 2y|0", "give your OpenPGP key a new expiry, counted from now (0: never)", cmdPGPSetExpiry},
 	{"pgp-revoke", "[-k KEY] --reason compromised|superseded|retired|none [--text T] --yes", "revoke your OpenPGP key for good", cmdPGPRevoke},
 	{"pgp-apply-revocation", "KEY CERTIFICATE", "apply a revocation certificate to an OpenPGP key file or folder", cmdPGPApplyRevocation},
 }
@@ -654,6 +655,37 @@ func cmdPGPRevoke(c *cli, fs *flag.FlagSet, args []string) error {
 		return err
 	}
 	fmt.Fprintln(c.stderr, "revoked; publish the updated public key")
+	return nil
+}
+
+func cmdPGPSetExpiry(c *cli, fs *flag.FlagSet, args []string) error {
+	key := fs.String("k", "", "your OpenPGP key (name or folder)")
+	lifetime := fs.String("lifetime", "", "how long the key stays valid from now: 1y, 18m, 90d, or 0 for never")
+	if _, err := parse(fs, args, 0, 0); err != nil {
+		return err
+	}
+	if strings.TrimSpace(*lifetime) == "" {
+		return usageError{"--lifetime is required"}
+	}
+	life, err := parseLifetime(*lifetime)
+	if err != nil {
+		return usageError{err.Error()}
+	}
+	path, priv, pass, err := c.pgpPrivate(*key, pgpRevoke)
+	if err != nil {
+		return err
+	}
+	crypto.Wipe(priv) // PGPSetExpiry reads the file itself
+	defer crypto.Wipe(pass)
+	if filepath.Base(path) != app.PGPPrivateFile {
+		return fmt.Errorf("choose a key folder (one holding %s and %s)", app.PGPPrivateFile, app.PGPPublicFile)
+	}
+	u, expires, err := app.PGPSetExpiry(openpgp_pqc.NewEngine(), filepath.Dir(path), pass, life)
+	c.reportUpdate(u)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(c.stderr, "the key now %s; publish the updated public key\n", expiryText(expires))
 	return nil
 }
 

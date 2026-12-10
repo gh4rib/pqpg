@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Interoperability with Sequoia (sq 1.x, RFC 9580 + RFC 9980). Skipped when
@@ -197,5 +198,51 @@ func TestSqCertificationInterop(t *testing.T) {
 	bobFP := strings.ToUpper(mustKey(t, bob.pub).GetFingerprint())
 	if !strings.Contains(strings.ToUpper(strings.ReplaceAll(out, " ", "")), bobFP) {
 		t.Errorf("sq does not list Bob's certification:\n%s", out)
+	}
+}
+
+// TestSqExpiryInterop: sq sees the expiry we set, on our keys and on sq's
+// own keys, whose subkeys carry their own expiry and whose signing subkey
+// needs a back-signature.
+func TestSqExpiryInterop(t *testing.T) {
+	s := newSq(t)
+	e := NewEngine()
+	k := generate(t, KeyOptions{Lifetime: 24 * time.Hour, Created: time.Now().Add(-48 * time.Hour)})
+	u, err := e.SetExpiry(k.priv, passphrase, 400*24*time.Hour, time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := u.Expires.UTC().Format(time.DateOnly)
+	out := s.run(true, "inspect", s.file("ours.asc", u.Public))
+	if strings.Contains(strings.ToLower(out), "expired") || !strings.Contains(out, want) {
+		t.Errorf("sq does not see the new expiry %s:\n%s", want, out)
+	}
+
+	s.run(true, "key", "generate", "--own-key", "--profile", "rfc9580", "--cipher-suite", "mldsa65-ed25519",
+		"--name", "Sq", "--email", "sq@example.org", "--expiration", "1d", "--new-password-file", "passphrase", "--output", "sq.key", "--rev-cert", "sq.rev")
+	u, err = e.SetExpiry(s.read("sq.key"), passphrase, 400*24*time.Hour, time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want = u.Expires.UTC().Format(time.DateOnly)
+	s.file("sq-new.key", u.Private)
+	out = s.run(true, "inspect", "sq-new.key")
+	if n := strings.Count(out, "Expiration time: "+want); n < 3 {
+		t.Errorf("sq sees the new expiry on %d keys, want the primary key and every subkey:\n%s", n, out)
+	}
+	// Once sq's own expiry has passed, the key still works for sq.
+	future := time.Now().Add(3 * 24 * time.Hour).UTC().Format(time.RFC3339)
+	s.file("data.txt", []byte("still valid"))
+	s.run(true, "--time", future, "sign", "--signer-file", "sq-new.key", "--signature-file", "data.sig", "data.txt")
+	s.run(true, "--time", future, "verify", "--signer-file", "sq-new.key", "--signature-file", "data.sig", "data.txt")
+	s.run(true, "--time", future, "encrypt", "--for-file", "sq-new.key", "--without-signature", "--output", "data.pgp", "data.txt")
+	s.run(true, "--time", future, "decrypt", "--recipient-file", "sq-new.key", "--output", "data.out", "data.pgp")
+	if got := string(s.read("data.out")); got != "still valid" {
+		t.Errorf("sq decrypted %q", got)
+	}
+	// And for us.
+	var msg bytes.Buffer
+	if err := e.Encrypt(strings.NewReader("x"), &msg, EncryptOptions{Recipients: [][]byte{u.Public}, Password: []byte("p")}); err != nil {
+		t.Errorf("encrypt to sq's key with the new expiry: %v", err)
 	}
 }

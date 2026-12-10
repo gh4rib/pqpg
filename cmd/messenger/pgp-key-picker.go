@@ -21,7 +21,7 @@ type pgpUse int
 const (
 	pgpSign      pgpUse = iota // your key, to sign or certify: private, valid now
 	pgpDecrypt                 // your key, to decrypt: private
-	pgpRevoke                  // your key, to revoke: private, not yet revoked
+	pgpRevoke                  // your key, to revoke or change its expiry: private, not yet revoked
 	pgpRecipient               // someone's public key to encrypt to: valid now
 	pgpSender                  // someone's public key to verify with
 	pgpAnyKey                  // any key, to inspect, certify or revoke

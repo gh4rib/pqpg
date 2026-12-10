@@ -198,3 +198,60 @@ func TestPGPCertifyAndMessages(t *testing.T) {
 		t.Error("failed decryption left a file")
 	}
 }
+
+func TestPGPSetExpiry(t *testing.T) {
+	t.Chdir(t.TempDir())
+	e := openpgp_pqc.NewEngine()
+	a := newPGPKey(t, e, "Alice", 24*time.Hour)
+	b := newPGPKey(t, e, "Bob", 0)
+
+	if _, _, err := PGPSetExpiry(e, a.Dir, []byte("wrong"), time.Hour); err == nil {
+		t.Fatal("wrong passphrase accepted")
+	}
+	u, expires, err := PGPSetExpiry(e, a.Dir, testPass, 400*24*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(u.Updated) != 2 || len(u.Backups) != 2 {
+		t.Fatalf("update %+v", u)
+	}
+	for _, p := range []string{a.PublicPath, a.PrivatePath} {
+		if info := pgpInfo(t, p); !info.Expires.Equal(expires) {
+			t.Errorf("%s expires %v, want %v", p, info.Expires, expires)
+		}
+	}
+	for _, bak := range u.Backups {
+		if info := pgpInfo(t, bak); info.Expires.Equal(expires) {
+			t.Errorf("backup %s has the new expiry", bak)
+		}
+	}
+
+	// A folder whose public key is another key's is left alone.
+	before, _ := os.ReadFile(a.PrivatePath)
+	if err := os.WriteFile(a.PublicPath, mustReadFile(t, b.PublicPath), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := PGPSetExpiry(e, a.Dir, testPass, time.Hour); err == nil {
+		t.Error("mismatched key folder accepted")
+	}
+	if after, _ := os.ReadFile(a.PrivatePath); !bytes.Equal(before, after) {
+		t.Error("the private key file changed after a failure")
+	}
+
+	// A revoked key keeps its revocation.
+	if _, err := PGPApplyRevocation(b.Dir, b.RevocationPath); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := PGPSetExpiry(e, b.Dir, testPass, time.Hour); !errors.Is(err, openpgp_pqc.ErrKeyRevoked) {
+		t.Errorf("revoked key: %v", err)
+	}
+}
+
+func mustReadFile(t *testing.T, path string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(path) // #nosec G304 -- test file
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}

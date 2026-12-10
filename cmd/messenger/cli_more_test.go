@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestPrintable(t *testing.T) {
@@ -174,12 +175,20 @@ func TestCLIPGP(t *testing.T) {
 		mustFail(t, 2, fp, "", run("pgp-certify", "-k", "Ben", "ann.asc")...)
 		mustRun(t, "", run("pgp-certify", "-k", "Ben", "--yes", "ann.asc")...)
 		mustContain(t, mustRun(t, "", "pgp-inspect", "ann.asc"), "certified by Ben")
+		mustFail(t, 2, "--lifetime is required", "", run("pgp-set-expiry", "-k", "Ann")...)
+		mustFail(t, 2, "not a lifetime", "", run("pgp-set-expiry", "-k", "Ann", "--lifetime", "soon")...)
+		_, _, errOut := pqpg(t, "", run("pgp-set-expiry", "-k", "Ann", "--lifetime", "0")...)
+		mustContain(t, errOut, "never expires", "updated Ann_openpgp_keys/private_key.asc", "updated Ann_openpgp_keys/public_key.asc")
+		mustContain(t, mustRun(t, "", "pgp-list-keys"), "no expiry")
+		mustRun(t, "", run("pgp-set-expiry", "-k", "Ann", "--lifetime", "90d")...)
+		mustContain(t, mustRun(t, "", "pgp-inspect", "Ann"), time.Now().Add(90*24*time.Hour).Format(time.DateOnly))
 		mustFail(t, 2, "cannot be undone", "", run("pgp-revoke", "-k", "Ann", "--reason", "retired")...)
 		mustRun(t, "", run("pgp-revoke", "-k", "Ann", "--reason", "retired", "--yes")...)
 		mustContain(t, mustRun(t, "", "pgp-list-keys"), "REVOKED")
 		mustFail(t, 1, "", "x", run("pgp-encrypt", "-k", "Ben", "-r", "Ann")...)
 		mustFail(t, 1, "", "", "pgp-apply-revocation", "Ben", "Open_openpgp_keys/revocation.asc")
 		mustRun(t, "", "pgp-apply-revocation", "Ben", "Ben_openpgp_keys/revocation.asc")
+		mustFail(t, 1, "", "", run("pgp-set-expiry", "-k", "Ben", "--lifetime", "1y")...)
 		for _, f := range []string{"public_key.asc", "private_key.asc"} {
 			mustContain(t, mustRun(t, "", "pgp-inspect", "Ben_openpgp_keys/"+f), "REVOKED")
 		}

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gh4rib/pqpg/internal/app"
 	"github.com/gh4rib/pqpg/internal/crypto"
@@ -199,6 +200,41 @@ func handlePGPRevoke(reader *bufio.Reader, engine *openpgp_pqc.OpenPGPEngine) {
 		return
 	}
 	fmt.Println("[+] Key revoked. Publish the updated public key so others stop using it.")
+}
+
+func handlePGPSetExpiry(reader *bufio.Reader, engine *openpgp_pqc.OpenPGPEngine) {
+	priv, ok := pickPGPKey(reader, pgpRevoke, "\nYOUR key")
+	if !ok {
+		return
+	}
+	if filepath.Base(priv) != app.PGPPrivateFile {
+		fmt.Printf("[-] Choose a key folder (one holding %s and %s).\n", app.PGPPrivateFile, app.PGPPublicFile)
+		return
+	}
+	fmt.Print("Valid for, from now [Enter for 3y; e.g. 1y, 18m, 90d, or 0 for never]: ")
+	lifetime, err := parseLifetime(readInput(reader))
+	if err != nil {
+		fmt.Printf("[-] %v\n", err)
+		return
+	}
+	fmt.Print("Enter the passphrase of your private key: ")
+	pass := readSecret(reader)
+	defer crypto.Wipe(pass)
+	u, expires, err := app.PGPSetExpiry(engine, filepath.Dir(priv), pass, lifetime)
+	printUpdate(u)
+	if err != nil {
+		fmt.Printf("[-] Changing the expiry failed: %v\n", err)
+		return
+	}
+	fmt.Printf("[+] The key now %s. Publish the updated public key so others see it.\n", expiryText(expires))
+}
+
+// expiryText says when a key expires.
+func expiryText(t time.Time) string {
+	if t.IsZero() {
+		return "never expires"
+	}
+	return "expires " + t.Local().Format("2006-01-02 15:04 MST")
 }
 
 func handlePGPApplyRevocation(reader *bufio.Reader, _ *openpgp_pqc.OpenPGPEngine) {
