@@ -116,6 +116,7 @@ pqpg/
 │   ├── falcon/                   # Thin wrapper over github.com/algorand/falcon
 │   ├── oqs/                      # Open Quantum Safe C-FFI bindings (links liboqs/oqs_static_env)
 │   ├── openpgp-pqc/              # OpenPGP engine: RFC 9580 + RFC 9980 via ProtonMail/gopenpgp v3 (testdata: RFC 9980 vectors)
+│   ├── bigtest/                  # Helpers of the large-file tests
 │   ├── spool/                    # Encrypted temporary buffer for unverified output
 │   ├── pqkey/                    # Key format v2 (packets, self-signatures, fingerprint, expiry, revocation),
 │   │                             # signature v3, message format v4 (PKESK, encrypted data, vault key packets), key protection v2
@@ -128,6 +129,7 @@ pqpg/
 │   ├── ramdir/                   # RAM workspaces on tmpfs (refuses to run without it)
 │   └── packet/
 │       ├── message.go            # Encrypted, signed messages and personal vaults (seal/open, replay cache, spool)
+├── Makefile                      # Build and local checks (`make` lists them)
 ├── liboqs/                       # liboqs 0.16.0 source tree
 │   └── oqs_static_env/           # Prebuilt static liboqs.a (linux/amd64) + headers
 ├── go.mod                        # All third-party Go libraries (hpqc, lms-go, go-xmssmt, deoxysii, ...)
@@ -221,6 +223,21 @@ Run it with `./pqpg-linux-amd64`, or install it as `pqpg`:
 ```bash
 install -Dm755 pqpg-linux-amd64 ~/.local/bin/pqpg
 ```
+
+### Building and testing with make
+
+`make` lists every target. The main ones:
+
+```bash
+make build          # build pqpg-linux-amd64
+make test           # quick tests
+make check          # gofmt, vet, staticcheck and the race detector
+make fuzz           # fuzz every parser, 15 s each
+make test-suites    # random suites that use every algorithm once
+make test-big       # 1 GiB files through every engine and the command line
+```
+
+`make test-big` writes to `/var/tmp` and needs about 6 GiB free there: `BIG_TMP=/path` uses another disk, and `BIG_MIB=100` a smaller file.
 
 ---
 
