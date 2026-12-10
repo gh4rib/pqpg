@@ -37,6 +37,9 @@ type menu struct {
 	sections []menuSection
 	backKey  string // leaves the menu
 	back     string // label of backKey
+	// rebuild, if set, makes the menu again each time it is shown, for
+	// labels that change (such as the number of local keys).
+	rebuild func() menu
 }
 
 const menuWidth = 79
@@ -89,6 +92,9 @@ func (m menu) find(key string) (menuItem, bool) {
 // unavailable item prints its reason and runs nothing.
 func runMenu(reader *bufio.Reader, m menu) {
 	for {
+		if m.rebuild != nil {
+			m = m.rebuild()
+		}
 		m.render(os.Stdout)
 		fmt.Print("Select an option: ")
 		key := readInput(reader)

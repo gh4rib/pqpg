@@ -308,6 +308,15 @@ func TestCoreFlows(t *testing.T) {
 		out = runFlow(t, handleImportContact, lines("keys_Bob/private", testPass, "keys_Dan/public"))
 		mustContain(t, out, "1 revocation(s) of this key recorded", "cannot be used for new messages: the key is revoked")
 
+		// Sending lists Dan as unavailable and refuses him before asking
+		// for a file.
+		out = runFlow(t, handleStatelessSend, lines("keys_Bob/private", testPass, "0", "keys_Dan/public"))
+		mustContain(t, out, ") Dan <dan@example.invalid>  [unavailable: revoked: superseded by another key]",
+			"Dan <dan@example.invalid> cannot be used here: the key is revoked")
+		if strings.Contains(out, "Enter path to the file") {
+			t.Error("asked for a file after a revoked recipient")
+		}
+
 		// A revocation certificate revokes a copy of the key, and only its own key.
 		writeFile(t, "alice.asc", mustRead(t, "keys_Alice/public/public_key.asc"))
 		out = runFlow(t, handleApplyRevocation, lines("alice.asc", "keys_Dan/private/revocation.asc"))

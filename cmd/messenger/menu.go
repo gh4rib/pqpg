@@ -44,6 +44,7 @@ func mainMenu() menu {
 			}},
 		},
 		backKey: "99", back: "Exit",
+		rebuild: mainMenu,
 	}
 }
 

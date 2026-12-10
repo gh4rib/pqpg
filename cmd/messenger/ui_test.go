@@ -138,3 +138,16 @@ func TestSuiteBrowser(t *testing.T) {
 		t.Fatalf("chose %d, want %d", got.ID, core.ID)
 	}
 }
+
+// TestMenuRebuild: a menu with rebuild is made again each time it is
+// shown, so labels such as the number of local keys stay current.
+func TestMenuRebuild(t *testing.T) {
+	n := 0
+	var build func() menu
+	build = func() menu {
+		n++
+		return menu{title: fmt.Sprintf("SHOWN %d", n), backKey: "99", back: "Back", rebuild: build}
+	}
+	out := runFlow(t, func(r *bufio.Reader) { runMenu(r, build()) }, lines("42", "99"))
+	mustContain(t, out, "SHOWN 2", "SHOWN 3")
+}

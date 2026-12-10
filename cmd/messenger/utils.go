@@ -7,6 +7,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gh4rib/pqpg/internal/app"
 	"github.com/gh4rib/pqpg/internal/crypto"
@@ -73,21 +74,36 @@ func unlockIdentity(reader *bufio.Reader, use keyUse) (*app.Session, bool) {
 }
 
 // selectContact lets the user pick a contact from the address book, or
-// enter the path of a public folder.
+// enter the path of a public folder. Contacts whose key is revoked or
+// expired are listed as unavailable and refused, before anything else is
+// asked.
 func selectContact(reader *bufio.Reader, s *app.Session, role string) (*identity.Profile, error) {
 	contacts, hidden, err := s.Contacts()
 	if hidden != nil {
 		fmt.Printf("[!] WARNING: %v. They are hidden; re-import those contacts from a trusted copy.\n", hidden)
 	}
+	usable := func(p *identity.Profile, err error) (*identity.Profile, error) {
+		if err != nil {
+			return nil, err
+		}
+		if why := p.Info.UsableNow(time.Now()); why != nil {
+			return nil, fmt.Errorf("%s cannot be used here: %w", p.UserID(), why)
+		}
+		return p, nil
+	}
 	if err != nil || len(contacts) == 0 {
 		fmt.Println("[-] Address book is empty.")
 		fmt.Printf("Enter path to %s'S public folder manually (e.g., ./keys_bob/public): ", role)
-		return app.LoadProfile(readInput(reader))
+		return usable(app.LoadProfile(readInput(reader)))
 	}
 
 	fmt.Println("\n--- ADDRESS BOOK ---")
 	for i, c := range contacts {
-		fmt.Printf(" %d) %s <%s>\n", i+1, c.Name, c.Email)
+		mark := ""
+		if why := identityStatus(&c, time.Now()); why != "" {
+			mark = "  [unavailable: " + why + "]"
+		}
+		fmt.Printf(" %d) %s <%s>%s\n", i+1, c.Name, c.Email, mark)
 	}
 	fmt.Println(" 0) Enter path manually")
 	fmt.Printf("Select %s [0-%d]: ", role, len(contacts))
@@ -98,9 +114,9 @@ func selectContact(reader *bufio.Reader, s *app.Session, role string) (*identity
 	}
 	if choice == 0 {
 		fmt.Printf("Enter path to %s'S public folder manually: ", role)
-		return app.LoadProfile(readInput(reader))
+		return usable(app.LoadProfile(readInput(reader)))
 	}
-	return &contacts[choice-1], nil
+	return usable(&contacts[choice-1], nil)
 }
 
 // resolveInputPath asks for a path. A directory is bundled into a .tar.gz
