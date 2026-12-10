@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/gh4rib/pqpg/internal/identity"
 	"github.com/gh4rib/pqpg/internal/pqkey"
@@ -31,6 +32,37 @@ func RevokeIdentity(dir string, passphrase []byte, reason pqkey.RevocationReason
 	if err != nil {
 		return KeyUpdate{}, err
 	}
+	return writeIdentityKey(privDir, pubDir, k)
+}
+
+// SetIdentityExpiry gives the identity in the folder dir (keys_<name>) a
+// new expiry: valid for lifetime from now, or for ever if lifetime is 0. It
+// signs with the identity's private key (an expired key can be renewed, a
+// revoked one cannot) and writes the key to private/public_key.asc and
+// public/public_key.asc (each replaced atomically, the old one kept as a
+// backup). A stateful key spends one one-time index; acceptMissingCanary is
+// as in SignStateful. It returns the new expiry (zero: never).
+func SetIdentityExpiry(dir string, passphrase []byte, lifetime time.Duration, acceptMissingCanary bool) (KeyUpdate, time.Time, error) {
+	privDir, pubDir := filepath.Join(dir, "private"), filepath.Join(dir, "public")
+	for _, p := range []string{filepath.Join(privDir, identity.PublicKeyFile), filepath.Join(pubDir, identity.PublicKeyFile)} {
+		if _, err := os.Lstat(p); err != nil {
+			return KeyUpdate{}, time.Time{}, err
+		}
+	}
+	stateDir, err := StateDir()
+	if err != nil {
+		return KeyUpdate{}, time.Time{}, err
+	}
+	k, expires, err := identity.SetExpiry(privDir, string(passphrase), identity.SignOptions{StateDir: stateDir, AcceptMissingCanary: acceptMissingCanary}, lifetime)
+	if err != nil {
+		return KeyUpdate{}, time.Time{}, err
+	}
+	u, err := writeIdentityKey(privDir, pubDir, k)
+	return u, expires, err
+}
+
+// writeIdentityKey replaces both copies of an identity's public key.
+func writeIdentityKey(privDir, pubDir string, k *pqkey.Key) (KeyUpdate, error) {
 	armored, err := pqkey.Armor(k.Encode())
 	if err != nil {
 		return KeyUpdate{}, err

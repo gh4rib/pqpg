@@ -43,6 +43,7 @@ var commands = []command{
 	{"gen-key", "--name NAME --email EMAIL [--comment C] [--suite ID] [--lifetime 3y] [--dir DIR]", "generate an identity in DIR/keys_<name>", cmdGenKey},
 	{"list-keys", "[--dir DIR]", "list the identities (keys_* folders) in DIR", cmdListKeys},
 	{"export", "[-k ID]", "print an identity's public key", cmdExport},
+	{"set-expiry", "[-k ID] --lifetime 2y|0 [--accept-missing-canary]", "give your identity a new expiry, counted from now (0: never)", cmdSetExpiry},
 	{"inspect", "KEY", "show a public key (file or folder) with its expiry and revocations", cmdInspect},
 	{"import", "[-k ID] KEY", "add a public key to your address book", cmdImport},
 	{"contacts", "[-k ID]", "list your address book", cmdContacts},

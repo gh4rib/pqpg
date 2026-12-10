@@ -133,3 +133,89 @@ func TestRevokeStatefulReservesIndex(t *testing.T) {
 		}
 	}
 }
+
+func TestSetExpiry(t *testing.T) {
+	// An expired key is renewed, and then signs again.
+	privDir, stateDir := newIdentity(t, "ML-DSA-65", time.Now().Add(-48*time.Hour), 24*time.Hour)
+	opts := SignOptions{StateDir: stateDir}
+	if _, _, err := SetExpiry(privDir, "wrong", opts, time.Hour); err == nil {
+		t.Fatal("wrong passphrase accepted")
+	}
+	k, expires, err := SetExpiry(privDir, testPass, opts, 365*24*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := ProfileFromKey(k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !p.Info.Expires.Equal(expires) || time.Until(expires) < 364*24*time.Hour {
+		t.Fatalf("expires %v, reported %v", p.Info.Expires, expires)
+	}
+	armored, _ := p.Armored()
+	if err := os.WriteFile(filepath.Join(privDir, PublicKeyFile), armored, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := Sign(privDir, testPass, opts, []byte("m")); err != nil {
+		t.Fatalf("the renewed key does not sign: %v", err)
+	}
+	// Never expires.
+	k, expires, err = SetExpiry(privDir, testPass, opts, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := ProfileFromKey(k); !p.Info.Expires.IsZero() || !expires.IsZero() {
+		t.Errorf("expires %v", p.Info.Expires)
+	}
+	for _, bad := range []time.Duration{-time.Second, time.Millisecond, pqkey.MaxLifetime + time.Second} {
+		if _, _, err := SetExpiry(privDir, testPass, opts, bad); err == nil {
+			t.Errorf("lifetime %v accepted", bad)
+		}
+	}
+
+	// A revoked key stays revoked.
+	rk, err := Revoke(privDir, testPass, opts, pqkey.ReasonRetired, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rp, _ := ProfileFromKey(rk)
+	armored, _ = rp.Armored()
+	if err := os.WriteFile(filepath.Join(privDir, PublicKeyFile), armored, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := SetExpiry(privDir, testPass, opts, time.Hour); !errors.Is(err, pqkey.ErrRevoked) {
+		t.Errorf("revoked key: %v", err)
+	}
+}
+
+// TestSetExpiryStatefulReservesIndex: a stateful key spends exactly one
+// one-time index, reserved before the signature exists.
+func TestSetExpiryStatefulReservesIndex(t *testing.T) {
+	privDir, stateDir := newIdentity(t, "LMS_H5_W4", time.Time{}, 24*time.Hour)
+	counter := func() uint64 {
+		kr, err := LoadKeyring(privDir, testPass)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s, _ := crypto.NewRegistry().GetStatefulDSA(kr.Profile.DSASuite)
+		c, err := s.ExtractCounter(kr.DSAPrivKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	start := counter()
+	k, _, err := SetExpiry(privDir, testPass, SignOptions{StateDir: stateDir}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := counter(); got != start+1 {
+		t.Fatalf("counter %d, want %d", got, start+1)
+	}
+	fp := k.Primary.Fingerprint().String()
+	for _, path := range CanaryPaths(privDir, stateDir, fp) {
+		if data, err := readCanary(path, testPass); err != nil || data[fp] != start+1 {
+			t.Errorf("%s: %v, %v", path, data, err)
+		}
+	}
+}

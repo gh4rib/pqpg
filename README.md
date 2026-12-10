@@ -229,11 +229,11 @@ Launch the interactive engine by running `./pqpg` in your terminal. The first me
 * **3: OpenPGP engine:** standard OpenPGP v6 with RFC 9980 post-quantum keys (see *OpenPGP engine* below).
 * **4: Browse all suites** of both native engines, and **5: the cryptographic encyclopedia**.
 
-Menus are built from tables: an option that cannot run here is still listed, marked `[unavailable: reason]` (for example, every operation that unpacks a private key needs a tmpfs directory). An operation has the same number in the Core and OQS menus: 1 generate an identity, 2 list identities, 3 inspect a public key, 4 browse the engine's suites, 5 import a contact, 6 revoke your identity, 7 apply a revocation certificate, 8/9 send/receive, 10/11 personal vault, 12/13 detached signatures, 14/15 stateful signatures, 16/17 steganography, 98 liboqs diagnostics (OQS only).
+Menus are built from tables: an option that cannot run here is still listed, marked `[unavailable: reason]` (for example, every operation that unpacks a private key needs a tmpfs directory). An operation has the same number in the Core and OQS menus: 1 generate an identity, 2 list identities, 3 inspect a public key, 4 change your identity's expiry, 5 browse the engine's suites, 6 import a contact, 7 revoke your identity, 8 apply a revocation certificate, 9/10 send/receive, 11/12 personal vault, 13/14 detached signatures, 15/16 stateful signatures, 17/18 steganography, 98 liboqs diagnostics (OQS only).
 
 **Picking keys:** whenever an operation needs your key or a signer's key, PQPG lists the identities in the `keys_*` folders of the current directory; type a number, or a path to a key folder elsewhere. Keys that cannot do the operation are marked with the reason (a LMS/XMSS key cannot send files, a stateless key cannot make stateful signatures, a revoked or expired key signs and encrypts nothing new). A revoked or expired key can still be picked to decrypt, to unlock a vault, or to verify a signature it made.
 
-**Browsing suites:** the suite browser (engine option 4, main option 4, and the suite choice when generating an identity) opens with the groups and their sizes, then filters with `/` followed by words, all of which must match:
+**Browsing suites:** the suite browser (engine option 5, main option 4, and the suite choice when generating an identity) opens with the groups and their sizes, then filters with `/` followed by words, all of which must match:
 
 * `/ml-kem-1024 sha3`: words match the KEM, signature, AEAD and hash names, the group and the profile name.
 * `/cat=5`: the NIST category of the suite's weaker half (KEM or signature).
@@ -277,6 +277,7 @@ pqpg sign -k Alice release.tar.gz                     # writes release.tar.gz.pq
 pqpg verify --signer alice.asc release.tar.gz.pqc_sig
 pqpg vault-lock notes.txt && pqpg vault-unlock -o notes.txt notes.txt.pq_vault
 pqpg list-keys; pqpg inspect bob.asc; pqpg contacts
+pqpg set-expiry -k Alice --lifetime 2y               # valid for two more years (0: never)
 pqpg revoke -k Alice --reason retired --yes           # or: apply-revocation KEY CERTIFICATE
 pqpg stego-hide report.pdf.asc photo.png              # writes photo_stego.png
 pqpg stego-extract -o report.pdf.asc photo_stego.png
@@ -311,14 +312,15 @@ Generate a cryptographic profile from a suite (see [Algorithm and Suite IDs](#al
 
 `keys_<name>/` holds `public/public_key.asc` (share this), and in `private/` the encrypted `private_key.asc`, a copy of the public key, and `revocation.asc`. The public key follows OpenPGP's structure: a signing primary key, a direct-key self-signature (expiry and algorithm preferences), one user ID with its certification, and an encryption subkey with its binding signature. PQPG verifies every self-signature whenever it loads a key, and refuses the whole key if one fails. The fingerprint is SHA-256 over a label and the primary key alone, shown as 16 groups of 4 hex digits; compare it with its owner over another channel before importing a contact.
 
-* **Expiry:** a key whose lifetime has passed is refused for new messages, vaults and signatures. Signatures made before it expired still verify.
-* **Revocation (option 6):** revoke your identity with a reason and a short text, confirmed by typing `REVOKE`. As in OpenPGP, *superseded* and *retired* are soft: signatures made before the revocation stay valid. *Compromised* and *no reason given* are hard: every signature of the key becomes invalid, whenever it was made. Revoking a LMS/XMSS key uses one of its one-time indexes (reserve-then-sign). PQPG writes the revoked key to both copies of `public_key.asc`, keeping the old file as a `.bak`; give the updated public key to your contacts.
-* **Revocation certificate (option 7):** `revocation.asc` is a hard revocation made when the identity was generated. Apply it to your identity folder if the private key or its passphrase is lost, or to a contact's key file when they send you theirs. Only revocations made by the key itself are accepted. Keep a copy somewhere safe and separate: anyone holding it can revoke your key.
-* **Contacts:** importing a key that your address book already holds adds its new revocations and never drops one, so importing an older copy of a revoked key leaves it revoked. A different key with the same fingerprint is refused.
+* **Expiry:** chosen when the identity is generated (default 3 years). A key whose lifetime has passed is refused for new messages, vaults and signatures. Signatures made before it expired still verify.
+* **Change the expiry (option 4, `pqpg set-expiry`):** the identity stays valid for a new lifetime counted from now (`2y`, `90d`, `0` for never), also after it has expired; a revoked identity stays revoked. Your private key signs a new direct-key self-signature, which takes precedence over the older ones as in OpenPGP; an LMS/XMSS key spends one one-time index on it. Both copies of the public key are updated (the old ones kept as backups). Give the updated `public/public_key.asc` to your contacts: importing it again updates the expiry in their address book, and importing an older copy never undoes it.
+* **Revocation (option 7):** revoke your identity with a reason and a short text, confirmed by typing `REVOKE`. As in OpenPGP, *superseded* and *retired* are soft: signatures made before the revocation stay valid. *Compromised* and *no reason given* are hard: every signature of the key becomes invalid, whenever it was made. Revoking a LMS/XMSS key uses one of its one-time indexes (reserve-then-sign). PQPG writes the revoked key to both copies of `public_key.asc`, keeping the old file as a `.bak`; give the updated public key to your contacts.
+* **Revocation certificate (option 8):** `revocation.asc` is a hard revocation made when the identity was generated. Apply it to your identity folder if the private key or its passphrase is lost, or to a contact's key file when they send you theirs. Only revocations made by the key itself are accepted. Keep a copy somewhere safe and separate: anyone holding it can revoke your key.
+* **Contacts:** importing a key that your address book already holds adds its new revocations and expiry changes and never drops one, so importing an older copy of a revoked key leaves it revoked. A different key with the same fingerprint is refused.
 * Your own revoked or expired key still decrypts files sent to it and unlocks your vaults.
 * Messages and detached signatures sign their creation time, and PQPG checks the signer's key at that time. A signature dated more than 10 minutes in the future, or before its key was created, is refused.
 
-#### 2. Encrypted & Signed File Transfer (Options 8 and 9)
+#### 2. Encrypted & Signed File Transfer (Options 9 and 10)
 
 Encrypt a file or a whole directory (bundled into a `.tar.gz` first) for a contact from your address book, and sign it. PQPG verifies each contact's key whenever it imports or loads one. Compare a contact's fingerprint with them over another channel before importing it. Each file is a one-shot message (format v4): a fresh session key is encapsulated to the recipient's KEM subkey, and the message uses the recipient's preferred AEAD (AES-256-GCM, which every key implicitly accepts, when several recipients share no preference). The signature is inside the encryption, so only the recipient learns who sent the file; the recipient's subkey fingerprint is visible, as in OpenPGP. The signature names the intended recipients, so a recipient cannot re-encrypt your signed file to someone else as if you had sent it to them.
 

@@ -77,6 +77,47 @@ func handleInspectKey(reader *bufio.Reader) {
 	fmt.Println("[*] Compare the fingerprint with its owner (in person or over a channel you trust) before you rely on the key.")
 }
 
+// handleSetExpiry gives a local identity a new expiry.
+func handleSetExpiry(reader *bufio.Reader) {
+	fmt.Println("\nIdentity whose expiry to change (its private key signs the change):")
+	priv, ok := pickKeyFolder(reader, useAny, "private", "YOUR")
+	if !ok {
+		return
+	}
+	dir := filepath.Dir(filepath.Clean(priv))
+	if filepath.Base(filepath.Clean(priv)) != "private" {
+		fmt.Println("[-] Choose an identity's private folder (keys_<name>/private).")
+		return
+	}
+	fmt.Print("Valid for, from now [Enter for 3y; e.g. 1y, 18m, 90d, or 0 for never]: ")
+	lifetime, err := parseLifetime(readInput(reader))
+	if err != nil {
+		fmt.Printf("[-] %v\n", err)
+		return
+	}
+	fmt.Print("Enter the passphrase of your private key: ")
+	pass := readSecret(reader)
+	defer crypto.Wipe(pass)
+
+	u, expires, err := app.SetIdentityExpiry(dir, pass, lifetime, false)
+	if errors.Is(err, identity.ErrCanaryMissing) {
+		fmt.Println("\n[!] This stateful key has already signed, but no anti-rollback record exists for it.")
+		fmt.Println("    Changing the expiry signs once more. Continue ONLY if this is the newest copy of the key.")
+		fmt.Print("    Type ACCEPT to record the key's current counter as the baseline: ")
+		if readInput(reader) != "ACCEPT" {
+			fmt.Println("[-] Aborted. Nothing was signed.")
+			return
+		}
+		u, expires, err = app.SetIdentityExpiry(dir, pass, lifetime, true)
+	}
+	printUpdate(u)
+	if err != nil {
+		fmt.Printf("[-] Changing the expiry failed: %v\n", err)
+		return
+	}
+	fmt.Printf("[+] The identity now %s. Give the updated public key (public/public_key.asc) to your contacts.\n", expiryText(expires))
+}
+
 // revocationReasons are offered in this order when revoking.
 var revocationReasons = []pqkey.RevocationReason{pqkey.ReasonCompromised, pqkey.ReasonSuperseded, pqkey.ReasonRetired, pqkey.ReasonNone}
 

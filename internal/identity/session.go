@@ -164,6 +164,7 @@ func (s *SessionStore) ImportContact(prof *Profile) (stored *Profile, added int,
 			if have, haveProf := openContact(gcm, v); haveProf != nil {
 				merged := *have
 				merged.Revocations = append([]*pqkey.Signature(nil), have.Revocations...)
+				merged.DirectSigs = append([]*pqkey.Signature(nil), have.DirectSigs...)
 				n, err := merged.Merge(prof.Key)
 				if err != nil {
 					return fmt.Errorf("%w (%s): %w", ErrContactConflict, prof.Fingerprint, err)

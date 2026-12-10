@@ -516,6 +516,72 @@ func (k *Key) NewRevocation(reason RevocationReason, text string, at time.Time, 
 	return s, nil
 }
 
+// Errors of SetExpiry.
+var (
+	ErrNotNewer    = errors.New("a new self-signature must be later than the key's current one")
+	ErrBadExpiry   = errors.New("the new expiry must be after the signing time and within the format's range")
+	ErrNoDirectSig = errors.New("the key has no direct-key signature")
+)
+
+// newestDirect returns the direct-key signature that decides the key's
+// expiry and preferences: the newest (see Verify).
+func (k *Key) newestDirect() *Signature {
+	var newest *Signature
+	for _, s := range k.DirectSigs {
+		if newest == nil || s.Created.After(newest.Created) {
+			newest = s
+		}
+	}
+	return newest
+}
+
+// LatestSelfSignature returns the creation time of the newest direct-key
+// signature, which SetExpiry must be later than.
+func (k *Key) LatestSelfSignature() time.Time {
+	if s := k.newestDirect(); s != nil {
+		return s.Created
+	}
+	return time.Time{}
+}
+
+// SetExpiry gives k a new expiry by adding a direct-key signature made at
+// at with sign, the primary key's signer: the key expires at expires, or
+// never if expires is zero. As in OpenPGP (RFC 9580 section 5.2.3.13), the
+// newest direct-key signature decides, so at must be later than the
+// current one (whole seconds). The new signature repeats the current one's
+// preferences, has a fresh salt, and is checked before it is added. It
+// does not look at revocations: the caller refuses revoked keys. sign is
+// called once.
+func (k *Key) SetExpiry(expires, at time.Time, sign SignFunc) (*Signature, error) {
+	cur := k.newestDirect()
+	if cur == nil {
+		return nil, ErrNoDirectSig
+	}
+	at = at.Truncate(time.Second)
+	if at.Unix() <= cur.Created.Unix() || at.Before(k.Primary.Created) {
+		return nil, ErrNotNewer
+	}
+	var lifetime time.Duration
+	if !expires.IsZero() {
+		lifetime = expires.Truncate(time.Second).Sub(k.Primary.Created)
+		if !expires.After(at) || lifetime < time.Second || lifetime > MaxLifetime {
+			return nil, ErrBadExpiry
+		}
+	}
+	s, err := newSignature(sigTemplate{
+		typ: SigDirectKey, lifetime: uint32(lifetime / time.Second), flags: FlagCertify | FlagSign, // #nosec G115 -- checked against MaxLifetime
+		prefAEAD: slices.Clone(cur.PrefAEAD), prefHash: slices.Clone(cur.PrefHash), prefCompress: slices.Clone(cur.PrefCompress),
+	}, at, k.Primary, "", nil, sign)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.verify(k.Primary, "", nil); err != nil {
+		return nil, fmt.Errorf("the signer is not this key's: %w", err)
+	}
+	k.DirectSigs = append(k.DirectSigs, s)
+	return s, nil
+}
+
 // RevocationCertificate returns the primary key followed by the revocation
 // signature sig: what ApplyRevocationCertificate takes.
 func (k *Key) RevocationCertificate(sig *Signature) []byte {
@@ -567,9 +633,11 @@ func (k *Key) ApplyRevocationCertificate(cert []byte) (int, error) {
 }
 
 // Merge adds to k the revocations of other, a newer copy of the same key
-// (e.g. a contact re-imported after it was revoked). Both must verify, and
-// their primary key, user ID and subkey must be identical; only new
-// revocations are taken from other.
+// (e.g. a contact re-imported after it was revoked or given a new expiry),
+// and its new direct-key signatures. Both must verify, and their primary
+// key, user ID and subkey must be identical; only new revocations and
+// direct-key signatures are taken from other. It returns the number of
+// revocations added.
 func (k *Key) Merge(other *Key) (added int, err error) {
 	if k.Primary.Fingerprint() != other.Primary.Fingerprint() || k.UserID != other.UserID ||
 		!bytes.Equal(k.Subkey.body(), other.Subkey.body()) {
@@ -582,6 +650,14 @@ func (k *Key) Merge(other *Key) (added int, err error) {
 		if !slices.ContainsFunc(k.Revocations, func(have *Signature) bool { return bytes.Equal(have.body(), s.body()) }) {
 			k.Revocations = append(k.Revocations, s)
 			added++
+		}
+	}
+	// New direct-key signatures carry a new expiry. Every one verified
+	// above, so only the key's owner can have made it, and the newest
+	// decides: an older copy of the key changes nothing.
+	for _, s := range other.DirectSigs {
+		if !slices.ContainsFunc(k.DirectSigs, func(have *Signature) bool { return bytes.Equal(have.body(), s.body()) }) {
+			k.DirectSigs = append(k.DirectSigs, s)
 		}
 	}
 	return added, nil

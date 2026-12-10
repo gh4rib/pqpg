@@ -26,6 +26,14 @@ func TestCLIRevoke(t *testing.T) {
 	for _, n := range []string{"Alice", "Bob"} {
 		mustRun(t, "", run("gen-key", "--name", n, "--email", strings.ToLower(n)+"@example.invalid")...)
 	}
+	mustFail(t, 2, "--lifetime is required", "", run("set-expiry", "-k", "Alice")...)
+	mustFail(t, 2, "not a lifetime", "", run("set-expiry", "-k", "Alice", "--lifetime", "soon")...)
+	_, _, errOut := pqpg(t, "", run("set-expiry", "-k", "Alice", "--lifetime", "90d")...)
+	mustContain(t, errOut, "the identity now expires "+time.Now().Add(90*24*time.Hour).Format(time.DateOnly),
+		"updated keys_Alice/private/public_key.asc", "updated keys_Alice/public/public_key.asc")
+	mustContain(t, mustRun(t, "", "inspect", "keys_Alice"), time.Now().Add(90*24*time.Hour).Format(time.DateOnly))
+	_, _, errOut = pqpg(t, "", run("set-expiry", "-k", "Alice", "--lifetime", "0")...)
+	mustContain(t, errOut, "the identity now never expires")
 	mustFail(t, 2, "--reason must be", "", run("revoke", "-k", "Alice", "--yes")...)
 	mustFail(t, 2, "cannot be undone", "", run("revoke", "-k", "Alice", "--reason", "retired")...)
 	if strings.Contains(mustRun(t, "", "list-keys"), "revoked") {
@@ -34,6 +42,7 @@ func TestCLIRevoke(t *testing.T) {
 	mustRun(t, "", run("revoke", "-k", "Alice", "--reason", "retired", "--text", "bye", "--yes")...)
 	mustContain(t, mustRun(t, "", "inspect", "keys_Alice"), "Status:      revoked", `"bye"`)
 	mustFail(t, 1, "revoked", "x", run("encrypt", "-k", "Bob", "-r", "keys_Alice/public/public_key.asc")...)
+	mustFail(t, 1, "revoked", "", run("set-expiry", "-k", "Alice", "--lifetime", "1y")...)
 
 	// Bob's stored certificate revokes his key, not Alice's.
 	cert := "keys_Bob/private/revocation.asc"

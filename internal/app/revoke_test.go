@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/gh4rib/pqpg/internal/identity"
 	"github.com/gh4rib/pqpg/internal/pqkey"
@@ -115,5 +116,50 @@ func TestApplyRevocationToIdentityFolder(t *testing.T) {
 		if p, err := InspectKey(filepath.Join(alice, d)); err != nil || !p.Info.RevokedNow() {
 			t.Errorf("%s copy not revoked: %v", d, err)
 		}
+	}
+}
+
+// TestSetIdentityExpiry: both copies of the key get the new expiry, and a
+// contact who imports the updated key sees it.
+func TestSetIdentityExpiry(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	alice := generateIn(t, dir, "Alice")
+	bob := generateIn(t, dir, "Bob")
+	bs, err := Unlock(filepath.Join(bob, "private"), testPass)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer bs.Close()
+	if _, _, err := bs.ImportContact(filepath.Join(alice, "public")); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, _, err := SetIdentityExpiry(alice, []byte("wrong"), time.Hour, false); err == nil {
+		t.Fatal("wrong passphrase accepted")
+	}
+	u, expires, err := SetIdentityExpiry(alice, testPass, 90*24*time.Hour, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(u.Updated) != 2 || len(u.Backups) != 2 {
+		t.Fatalf("update %+v", u)
+	}
+	for _, d := range []string{"private", "public"} {
+		p, err := identity.LoadProfile(filepath.Join(alice, d))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !p.Info.Expires.Equal(expires) || expires.IsZero() {
+			t.Errorf("%s key expires %v, want %v", d, p.Info.Expires, expires)
+		}
+	}
+
+	stored, _, err := bs.ImportContact(filepath.Join(alice, "public"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !stored.Info.Expires.Equal(expires) {
+		t.Errorf("Bob's copy expires %v, want %v", stored.Info.Expires, expires)
 	}
 }

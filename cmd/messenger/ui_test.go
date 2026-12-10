@@ -37,10 +37,10 @@ func TestEngineMenusShareNumbers(t *testing.T) {
 			}
 		}
 	}
-	// The operations are numbered 1-17 without gaps in both menus.
+	// The operations are numbered 1-18 without gaps in both menus.
 	for _, m := range []menu{core, oqs} {
-		for i := 1; i <= 18; i++ {
-			if _, ok := m.find(strconv.Itoa(i)); ok != (i <= 17) {
+		for i := 1; i <= 19; i++ {
+			if _, ok := m.find(strconv.Itoa(i)); ok != (i <= 18) {
 				t.Errorf("%s: option %d present = %v", m.title, i, ok)
 			}
 		}

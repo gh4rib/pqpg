@@ -272,6 +272,19 @@ func TestCoreFlows(t *testing.T) {
 		out = runFlow(t, handleImportContact, lines("keys_Bob/private", testPass, "keys_Dan/public"))
 		mustContain(t, out, "Dan has been securely added")
 
+		// A new expiry, then never; both copies of the key change.
+		out = runFlow(t, handleSetExpiry, lines("keys_Dan/private", "soon"))
+		mustContain(t, out, "is not a lifetime")
+		out = runFlow(t, handleSetExpiry, lines("keys_Dan/private", "2y", "wrong"))
+		mustContain(t, out, "[-] Changing the expiry failed")
+		out = runFlow(t, handleSetExpiry, lines("keys_Dan/private", "2y", testPass))
+		mustContain(t, out, "Updated keys_Dan/private/public_key.asc", "Updated keys_Dan/public/public_key.asc",
+			"The identity now expires "+time.Now().Add(2*365*24*time.Hour).Format(time.DateOnly))
+		out = runFlow(t, handleInspectKey, lines("keys_Dan/public"))
+		mustContain(t, out, "Expires:     "+time.Now().Add(2*365*24*time.Hour).Format(time.DateOnly))
+		out = runFlow(t, handleSetExpiry, lines("keys_Dan/private", "0", testPass))
+		mustContain(t, out, "The identity now never expires")
+
 		// Revoking needs the typed confirmation.
 		out = runFlow(t, handleRevokeIdentity, lines("keys_Dan/private", "2", "", "no"))
 		mustContain(t, out, "[-] Cancelled.")

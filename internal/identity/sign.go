@@ -27,6 +27,8 @@ type SignOptions struct {
 
 	// revoking lets a revoked or expired key sign: only revocations do.
 	revoking bool
+	// renewing lets an expired key sign a new expiry for itself.
+	renewing bool
 }
 
 func (o SignOptions) now() time.Time {
@@ -61,7 +63,7 @@ func Sign(privDir, passphrase string, opts SignOptions, message []byte) (sig []b
 	defer func() { crypto.Wipe(kr.KEMPrivKey); crypto.Wipe(kr.DSAPrivKey) }()
 	prof = &kr.Profile
 	if !opts.revoking {
-		if err := prof.Info.UsableNow(opts.now()); err != nil {
+		if err := prof.Info.UsableNow(opts.now()); err != nil && !(opts.renewing && errors.Is(err, pqkey.ErrExpired)) {
 			return nil, nil, fmt.Errorf("your key %s cannot sign: %w", prof.Fingerprint, err)
 		}
 	}
@@ -147,4 +149,72 @@ func Revoke(privDir, passphrase string, opts SignOptions, reason pqkey.Revocatio
 		return nil, err
 	}
 	return &k, nil
+}
+
+// SetExpiry gives the identity in privDir a new expiry: valid for lifetime
+// from now, or for ever if lifetime is 0. It signs a new direct-key
+// self-signature through Sign (an expired key may renew itself; a revoked
+// one may not, pqkey.ErrRevoked) and returns the identity's key with it
+// added, and the new expiry. A stateful key spends one one-time index. The
+// caller must write the key to the identity's public_key.asc files.
+func SetExpiry(privDir, passphrase string, opts SignOptions, lifetime time.Duration) (*pqkey.Key, time.Time, error) {
+	if lifetime < 0 || lifetime > pqkey.MaxLifetime || (lifetime > 0 && lifetime < time.Second) {
+		return nil, time.Time{}, fmt.Errorf("key lifetime %v out of range", lifetime)
+	}
+	prof, err := LoadProfile(privDir)
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	if prof.Info.RevokedNow() {
+		return nil, time.Time{}, fmt.Errorf("your key %s: %w; a new expiry cannot bring it back", prof.Fingerprint, pqkey.ErrRevoked)
+	}
+	at, err := afterSecond(opts.Now, prof.Key.LatestSelfSignature())
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	opts.Now, opts.renewing = at, true
+	var expires time.Time
+	if lifetime > 0 {
+		expires = at.Add(lifetime).Truncate(time.Second)
+	}
+	k := *prof.Key
+	k.DirectSigs = append([]*pqkey.Signature(nil), prof.Key.DirectSigs...)
+	if _, err := k.SetExpiry(expires, at, func(m []byte) ([]byte, error) {
+		sig, signer, err := Sign(privDir, passphrase, opts, m)
+		if err == nil && signer.Fingerprint != prof.Fingerprint {
+			return nil, errors.New("the private key does not belong to this identity's public key")
+		}
+		return sig, err
+	}); err != nil {
+		return nil, time.Time{}, err
+	}
+	p, err := ProfileFromKey(&k)
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	if !p.Info.Expires.Equal(expires) {
+		return nil, time.Time{}, errors.New("internal error: the new self-signature is not the one in effect")
+	}
+	return &k, expires, nil
+}
+
+// afterSecond returns now, or the current time if now is zero, checking
+// that it falls in a later second than last: signature times count whole
+// seconds, and only a later self-signature takes effect. With the current
+// time it waits for the next second if needed.
+func afterSecond(now, last time.Time) (time.Time, error) {
+	if !now.IsZero() {
+		if now.Unix() <= last.Unix() {
+			return time.Time{}, pqkey.ErrNotNewer
+		}
+		return now, nil
+	}
+	now = time.Now()
+	if d := last.Unix() - now.Unix(); d > 0 {
+		return time.Time{}, fmt.Errorf("the key's latest self-signature (%s) is in the future; check the clock", last.UTC())
+	} else if d == 0 {
+		time.Sleep(time.Until(time.Unix(last.Unix()+1, 0)))
+		now = time.Now()
+	}
+	return now, nil
 }

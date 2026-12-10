@@ -119,6 +119,44 @@ func cmdRevoke(c *cli, fs *flag.FlagSet, args []string) error {
 	return nil
 }
 
+func cmdSetExpiry(c *cli, fs *flag.FlagSet, args []string) error {
+	key := fs.String("k", "", "your identity")
+	lifetime := fs.String("lifetime", "", "how long the key stays valid from now: 1y, 18m, 90d, or 0 for never")
+	accept := fs.Bool("accept-missing-canary", false, "LMS/XMSS: sign although the key's anti-rollback canary is missing (only for the newest copy of the key)")
+	if _, err := parse(fs, args, 0, 0); err != nil {
+		return err
+	}
+	if strings.TrimSpace(*lifetime) == "" {
+		return usageError{"--lifetime is required"}
+	}
+	life, err := parseLifetime(*lifetime)
+	if err != nil {
+		return usageError{err.Error()}
+	}
+	dir, err := identityDir(*key)
+	if err != nil {
+		return err
+	}
+	if filepath.Base(filepath.Clean(dir)) != "private" {
+		return fmt.Errorf("%s is not the private folder of an identity folder (keys_<name>)", dir)
+	}
+	pass, err := c.passphrase("Passphrase for "+dir+": ", false)
+	if err != nil {
+		return err
+	}
+	defer crypto.Wipe(pass)
+	u, expires, err := app.SetIdentityExpiry(filepath.Dir(filepath.Clean(dir)), pass, life, *accept)
+	c.reportUpdate(u)
+	if errors.Is(err, identity.ErrCanaryMissing) {
+		return fmt.Errorf("%w; if this is the newest copy of the key, add --accept-missing-canary", err)
+	}
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(c.stderr, "the identity now %s; give the updated public key to your contacts\n", expiryText(expires))
+	return nil
+}
+
 func cmdApplyRevocation(c *cli, fs *flag.FlagSet, args []string) error {
 	pos, err := parse(fs, args, 2, 2)
 	if err != nil {
