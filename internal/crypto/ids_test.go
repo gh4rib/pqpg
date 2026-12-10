@@ -218,7 +218,11 @@ func TestRegistryResolves(t *testing.T) {
 		}
 	}
 	for _, a := range aeadAlgos {
-		if _, err := r.GetAEAD(a.Name); err != nil {
+		_, err := r.GetAEAD(a.Name)
+		switch {
+		case a.Status == Retired && !errors.Is(err, ErrRetired):
+			t.Errorf("%s is retired, but GetAEAD returned %v", a.Name, err)
+		case a.Status != Retired && err != nil:
 			t.Errorf("%s: %v", a.Name, err)
 		}
 	}

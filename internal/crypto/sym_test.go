@@ -2,13 +2,20 @@ package crypto
 
 import (
 	"bytes"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/hmac"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
+	"errors"
 	"testing"
+
+	aesgcmsiv "github.com/gh4rib/pqpg/internal/aesgcmsiv-noasm"
 )
 
 var allAEADs = []string{
-	"AES-256-GCM", "XAES-256-GCM", "AES-256-GCM-SIV", "AES-256-SIV-CMAC",
+	"AES-256-GCM", "XAES-256-GCM", "Tink-AES-256-GCM-SIV", "Tink-AES-256-CTR-HMAC-SHA256", "Tink-AES-256-SIV",
 	"Deoxys-II-256-128", "ChaCha20-Poly1305", "XChaCha20-Poly1305",
 	"Camellia-256-EtM", "Serpent-256-EtM",
 	"Threefish-256-EtM", "Threefish-512-EtM", "Threefish-1024-EtM",
@@ -98,23 +105,88 @@ func TestAEADRejectsTampering(t *testing.T) {
 	}
 }
 
-// TestAESSIVCMACKnownAnswers pins SHA-256 digests of AES-256-SIV-CMAC
-// ciphertexts. The values come from siv-go's portable (non-assembly) code
-// path, built for GOARCH=386, and match the outputs PQPG produced before
-// the alignment fix for every length it could handle (0, 1 and 16 bytes).
-func TestAESSIVCMACKnownAnswers(t *testing.T) {
-	want := map[int]string{
-		0:    "2aad5cb599b378fb4e3209b5264ff8fa136f403eb2163a36536617320bf5d6e2",
-		1:    "89236392fa0daaf1c82f0ed96c125be0b3a6d64c93afe08fb88af1b753d80b64",
-		16:   "5cf8daecd9c3d0e9939d894613191564f0fbc8b87d90cacffe6537381701db4c",
-		17:   "5bceee34f953e115e1aca3723c205af2daaaa0689b4651ea9de0d251b28d1cfd",
-		31:   "dd715f56371a8648c5a6de6962bbac4743002e0cce976d59d0bdac3d86313678",
-		64:   "c1540856da62381cb1d02a54f99cbe222be541c06292aadda82d45685fd853d3",
-		100:  "1a1e9aff51c956903a9739decf89241833ded3b851f9c05e1736cc09e7eb435c",
-		129:  "69215dfc95dcb39378ff2bd2d6e5ddb62d554c8550a9e4c02d4d6edb3a5290e8",
-		4096: "64f218a9c9c7d188d9bab2f5f4642537e937ee85ac19907f15806e3f3ed97097",
+// TestTinkGCMSIVIsRFC8452: PQPG's own RFC 8452 code (internal/aesgcmsiv-noasm)
+// opens what the Tink adapter seals: Tink's random nonce, then ciphertext
+// and tag, with PQPG's nonce prefixed to the associated data.
+func TestTinkGCMSIVIsRFC8452(t *testing.T) {
+	ae, err := GetAEAD("Tink-AES-256-GCM-SIV")
+	if err != nil {
+		t.Fatal(err)
 	}
-	ae, err := GetAEAD("AES-256-SIV-CMAC")
+	key := bytes.Repeat([]byte{0x42}, 32)
+	nonce := bytes.Repeat([]byte{0x24}, 12)
+	ad, pt := []byte("pqpg-ad"), []byte("plaintext for RFC 8452")
+	ct, err := ae.Seal(key, nonce, pt, ad)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref, err := aesgcmsiv.New(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := ref.Open(nil, ct[:12], ct[12:], append(bytes.Clone(nonce), ad...))
+	if err != nil || !bytes.Equal(got, pt) {
+		t.Fatalf("RFC 8452 reference: %q, %v", got, err)
+	}
+	again, _ := ae.Seal(key, nonce, pt, ad)
+	if bytes.Equal(again, ct) {
+		t.Error("two encryptions are identical: Tink's nonce is not random")
+	}
+}
+
+// TestTinkCTRHMACConstruction recomputes Tink's AES-256-CTR-HMAC-SHA256
+// with the standard library: IV (16) || AES-256-CTR ciphertext || tag, the
+// tag being HMAC-SHA-256 over ad || IV || ciphertext || bit length of ad
+// (8 octets, big-endian), where ad is PQPG's nonce followed by the
+// associated data.
+func TestTinkCTRHMACConstruction(t *testing.T) {
+	ae, err := GetAEAD("Tink-AES-256-CTR-HMAC-SHA256")
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := make([]byte, 64)
+	for i := range key {
+		key[i] = byte(i)
+	}
+	nonce := bytes.Repeat([]byte{0x24}, 12)
+	ad, pt := []byte("pqpg-ad"), bytes.Repeat([]byte("ctr-hmac "), 9)
+	ct, err := ae.Seal(key, nonce, pt, ad)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ct) != 16+len(pt)+32 {
+		t.Fatalf("ciphertext length %d", len(ct))
+	}
+	iv, body, tag := ct[:16], ct[16:len(ct)-32], ct[len(ct)-32:]
+	fullAD := append(bytes.Clone(nonce), ad...)
+	m := hmac.New(sha256.New, key[32:])
+	m.Write(fullAD)
+	m.Write(iv)
+	m.Write(body)
+	m.Write(binary.BigEndian.AppendUint64(nil, uint64(len(fullAD))*8))
+	if !hmac.Equal(m.Sum(nil), tag) {
+		t.Fatal("the tag is not HMAC-SHA-256 over ad || IV || ciphertext || len(ad)")
+	}
+	block, _ := aes.NewCipher(key[:32])
+	got := make([]byte, len(body))
+	cipher.NewCTR(block, iv).XORKeyStream(got, body)
+	if !bytes.Equal(got, pt) {
+		t.Fatal("the ciphertext is not AES-256-CTR under the first half of the key")
+	}
+}
+
+// TestTinkAESSIVKnownAnswers: Tink-AES-256-SIV is RFC 5297 AES-SIV with a
+// 64-octet key and one associated-data component, PQPG's nonce followed by
+// the associated data. The expected values come from an independent
+// implementation (Python cryptography 51, AESSIV).
+func TestTinkAESSIVKnownAnswers(t *testing.T) {
+	want := map[int]string{
+		0:   "8a87f8acd09c085d5f66b245ab762106",
+		1:   "68e7fffd2d915eb5a41eecc8bf17e78bb8",
+		17:  "b5489708253bb6401797f81788804bfcd59382550e68cba29d4625d6bc99cabfbc",
+		100: "63a5930511a74b3b1c796240561e2a258a998466a01f94003c3d6fc389e6297ee3ba1036a0cea2f37fcaf215e802a99bbffb8f389ba06732f9e132ca67815b1b3f419fac5f24a9a7e7f5ffffa1fbc863c6f553c340308c591291d32b542d19cda24a5fb675327318e3b8555313889e900208af67",
+	}
+	ae, err := GetAEAD("Tink-AES-256-SIV")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,20 +195,26 @@ func TestAESSIVCMACKnownAnswers(t *testing.T) {
 		key[i] = byte(i)
 	}
 	nonce := bytes.Repeat([]byte{0x24}, 16)
-	for n, digest := range want {
+	for n, w := range want {
 		pt := make([]byte, n)
 		for i := range pt {
 			pt[i] = byte(i * 7)
 		}
-		for _, off := range []int{0, 3, 8} {
-			ct, err := ae.Seal(key, nonce, misaligned(pt, off), []byte("pqpg-ad"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			s := sha256.Sum256(ct)
-			if got := hex.EncodeToString(s[:]); got != digest {
-				t.Fatalf("len %d off %d: ciphertext digest %s, want %s", n, off, got, digest)
-			}
+		ct, err := ae.Seal(key, nonce, pt, []byte("pqpg-ad"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := hex.EncodeToString(ct); got != w {
+			t.Errorf("len %d: %s, want %s", n, got, w)
+		}
+	}
+}
+
+// TestRetiredAEADsRefused: the two AEADs Tink replaced are refused.
+func TestRetiredAEADsRefused(t *testing.T) {
+	for _, name := range []string{"AES-256-GCM-SIV", "AES-256-SIV-CMAC"} {
+		if _, err := GetAEAD(name); !errors.Is(err, ErrRetired) {
+			t.Errorf("%s: %v", name, err)
 		}
 	}
 }
@@ -168,6 +246,26 @@ func TestAEADRejectsWrongLengths(t *testing.T) {
 			for _, n := range []int{0, a.KeySize() - 1, a.KeySize() + 1} {
 				if _, err := a.Open(make([]byte, n), nonce, ct, nil); err == nil {
 					t.Errorf("Open with a %d-byte key succeeded", n)
+				}
+			}
+		})
+	}
+}
+
+// TestAEADShortCiphertexts: ciphertexts come from files, so every AEAD must
+// refuse garbage of any length, including shorter than its overhead,
+// without panicking.
+func TestAEADShortCiphertexts(t *testing.T) {
+	for _, name := range allAEADs {
+		t.Run(name, func(t *testing.T) {
+			a, err := GetAEAD(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			key, nonce := make([]byte, a.KeySize()), make([]byte, a.NonceSize())
+			for n := 0; n <= 80; n++ {
+				if out, err := a.Open(key, nonce, bytes.Repeat([]byte{0x5A}, n), nil); err == nil || len(out) != 0 {
+					t.Fatalf("%d garbage bytes: accepted (%d bytes out)", n, len(out))
 				}
 			}
 		})

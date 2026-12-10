@@ -231,11 +231,25 @@ func printAEADs(reader *bufio.Reader) {
     only learns if you sent the exact same message twice, completely protecting the 
     master key and remaining ciphertexts from extraction.
 
-* AES-256-GCM-SIV:
+* Tink-AES-256-GCM-SIV (Google Tink):
   - Standard: IETF RFC 8452.
-  - Profile: Replaces standard GCM with Synthetic Initialization Vectors (SIV). 
-    It derives the nonce dynamically from the plaintext itself, making it completely 
-    immune to random number generator (RNG) failures.
+  - Profile: GCM with a synthetic IV computed from the key, nonce and plaintext.
+    Reusing a nonce reveals only whether two messages were identical. Tink also
+    picks a random nonce for every chunk, which PQPG cannot override.
+    (PQPG's own AES-256-GCM-SIV is retired.)
+
+* Tink-AES-256-SIV (Google Tink, deterministic):
+  - Standard: IETF RFC 5297, with a 512-bit key (two AES-256 keys).
+  - Profile: Deterministic: the same key, input and associated data give the
+    same output. PQPG puts each chunk's unique nonce in the associated data.
+    (AES-256-SIV-CMAC from the unmaintained siv-go library is retired.)
+
+[ ENCRYPT-THEN-MAC ]
+* Tink-AES-256-CTR-HMAC-SHA256 (Google Tink):
+  - Profile: AES-256 in counter mode with a random 128-bit IV, then HMAC-SHA-256
+    with its own 256-bit key over the associated data, IV and ciphertext; the
+    full 256-bit tag is kept. Built only from AES and SHA-2, which hardware and
+    certification lists support everywhere.
 
 [ EXTENDED NONCE STREAM CIPHERS ]
 * ChaCha20-Poly1305 / XChaCha20-Poly1305:

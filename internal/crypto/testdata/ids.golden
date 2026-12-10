@@ -235,3 +235,6 @@ hash 11 Skein-1024
 compression 1 None
 compression 2 Gzip
 compression 3 Zstd
+aead 16 Tink-AES-256-GCM-SIV
+aead 17 Tink-AES-256-CTR-HMAC-SHA256
+aead 18 Tink-AES-256-SIV

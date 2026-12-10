@@ -232,12 +232,13 @@ type CompressionInfo struct {
 }
 
 // aeadAlgos is the AEAD registry. EtM is PQPG's encrypt-then-MAC
-// construction around a block cipher (see sym-adapters.go).
+// construction around a block cipher (see sym-adapters.go); Tink- names
+// are Google Tink's AEADs (see tink-adapters.go).
 var aeadAlgos = []AEADInfo{
 	{ID: 1, Name: "AES-256-GCM", Strength: 256, Reference: "NIST SP 800-38D", Status: Active},
 	{ID: 2, Name: "XAES-256-GCM", Strength: 256, Reference: "C2SP XAES-256-GCM", Status: Active},
-	{ID: 3, Name: "AES-256-GCM-SIV", Strength: 256, Reference: "RFC 8452", Status: Active},
-	{ID: 4, Name: "AES-256-SIV-CMAC", Strength: 256, Reference: "RFC 5297", Status: Active},
+	{ID: 3, Name: "AES-256-GCM-SIV", Strength: 256, Reference: "RFC 8452 (PQPG's own code; replaced by Tink-AES-256-GCM-SIV)", Status: Retired},
+	{ID: 4, Name: "AES-256-SIV-CMAC", Strength: 256, Reference: "RFC 5297 (siv-go, unmaintained; replaced by Tink-AES-256-SIV)", Status: Retired},
 	{ID: 5, Name: "ChaCha20-Poly1305", Strength: 256, Reference: "RFC 8439", Status: Active},
 	{ID: 6, Name: "XChaCha20-Poly1305", Strength: 256, Reference: "draft-irtf-cfrg-xchacha", Status: Active},
 	{ID: 7, Name: "Deoxys-II-256-128", Strength: 256, Reference: "CAESAR final portfolio", Status: Active},
@@ -249,6 +250,9 @@ var aeadAlgos = []AEADInfo{
 	{ID: 13, Name: "Threefish-256-EtM", Strength: 256, Reference: "Threefish, PQPG EtM", Status: Active},
 	{ID: 14, Name: "Threefish-512-EtM", Strength: 256, Reference: "Threefish, PQPG EtM", Status: Active},
 	{ID: 15, Name: "Threefish-1024-EtM", Strength: 256, Reference: "Threefish, PQPG EtM", Status: Active},
+	{ID: 16, Name: "Tink-AES-256-GCM-SIV", Strength: 256, Reference: "RFC 8452 via Tink, random 12-octet nonce per chunk", Status: Active},
+	{ID: 17, Name: "Tink-AES-256-CTR-HMAC-SHA256", Strength: 256, Reference: "Tink AES256_CTR_HMAC_SHA256: AES-256-CTR, HMAC-SHA-256, 32-octet tag", Status: Active},
+	{ID: 18, Name: "Tink-AES-256-SIV", Strength: 256, Reference: "RFC 5297 via Tink (deterministic AEAD, 64-octet key)", Status: Active},
 }
 
 // hashAlgos is the hash registry. Strength is collision resistance: half the

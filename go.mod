@@ -18,7 +18,7 @@ require (
 	github.com/klauspost/compress v1.20.5
 	github.com/oasisprotocol/deoxysii v0.0.0-20220228165953-2091330c22b7
 	github.com/schultz-is/go-threefish v1.2.0
-	github.com/secure-io/siv-go v0.0.0-20180922214919-5ff40651e2c4
+	github.com/tink-crypto/tink-go/v2 v2.9.0
 	github.com/trailofbits/lms-go v0.0.0-20250218220503-d2f2806cebf9
 	github.com/zeebo/blake3 v0.2.4
 	go.etcd.io/bbolt v1.5.0
@@ -33,7 +33,6 @@ require (
 	filippo.io/edwards25519 v1.2.0 // indirect
 	filippo.io/mldsa v0.0.0-20260215214346-43d0283efc3e // indirect
 	filippo.io/mlkem768 v0.0.0-20260214141301-2e7bebc7d88d // indirect
-	github.com/aead/cmac v0.0.0-20160719120800-7af84192f0b1 // indirect
 	github.com/bwesterb/byteswriter v1.0.0 // indirect
 	github.com/bwesterb/go-and v0.4.1 // indirect
 	github.com/cespare/xxhash v1.1.0 // indirect
@@ -53,4 +52,5 @@ require (
 	github.com/spaolacci/murmur3 v1.1.0 // indirect
 	github.com/zeebo/assert v1.3.1 // indirect
 	golang.org/x/sync v0.21.0 // indirect
+	google.golang.org/protobuf v1.36.11 // indirect
 )

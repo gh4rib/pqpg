@@ -117,7 +117,7 @@ func TestMessageRoundTrip(t *testing.T) {
 	carol := newParty(t, "ML-DSA-65", "Hybrid-ML-KEM-1024+X448")
 	chunk := 1 << (chunkOctet + 6)
 	sizes := []int{0, 1, chunk - 1, chunk, chunk + 1, 3*chunk + 17, partialSize - 1, partialSize, partialSize + 1}
-	aeads := []string{"AES-256-GCM", "XChaCha20-Poly1305", "AES-256-SIV-CMAC", "Serpent-256-EtM", "Threefish-1024-EtM", "Ascon-128", "Deoxys-II-256-128"}
+	aeads := []string{"AES-256-GCM", "XChaCha20-Poly1305", "Tink-AES-256-SIV", "Tink-AES-256-GCM-SIV", "Tink-AES-256-CTR-HMAC-SHA256", "Serpent-256-EtM", "Threefish-1024-EtM", "Ascon-128", "Deoxys-II-256-128"}
 	comps := []string{"None", "Zstd", "Gzip"}
 	for i, n := range sizes {
 		aead, comp := aeads[i%len(aeads)], comps[i%len(comps)]
@@ -373,13 +373,19 @@ func TestPartialLengths(t *testing.T) {
 }
 
 // TestEncryptedChunkOrder swaps, drops and duplicates whole chunks of an
-// encrypted data packet: each chunk's nonce carries its index, so every
-// change fails.
+// encrypted data packet: each chunk's nonce carries its index (for the Tink
+// AEADs, through the associated data), so every change fails.
 func TestEncryptedChunkOrder(t *testing.T) {
+	for _, name := range []string{"AES-256-GCM", "Tink-AES-256-GCM-SIV", "Tink-AES-256-CTR-HMAC-SHA256", "Tink-AES-256-SIV"} {
+		t.Run(name, func(t *testing.T) { testChunkOrder(t, name) })
+	}
+}
+
+func testChunkOrder(t *testing.T, aeadName string) {
 	key := randomBytes(t, SessionKeySize)
 	data := randomBytes(t, 3*(1<<(chunkOctet+6)))
 	var buf bytes.Buffer
-	enc, err := NewEncryptedWriter(&buf, aeadID(t, "AES-256-GCM"), key)
+	enc, err := NewEncryptedWriter(&buf, aeadID(t, aeadName), key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -396,7 +402,11 @@ func TestEncryptedChunkOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	const hdr = 3 + encryptedSaltSize
-	ct := (1 << (chunkOctet + 6)) + 16
+	st, err := newAEADState(aeadID(t, aeadName), chunkOctet, key, make([]byte, encryptedSaltSize))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ct := (1 << (chunkOctet + 6)) + st.overhead
 	c := func(i int) []byte { return raw[hdr+i*ct : hdr+(i+1)*ct] }
 	final := raw[hdr+3*ct:]
 	open := func(parts ...[]byte) error {

@@ -31,3 +31,22 @@ suite 190 oqs Hybrid-Oqs-Kyber1024+X448 Hybrid-Oqs-SNOVA_49_11_3+Ed448 Deoxys-II
 suite 191 oqs Hybrid-Oqs-Kyber1024+X448 Hybrid-Oqs-mqom2_cat5_gf16_short_r5+Ed448 Serpent-256-EtM KangarooTwelve
 suite 227 oqs Hybrid-Oqs-Kyber1024+X448 Hybrid-Oqs-SNOVA_37_8_4+Ed448 Serpent-256-EtM KangarooTwelve
 suite 235 oqs Hybrid-Oqs-Kyber512+X25519 Hybrid-Oqs-SNOVA_29_6_5+Ed25519 Serpent-256-EtM SHA3-256
+# 2026-12-10: AES-256-GCM-SIV and AES-256-SIV-CMAC, replaced by Tink AEADs (owner's decision).
+suite 43 core Hybrid-ML-KEM-1024+X448 Hybrid-ML-DSA-87+Ed448 AES-256-GCM-SIV KangarooTwelve
+suite 44 core Hybrid-FrodoKEM-640-SHAKE+X448 Hybrid-SLH-DSA-SHAKE-256s+Ed25519 AES-256-GCM-SIV SHAKE256
+suite 46 core Hybrid-ML-KEM-1024+X448 Hybrid-ML-DSA-87+Ed448 AES-256-SIV-CMAC SHA3-512
+suite 47 core Hybrid-FrodoKEM-640-SHAKE+X448 Hybrid-SLH-DSA-SHAKE-256s+Ed448 AES-256-SIV-CMAC SHAKE256
+suite 74 core Hpqc-mceliece460896-X25519 Hpqc-Falcon-padded-1024-Ed25519 AES-256-GCM-SIV BLAKE3-512
+suite 84 core Hybrid-Hpqc-mceliece8192128+X448 Hybrid-Hpqc-Falcon-padded-1024+Ed448 AES-256-GCM-SIV SHA3-512
+suite 94 core Hpqc-sntrup4591761-X448 Hybrid-SLH-DSA-SHA2-256s+Ed448 AES-256-GCM-SIV SHA3-512
+suite 104 core Hybrid-ML-KEM-1024+X25519 Hpqc-Falcon-padded-1024-Ed25519 AES-256-GCM-SIV KangarooTwelve
+suite 114 core Hpqc-HQC-256-X448 LMS_H25_W4 AES-256-GCM-SIV SHA3-512
+suite 135 oqs Hybrid-Oqs-Classic-McEliece-6688128+X448 Hybrid-Oqs-SNOVA_56_25_2+Ed448 AES-256-GCM-SIV SHA3-512
+suite 159 oqs Hybrid-Oqs-ML-KEM-512+X25519 Hybrid-Oqs-mqom2_cat1_gf16_fast_r3+Ed25519 AES-256-GCM-SIV KangarooTwelve
+suite 171 oqs Hybrid-Oqs-FrodoKEM-976-AES+X448 Hybrid-Oqs-SLH_DSA_PURE_SHA2_192F+Ed448 AES-256-GCM-SIV SHA3-512
+suite 186 oqs Hybrid-Oqs-ML-KEM-1024+X448 Hybrid-Oqs-SNOVA_60_10_4+Ed448 AES-256-GCM-SIV BLAKE3-512
+suite 197 oqs Hybrid-Oqs-HQC-5+X448 Hybrid-Oqs-OV-V-pkc-skc+Ed448 AES-256-GCM-SIV BLAKE3-512
+suite 206 oqs Hybrid-Oqs-NTRU-HPS-4096-1229+X448 Hybrid-Oqs-MAYO-5+Ed448 AES-256-GCM-SIV KangarooTwelve
+suite 216 oqs Hybrid-Oqs-sntrup761+X448 Hybrid-Oqs-MAYO-5+Ed448 AES-256-GCM-SIV BLAKE3-512
+suite 228 oqs Hybrid-Oqs-sntrup761+X448 Hybrid-Oqs-MAYO-2+Ed448 AES-256-GCM-SIV Skein-512
+suite 238 oqs Hybrid-Oqs-Classic-McEliece-8192128+X448 Hybrid-Oqs-MAYO-5+Ed448 AES-256-GCM-SIV SHA3-512

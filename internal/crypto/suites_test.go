@@ -50,8 +50,8 @@ func TestRemovedSuites(t *testing.T) {
 			t.Errorf("removed suite %d is offered again as %d", id, s.ID)
 		}
 	}
-	if n != 31 {
-		t.Errorf("%d removed suites listed, want 31: removing more needs the owner's decision", n)
+	if n != 49 {
+		t.Errorf("%d removed suites listed, want 49: removing more needs the owner's decision", n)
 	}
 }
 
@@ -99,8 +99,8 @@ func TestSuitesWellFormed(t *testing.T) {
 }
 
 // TestLegacyMenusCovered: every combination the old menus offered is still
-// one suite of the same engine, except those with retired Kyber or Dilithium,
-// and no suite was invented.
+// one suite of the same engine, except those with a retired component, and
+// every suite up to lastMenuSuite came from them.
 func TestLegacyMenusCovered(t *testing.T) {
 	f, err := os.Open(filepath.Join("testdata", "legacy-menus.txt"))
 	if err != nil {
@@ -119,7 +119,7 @@ func TestLegacyMenusCovered(t *testing.T) {
 			t.Fatalf("bad fixture line %q", l)
 		}
 		s, ok := SuiteFor(v[2], v[3], v[4], v[5])
-		if strings.Contains(l, "Kyber") || strings.Contains(l, "Dilithium") {
+		if retiredComponent(v[2:6]) {
 			if ok {
 				t.Errorf("suite %d uses a retired algorithm", s.ID)
 			}
@@ -138,10 +138,28 @@ func TestLegacyMenusCovered(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, s := range suites {
-		if !offered[s.ID] {
+		if !offered[s.ID] && s.ID <= lastMenuSuite {
 			t.Errorf("suite %d was not in the old menus", s.ID)
 		}
 	}
+}
+
+// lastMenuSuite is the last suite that came from the old menus; later
+// suites were added with the owner's approval.
+const lastMenuSuite = 239
+
+// retiredComponent reports whether one of the names is a retired
+// algorithm: the suites with one were removed.
+func retiredComponent(names []string) bool {
+	for _, n := range names {
+		if p, ok := PubKeyByName(n); ok && p.Status == Retired {
+			return true
+		}
+		if a, ok := AEADByName(n); ok && a.Status == Retired {
+			return true
+		}
+	}
+	return strings.Contains(strings.Join(names, " "), "Kyber") || strings.Contains(strings.Join(names, " "), "Dilithium")
 }
 
 // TestSuiteWarningsReport keeps testdata/suite-warnings.txt, the list of
