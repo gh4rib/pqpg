@@ -192,13 +192,13 @@ func pgpKey(arg string, use pgpUse) (string, error) {
 		arg = usable[0].Dir
 	} else if !strings.ContainsRune(arg, os.PathSeparator) {
 		if dir := app.PGPKeyDir(arg); dir != arg {
-			if fi, err := os.Stat(dir); err == nil && fi.IsDir() {
+			if fi, err := os.Stat(dir); err == nil && fi.IsDir() { // #nosec G703 -- a path the user named
 				arg = dir
 			}
 		}
 	}
 	path := resolvePGPPath(arg, use)
-	if _, err := os.Stat(path); err != nil {
+	if _, err := os.Stat(path); err != nil { // #nosec G703 -- a path the user named
 		return "", fmt.Errorf("no OpenPGP key %q (a local name, a key folder or a key file): %w", arg, err)
 	}
 	return path, nil
@@ -668,7 +668,7 @@ func cmdPGPApplyRevocation(c *cli, fs *flag.FlagSet, args []string) error {
 	}
 	// In a key folder both files are revoked.
 	if filepath.Base(path) == app.PGPPublicFile {
-		if _, err := os.Stat(filepath.Join(filepath.Dir(path), app.PGPPrivateFile)); err == nil {
+		if _, err := os.Stat(filepath.Join(filepath.Dir(path), app.PGPPrivateFile)); err == nil { // #nosec G703 -- a path the user named
 			path = filepath.Dir(path)
 		}
 	}

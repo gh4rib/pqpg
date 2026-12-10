@@ -269,7 +269,7 @@ func localIdentity(name string) string {
 	if strings.ContainsRune(name, os.PathSeparator) {
 		return ""
 	}
-	if _, err := os.Stat(filepath.Join(dir, "private", identity.PublicKeyFile)); err != nil {
+	if _, err := os.Stat(filepath.Join(dir, "private", identity.PublicKeyFile)); err != nil { // #nosec G703 -- a path the user named
 		return ""
 	}
 	return dir
@@ -664,7 +664,7 @@ func cmdSign(c *cli, fs *flag.FlagSet, args []string) error {
 	}
 	// Check the output before signing: a stateful key spends a one-time key.
 	if dst := cmp.Or(*out, def); dst != "" && dst != "-" {
-		if _, err := os.Lstat(dst); err == nil {
+		if _, err := os.Lstat(dst); err == nil { // #nosec G703 -- a path the user named
 			return fmt.Errorf("%s already exists; PQPG never overwrites files", dst)
 		}
 	}

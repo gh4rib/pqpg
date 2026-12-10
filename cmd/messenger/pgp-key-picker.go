@@ -77,7 +77,7 @@ func printPGPKeys(w io.Writer, keys []app.PGPLocalKey, u pgpUse) {
 // resolvePGPPath turns a typed path into a key file: a key folder gives its
 // private or public key file, depending on u.
 func resolvePGPPath(path string, u pgpUse) string {
-	if fi, err := os.Stat(path); err == nil && fi.IsDir() {
+	if fi, err := os.Stat(path); err == nil && fi.IsDir() { // #nosec G703 -- a path the user named
 		if u.private() {
 			return filepath.Join(path, app.PGPPrivateFile)
 		}
