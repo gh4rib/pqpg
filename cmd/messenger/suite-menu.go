@@ -136,7 +136,7 @@ func printSuiteMenu(w io.Writer, engine crypto.Engine, list []crypto.Suite, tota
 	fmt.Fprintln(w, "\n"+rule)
 	fmt.Fprintf(w, "   SUITES (%s)   KEM | signature | AEAD | hash\n", scope)
 	fmt.Fprintln(w, rule)
-	group := ""
+	group, slow := "", false
 	for _, s := range list {
 		g := s.Group
 		if engine == 0 {
@@ -151,13 +151,20 @@ func printSuiteMenu(w io.Writer, engine crypto.Engine, list []crypto.Suite, tota
 			mark = "!"
 		}
 		k, sig, a, h := s.Names()
-		fmt.Fprintf(w, " %3d)%s %s | %s | %s | %s\n", s.ID, mark, k, sig, a, h)
+		note := ""
+		if n := slowSuiteNote(sig); n != "" {
+			note, slow = "  [slow: "+n+"]", true
+		}
+		fmt.Fprintf(w, " %3d)%s %s | %s | %s | %s%s\n", s.ID, mark, k, sig, a, h, note)
 	}
 	fmt.Fprintln(w, rule)
 	if filter != "" {
 		fmt.Fprintf(w, " Showing %d of %d suites matching %q (type / alone to show all).\n", len(list), total, filter)
 	}
 	fmt.Fprintln(w, " ! = falls short of an OpenPGP v6 rule PQPG follows; details are shown once chosen.")
+	if slow {
+		fmt.Fprintln(w, " [slow: ...] = tall LMS/XMSS trees; times estimated on an 8-core desktop.")
+	}
 	if engine == crypto.EngineOQS {
 		fmt.Fprintln(w, " Identity KEM keys are long-lived and receive many ciphertexts, so suites use salted")
 		fmt.Fprintln(w, " FrodoKEM, not eFrodoKEM. BIKE (IND-CPA only in liboqs) was replaced by HQC (IND-CCA2).")
@@ -280,6 +287,9 @@ func printSuiteDetails(w io.Writer, s crypto.Suite) {
 	fmt.Fprintf(w, "    Hash:      %s (%d-bit, %s)\n", h.Name, h.Strength, h.Reference)
 	if g.Stateful {
 		fmt.Fprintln(w, "    Stateful:  every signature uses up one of a fixed number of one-time keys")
+		if n := slowSuiteNote(g.Name); n != "" {
+			fmt.Fprintf(w, "[!] Slow: %s (estimated on an 8-core desktop).\n", n)
+		}
 	}
 	for _, warning := range s.Warnings() {
 		fmt.Fprintf(w, "[!] %s\n", warning)

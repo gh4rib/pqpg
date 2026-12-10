@@ -99,6 +99,7 @@ func handleSetExpiry(reader *bufio.Reader) {
 	pass := readSecret(reader)
 	defer crypto.Wipe(pass)
 
+	warnSlowSigningKey(os.Stdout, priv)
 	u, expires, err := app.SetIdentityExpiry(dir, pass, lifetime, false)
 	if errors.Is(err, identity.ErrCanaryMissing) {
 		fmt.Println("\n[!] This stateful key has already signed, but no anti-rollback record exists for it.")
@@ -160,6 +161,7 @@ func handleRevokeIdentity(reader *bufio.Reader) {
 	pass := readSecret(reader)
 	defer crypto.Wipe(pass)
 
+	warnSlowSigningKey(os.Stdout, priv)
 	u, err := app.RevokeIdentity(dir, pass, reason, text, false)
 	if errors.Is(err, identity.ErrCanaryMissing) {
 		fmt.Println("\n[!] This stateful key has already signed, but no anti-rollback record exists for it.")

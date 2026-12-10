@@ -88,6 +88,10 @@ func generateIdentity(reader *bufio.Reader, engine crypto.Engine) {
 		fmt.Printf("  - You cannot send encrypted files (option %s): they need a stateless signature.\n", optSend)
 		fmt.Printf("  - You can still receive and decrypt files sent to you (option %s).\n", optReceive)
 		fmt.Println("  - You can issue release signatures (stateful signing menu).")
+		if n := slowSuiteNote(sig.Name); n != "" {
+			fmt.Printf("  - SLOW: %s (estimated on an 8-core desktop).\n", n)
+			fmt.Println("    Nothing is printed while it works; a smaller tree (e.g. LMS_H10) is quick.")
+		}
 		fmt.Println("=====================================================================")
 
 		fmt.Print("Do you understand these limitations and wish to proceed? (y/n): ")

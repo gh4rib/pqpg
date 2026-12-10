@@ -107,6 +107,7 @@ func cmdRevoke(c *cli, fs *flag.FlagSet, args []string) error {
 		return err
 	}
 	defer crypto.Wipe(pass)
+	warnSlowSigningKey(c.stderr, dir)
 	u, err := app.RevokeIdentity(filepath.Dir(filepath.Clean(dir)), pass, reason, *text, *accept)
 	c.reportUpdate(u)
 	if errors.Is(err, identity.ErrCanaryMissing) {
@@ -145,6 +146,7 @@ func cmdSetExpiry(c *cli, fs *flag.FlagSet, args []string) error {
 		return err
 	}
 	defer crypto.Wipe(pass)
+	warnSlowSigningKey(c.stderr, dir)
 	u, expires, err := app.SetIdentityExpiry(filepath.Dir(filepath.Clean(dir)), pass, life, *accept)
 	c.reportUpdate(u)
 	if errors.Is(err, identity.ErrCanaryMissing) {

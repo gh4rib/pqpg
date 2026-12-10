@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -44,6 +45,7 @@ func handleStatefulDetachedSign(reader *bufio.Reader) {
 	fmt.Println("\n[*] Hashing the file with SHA3-512 (signature v3).")
 	fmt.Printf("[*] Signing with %s: the advanced key and the anti-rollback canary are\n", scheme)
 	fmt.Println("    written to disk (fsync) before the signature is released.")
+	warnSlowSigning(os.Stdout, prof.DSASuite)
 
 	res, err := app.SignStateful(privPath, pass, filePath, false)
 	if errors.Is(err, identity.ErrCanaryMissing) {

@@ -402,6 +402,10 @@ func cmdGenKey(c *cli, fs *flag.FlagSet, args []string) error {
 	if err := app.CheckUserID(*name, *comment, *email); err != nil {
 		return usageError{err.Error()}
 	}
+	sigName, _ := crypto.PubKeyByID(suite.Signature)
+	if n := slowSuiteNote(sigName.Name); n != "" {
+		fmt.Fprintf(c.stderr, "pqpg: suite %d (%s) is slow: %s (estimated on an 8-core desktop)\n", suite.ID, sigName.Name, n)
+	}
 	pass, err := c.passphrase("Passphrase for the new key: ", true)
 	if err != nil {
 		return err
@@ -683,6 +687,7 @@ func cmdSign(c *cli, fs *flag.FlagSet, args []string) error {
 	defer crypto.Wipe(pass)
 	var sig string
 	if ext != ".pqc_sig" {
+		warnSlowSigning(c.stderr, prof.DSASuite)
 		if sig, err = app.SignStatefulStream(dir, pass, in, *accept); err != nil {
 			if errors.Is(err, identity.ErrCanaryMissing) {
 				return fmt.Errorf("%w; if this is the newest copy of the key, add --accept-missing-canary", err)
