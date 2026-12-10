@@ -85,8 +85,8 @@ func generateIdentity(reader *bufio.Reader, engine crypto.Engine) {
 		fmt.Println(" Its security rests on the hash function alone, and every signature")
 		fmt.Println(" uses up one of a fixed number of one-time keys.")
 		fmt.Println("\n [!] LIMITATIONS:")
-		fmt.Println("  - You cannot send encrypted files (option 8): they need a stateless signature.")
-		fmt.Println("  - You can still receive and decrypt files sent to you (option 9).")
+		fmt.Printf("  - You cannot send encrypted files (option %s): they need a stateless signature.\n", optSend)
+		fmt.Printf("  - You can still receive and decrypt files sent to you (option %s).\n", optReceive)
 		fmt.Println("  - You can issue release signatures (stateful signing menu).")
 		fmt.Println("=====================================================================")
 
@@ -120,7 +120,7 @@ func generateIdentity(reader *bufio.Reader, engine crypto.Engine) {
 	fmt.Printf("    -> Revocation certificate: %s\n", filepath.Join(dst, "private", identity.RevocationFile))
 	fmt.Println("[!] Keep a copy of the revocation certificate somewhere safe and separate: it revokes")
 	fmt.Println("    the key even if the private key or its passphrase is lost, and anyone who has it")
-	fmt.Println("    can revoke your key (option 7).")
+	fmt.Printf("    can revoke your key (option %s).\n", optApplyRevocation)
 	fmt.Println("[+] RAM workspace removed.")
 }
 

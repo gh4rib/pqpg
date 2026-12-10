@@ -85,7 +85,7 @@ The Core and OQS engines number every algorithm and suite, following the OpenPGP
 `cmd/messenger` prompts and prints, `internal/app` holds the operations, `internal/packet` and `internal/pqkey` the formats, and `internal/crypto` the algorithms.
 
 ```text
-pqc-messenger/
+pqpg/
 ├── cmd/
 │   └── messenger/
 │       ├── main.go               # Top-level Subsystem Routing (Core, OQS, OpenPGP); arguments run cli.go
@@ -140,6 +140,7 @@ pqc-messenger/
 
 * **Go 1.27.4 or newer** (the minimum in `go.mod`).
 * A **C compiler** (`gcc` or `clang`), because CGO is required.
+* **OpenSSL development files** (`libcrypto.so`): `libssl-dev` on Debian/Ubuntu, `openssl-devel` on Fedora, `openssl` on Arch. One dependency (Katzenpost's SPHINCS+ binding) passes `-lcrypto` to the linker, so the build fails without it; the finished binary does not use libcrypto (check with `ldd`).
 * **CMake** and **Ninja**, only if you rebuild `liboqs` (Phase 1).
 * **Linux with a tmpfs directory** to run PQPG: identity operations use a RAM workspace and refuse to fall back to a disk directory. It is made in your runtime directory (`$XDG_RUNTIME_DIR`, if it is on tmpfs and only you can enter it), or else in `/dev/shm`. A workspace left by a killed process is removed the next time PQPG makes one in the same place, or at the latest when the computer restarts.
 * **Temporary disk space:** decrypted data waits for its signature check in a nameless temporary file, encrypted under a key that PQPG never writes out. It is in `/var/tmp` (up to 8 GiB), because `/tmp` is often in RAM; set `TMPDIR` to choose another directory.

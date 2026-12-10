@@ -46,7 +46,7 @@ func handleVaultUnlock(reader *bufio.Reader) {
 		return
 	}
 
-	fmt.Printf("\n[+] VAULT OPENED. Mathematical identity proven.\n")
-	fmt.Printf("[+] Decrypted database restored to: %s\n", out)
+	fmt.Printf("\n[+] VAULT OPENED: decrypted, and your signature on it verified.\n")
+	fmt.Printf("[+] Decrypted file written to: %s\n", out)
 	fmt.Println("[+] RAM workspace removed.")
 }

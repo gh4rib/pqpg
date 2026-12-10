@@ -48,11 +48,11 @@ func keyStatus(info openpgp_pqc.KeyInfo) string {
 	case info.Revoked:
 		return "REVOKED"
 	case info.Expired:
-		return "EXPIRED " + info.Expires.Format(time.DateOnly)
+		return "EXPIRED " + info.Expires.Local().Format(time.DateOnly)
 	case info.Expires.IsZero():
 		return "no expiry"
 	}
-	return "expires " + info.Expires.Format(time.DateOnly)
+	return "expires " + info.Expires.Local().Format(time.DateOnly)
 }
 
 func primaryUserID(info openpgp_pqc.KeyInfo) string {
@@ -156,18 +156,18 @@ func printKeyInfo(w io.Writer, info openpgp_pqc.KeyInfo) {
 	}
 	fmt.Fprintf(w, "\n    Fingerprint: %s\n", info.Fingerprint)
 	fmt.Fprintf(w, "    Algorithms:  %s (%s)\n", info.Algorithms, kind)
-	fmt.Fprintf(w, "    Created:     %s\n", info.Created.Format(time.DateTime+" MST"))
+	fmt.Fprintf(w, "    Created:     %s\n", info.Created.Local().Format(time.DateTime+" MST"))
 	if info.Expires.IsZero() {
 		fmt.Fprintln(w, "    Expires:     never")
 	} else {
-		fmt.Fprintf(w, "    Expires:     %s", info.Expires.Format(time.DateTime+" MST"))
+		fmt.Fprintf(w, "    Expires:     %s", info.Expires.Local().Format(time.DateTime+" MST"))
 		if info.Expired {
 			fmt.Fprint(w, "  (EXPIRED)")
 		}
 		fmt.Fprintln(w)
 	}
 	for _, r := range info.Revocations {
-		fmt.Fprintf(w, "    REVOKED:     %s: %s", r.Created.Format(time.DateOnly), openpgp_pqc.ReasonText(r.Reason))
+		fmt.Fprintf(w, "    REVOKED:     %s: %s", r.Created.Local().Format(time.DateOnly), openpgp_pqc.ReasonText(r.Reason))
 		if r.Text != "" {
 			fmt.Fprintf(w, " (%q)", r.Text)
 		}
@@ -177,9 +177,9 @@ func printKeyInfo(w io.Writer, info openpgp_pqc.KeyInfo) {
 		fmt.Fprintf(w, "    User ID:     %s\n", printable(id.ID))
 		for _, c := range id.Certifications {
 			if c.Verified {
-				fmt.Fprintf(w, "      certified by %s (%s), %s\n", printable(c.Signer), c.Issuer, c.Created.Format(time.DateOnly))
+				fmt.Fprintf(w, "      certified by %s (%s), %s\n", printable(c.Signer), c.Issuer, c.Created.Local().Format(time.DateOnly))
 			} else {
-				fmt.Fprintf(w, "      certification by unknown or unverified key %s, %s\n", c.Issuer, c.Created.Format(time.DateOnly))
+				fmt.Fprintf(w, "      certification by unknown or unverified key %s, %s\n", c.Issuer, c.Created.Local().Format(time.DateOnly))
 			}
 		}
 	}

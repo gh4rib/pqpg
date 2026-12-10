@@ -210,5 +210,5 @@ func handleApplyRevocation(reader *bufio.Reader) {
 		return
 	}
 	fmt.Printf("[+] %s is now revoked. Only revocations made by the key itself are accepted.\n", p.UserID())
-	fmt.Println("    To update a contact in your address book, import the revoked key again (option 5).")
+	fmt.Printf("    To update a contact in your address book, import the revoked key again (option %s).\n", optImportContact)
 }

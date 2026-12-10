@@ -9,6 +9,18 @@ import (
 	openpgp_pqc "github.com/gh4rib/pqpg/internal/openpgp-pqc"
 )
 
+// Options of the Core/OQS menus that messages refer to. The menu uses the
+// same constants, so a message never names the wrong option.
+const (
+	optImportContact   = "6"
+	optApplyRevocation = "8"
+	optSend            = "9"
+	optReceive         = "10"
+	optSign            = "13"
+	optVerify          = "14"
+	optStatefulSign    = "15"
+)
+
 // mainMenu chooses an engine. Each engine entry shows how many suites it
 // offers and how many local identities use it.
 func mainMenu() menu {
@@ -67,24 +79,24 @@ func engineMenu(e crypto.Engine) menu {
 				{key: "3", label: "Inspect a public key (fingerprint, expiry, revocations)", run: handleInspectKey},
 				{key: "4", label: "Change your identity's expiry", run: handleSetExpiry},
 				{key: "5", label: "Browse this engine's suites", run: func(r *bufio.Reader) { browseSuites(r, e) }},
-				{key: "6", label: "Import a contact into your address book", run: handleImportContact, unavailable: needsRAMWorkspace},
+				{key: optImportContact, label: "Import a contact into your address book", run: handleImportContact, unavailable: needsRAMWorkspace},
 				{key: "7", label: "Revoke your identity", run: handleRevokeIdentity},
-				{key: "8", label: "Apply a revocation certificate", run: handleApplyRevocation},
+				{key: optApplyRevocation, label: "Apply a revocation certificate", run: handleApplyRevocation},
 			}},
 			{title: "FILES (ONE-SHOT, SEALED SENDER)", items: []menuItem{
-				{key: "9", label: "Encrypt and sign a file or folder (send)", run: handleStatelessSend, unavailable: needsRAMWorkspace},
-				{key: "10", label: "Decrypt and verify a file (receive)", run: handleStatelessReceive, unavailable: needsRAMWorkspace},
+				{key: optSend, label: "Encrypt and sign a file or folder (send)", run: handleStatelessSend, unavailable: needsRAMWorkspace},
+				{key: optReceive, label: "Decrypt and verify a file (receive)", run: handleStatelessReceive, unavailable: needsRAMWorkspace},
 			}},
 			{title: "PERSONAL VAULT", items: []menuItem{
 				{key: "11", label: "Lock a file or folder", run: handleVaultLock, unavailable: needsRAMWorkspace},
 				{key: "12", label: "Unlock a vault", run: handleVaultUnlock, unavailable: needsRAMWorkspace},
 			}},
 			{title: "DETACHED SIGNATURES", items: []menuItem{
-				{key: "13", label: "Sign a file (.pqc_sig)", run: handleDetachedSign, unavailable: needsRAMWorkspace},
-				{key: "14", label: "Verify a signature", run: handleDetachedVerify},
+				{key: optSign, label: "Sign a file (.pqc_sig)", run: handleDetachedSign, unavailable: needsRAMWorkspace},
+				{key: optVerify, label: "Verify a signature", run: handleDetachedVerify},
 			}},
 			{title: "STATEFUL SIGNATURES (LMS/XMSS, SP 800-208)", items: []menuItem{
-				{key: "15", label: "Sign a release artifact (.lms_sig / .xmss_sig)", run: handleStatefulDetachedSign},
+				{key: optStatefulSign, label: "Sign a release artifact (.lms_sig / .xmss_sig)", run: handleStatefulDetachedSign},
 				{key: "16", label: "Verify a release signature", run: handleStatefulDetachedVerify},
 			}},
 			{title: "STEGANOGRAPHY", items: []menuItem{

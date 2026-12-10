@@ -161,7 +161,7 @@ func TestCoreFlows(t *testing.T) {
 		mustContain(t, out, "saved to 'stateless_msg.txt.asc'")
 
 		out = runFlow(t, handleStatelessReceive, lines("keys_Bob/private", testPass, "stateless_msg.txt.asc"))
-		mustContain(t, out, "[+] VERIFICATION SUCCESSFUL", "signed by Alice <alice@example.invalid>", "restored to: inbox_stateless_msg.txt")
+		mustContain(t, out, "[+] VERIFICATION SUCCESSFUL", "signed by Alice <alice@example.invalid>", "written to: inbox_stateless_msg.txt")
 		if !bytes.Equal(mustRead(t, "inbox_stateless_msg.txt"), msg) {
 			t.Fatal("received file differs")
 		}
@@ -194,7 +194,7 @@ func TestCoreFlows(t *testing.T) {
 		mustContain(t, out, "saved to 'secret.txt.pq_vault'")
 		out = runFlow(t, handleVaultUnlock, lines("keys_Alice/private", testPass, "secret.txt.pq_vault"))
 		// secret.txt still exists, so the output gets a new name.
-		mustContain(t, out, "[+] VAULT OPENED", "restored to: secret (1).txt")
+		mustContain(t, out, "[+] VAULT OPENED", "written to: secret (1).txt")
 		if !bytes.Equal(mustRead(t, "secret (1).txt"), secret) {
 			t.Fatal("vault output differs")
 		}

@@ -20,7 +20,7 @@ func handleStatelessSend(reader *bufio.Reader) {
 		fmt.Println("\n[-] Stateful keys cannot sign messages.")
 		fmt.Printf("    Your identity uses %s, a stateful hash-based signature scheme.\n", s.Profile().DSASuite)
 		fmt.Println("    To prevent one-time key reuse, these keys are restricted to stateful")
-		fmt.Println("    detached signatures (option 14 of the engine menu).")
+		fmt.Printf("    detached signatures (option %s of the engine menu).\n", optStatefulSign)
 		fmt.Println("    Generate a stateless identity (e.g., ML-DSA or Falcon) to send files.")
 		return
 	}
@@ -76,6 +76,6 @@ func handleStatelessReceive(reader *bufio.Reader) {
 
 	fmt.Println("\n[+] VERIFICATION SUCCESSFUL")
 	fmt.Printf("    signed by %s\n    on %s (key %s)\n", r.Signer.UserID(), r.At.Local().Format("2006-01-02 15:04:05 MST"), r.Signer.Fingerprint)
-	fmt.Printf("[+] Decrypted file natively restored to: %s\n", r.Output)
+	fmt.Printf("[+] Decrypted file written to: %s\n", r.Output)
 	fmt.Println("[+] RAM workspace removed.")
 }
