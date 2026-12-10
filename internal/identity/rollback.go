@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/gh4rib/pqpg/internal/crypto"
 	"golang.org/x/crypto/argon2"
 )
 
@@ -30,14 +31,20 @@ import (
 // the whole home directory defeats both; nothing on one machine can prevent
 // that.
 //
-// The file format is unchanged from earlier versions: a PEM block of type
-// "PQPG ANTI-ROLLBACK CANARY" holding AES-256-GCM(Argon2id(passphrase, salt))
-// over a JSON map of fingerprint to counter.
+// A canary file is a PEM block of type "PQPG ANTI-ROLLBACK CANARY" holding
+// AES-256-GCM(Argon2id(passphrase, salt)) over a JSON map of fingerprint to
+// counter. Version 2 (the "Version" header) stretches the passphrase as hard
+// as key protection v2 does (3 passes, 256 MiB): a canary is encrypted under
+// the key's passphrase, so a cheaper one would be the easier file to guess
+// the passphrase from. Version 1 (no header; 1 pass, 64 MiB) is still read,
+// and replaced by version 2 the next time the key signs.
 
 const (
 	canaryFileName  = "pqpg_system_canary.asc"
 	canaryPEMType   = "PQPG ANTI-ROLLBACK CANARY"
 	canarySaltField = "Argon2-Salt"
+	canaryVerField  = "Version"
+	canaryVersion   = "2"
 	lockFileName    = "pqpg.lock"
 )
 
@@ -78,8 +85,19 @@ func CanaryPaths(privDir, stateDir, fingerprint string) []string {
 	return paths
 }
 
-func canaryKey(passphrase string, salt []byte) (cipher.AEAD, error) {
-	key := argon2.IDKey([]byte(passphrase), salt, 1, 64*1024, 4, 32)
+// canaryKey derives the key of a canary file. version is its Version header;
+// "" is version 1.
+func canaryKey(version, passphrase string, salt []byte) (cipher.AEAD, error) {
+	var key []byte
+	switch version {
+	case "":
+		key = argon2.IDKey([]byte(passphrase), salt, 1, 64*1024, 4, 32)
+	case canaryVersion:
+		key = argon2.IDKey([]byte(passphrase), salt, 3, 256*1024, 4, 32)
+	default:
+		return nil, fmt.Errorf("unknown canary version %q", version)
+	}
+	defer crypto.Wipe(key)
 	block, err := aes.NewCipher(key)
 	if err != nil {
 		return nil, err
@@ -106,9 +124,9 @@ func readCanary(path, passphrase string) (map[string]uint64, error) {
 	if err != nil || len(salt) == 0 {
 		return nil, fmt.Errorf("canary %s has a missing or corrupted salt header", path)
 	}
-	gcm, err := canaryKey(passphrase, salt)
+	gcm, err := canaryKey(block.Headers[canaryVerField], passphrase, salt)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("canary %s: %w", path, err)
 	}
 	if len(block.Bytes) < gcm.NonceSize() {
 		return nil, fmt.Errorf("canary %s is truncated", path)
@@ -134,7 +152,7 @@ func writeCanary(path, passphrase string, data map[string]uint64) error {
 	if _, err := rand.Read(salt); err != nil {
 		return err
 	}
-	gcm, err := canaryKey(passphrase, salt)
+	gcm, err := canaryKey(canaryVersion, passphrase, salt)
 	if err != nil {
 		return err
 	}
@@ -144,7 +162,7 @@ func writeCanary(path, passphrase string, data map[string]uint64) error {
 	}
 	armored := pem.EncodeToMemory(&pem.Block{
 		Type:    canaryPEMType,
-		Headers: map[string]string{canarySaltField: hex.EncodeToString(salt)},
+		Headers: map[string]string{canaryVerField: canaryVersion, canarySaltField: hex.EncodeToString(salt)},
 		Bytes:   gcm.Seal(nonce, nonce, plaintext, nil),
 	})
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {

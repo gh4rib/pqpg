@@ -1,6 +1,7 @@
 package identity
 
 import (
+	"encoding/hex"
 	"encoding/pem"
 	"errors"
 	"os"
@@ -131,4 +132,51 @@ func TestLockIdentityIsExclusive(t *testing.T) {
 		t.Fatalf("lock after unlock: %v", err)
 	}
 	unlock2()
+}
+
+// TestCanaryVersion1 reads a canary written before version 2 and replaces
+// it with version 2 at the next commit.
+func TestCanaryVersion1(t *testing.T) {
+	path := filepath.Join(t.TempDir(), canaryFileName)
+	salt := []byte("0123456789abcdef")
+	gcm, err := canaryKey("", canaryPass, salt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nonce := make([]byte, gcm.NonceSize())
+	v1 := &pem.Block{Type: canaryPEMType, Headers: map[string]string{canarySaltField: hex.EncodeToString(salt)},
+		Bytes: gcm.Seal(nonce, nonce, []byte(`{"FP":9}`), nil)}
+	if err := os.WriteFile(path, pem.EncodeToMemory(v1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckCounter("FP", 8, canaryPass, []string{path}); !errors.Is(err, ErrRollback) {
+		t.Fatalf("got %v, want ErrRollback", err)
+	}
+	if err := CommitCounter("FP", 10, canaryPass, []string{path}); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	block, _ := pem.Decode(data)
+	if block == nil || block.Headers[canaryVerField] != canaryVersion {
+		t.Fatalf("not rewritten as version %s:\n%s", canaryVersion, data)
+	}
+	if err := CheckCounter("FP", 9, canaryPass, []string{path}); !errors.Is(err, ErrRollback) {
+		t.Fatalf("got %v, want ErrRollback", err)
+	}
+	// An unknown or removed version stops signing.
+	for _, v := range []string{"3", ""} {
+		block.Headers[canaryVerField] = v
+		if v == "" {
+			delete(block.Headers, canaryVerField)
+		}
+		if err := os.WriteFile(path, pem.EncodeToMemory(block), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := CheckCounter("FP", 10, canaryPass, []string{path}); err == nil {
+			t.Fatalf("version %q accepted", v)
+		}
+	}
 }
