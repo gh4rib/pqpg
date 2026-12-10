@@ -17,7 +17,7 @@ func mainMenu() menu {
 		notes: []string{"Keys and files of one engine cannot be used with another."},
 		sections: []menuSection{
 			{title: "ENGINES", items: []menuItem{
-				{key: "1", label: engineLabel(crypto.EngineCore, "CIRCL/HPQC engine     [pure Go, every platform]"),
+				{key: "1", label: engineLabel(crypto.EngineCore, "CIRCL/HPQC engine     [default]"),
 					run: func(r *bufio.Reader) { runMenu(r, engineMenu(crypto.EngineCore)) }},
 				{key: "2", label: engineLabel(crypto.EngineOQS, "Open Quantum Safe     [liboqs, Linux]"),
 					run:         func(r *bufio.Reader) { runMenu(r, engineMenu(crypto.EngineOQS)) },
@@ -52,7 +52,7 @@ func engineLabel(e crypto.Engine, label string) string {
 // engines share the file formats; they differ in the suites offered. An
 // operation has the same number in both menus.
 func engineMenu(e crypto.Engine) menu {
-	title := "CIRCL/HPQC ENGINE (pure Go)"
+	title := "CIRCL/HPQC ENGINE"
 	if e == crypto.EngineOQS {
 		title = "OPEN QUANTUM SAFE ENGINE (liboqs 0.16.0)"
 	}

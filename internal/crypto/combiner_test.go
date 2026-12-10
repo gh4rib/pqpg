@@ -74,6 +74,7 @@ func TestKEMEncapsulateEveryKEM(t *testing.T) {
 			continue
 		}
 		t.Run(info.Name, func(t *testing.T) {
+			skipWithoutOQS(t, info.Name)
 			kem, err := NewRegistry().GetKEM(info.Name)
 			if err != nil {
 				t.Skipf("not available here: %v", err)

@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/gh4rib/pqpg/internal/crypto"
 	"github.com/gh4rib/pqpg/internal/phantom"
 )
 
@@ -121,12 +122,12 @@ func needsRAMWorkspace() string {
 	return ""
 }
 
-// oqsUnavailable says why the liboqs engine cannot run on this platform.
-// internal/oqs links a static liboqs built for linux/amd64 (arm64 after a
-// rebuild, see README).
+// oqsUnavailable says why the liboqs engine cannot run, or "": it is left
+// out of builds with the nooqs tag and builds for platforms other than
+// linux/amd64 and linux/arm64.
 func oqsUnavailable() string {
-	if runtime.GOOS != "linux" || (runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64") {
-		return fmt.Sprintf("liboqs is built for linux/amd64 and linux/arm64, this is %s/%s", runtime.GOOS, runtime.GOARCH)
+	if !crypto.OQSAvailable {
+		return fmt.Sprintf("this %s/%s build does not include liboqs", runtime.GOOS, runtime.GOARCH)
 	}
 	return ""
 }

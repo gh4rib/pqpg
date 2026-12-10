@@ -1,3 +1,5 @@
+//go:build linux && (amd64 || arm64) && !nooqs
+
 package crypto
 
 import (
@@ -6,6 +8,9 @@ import (
 
 	"github.com/gh4rib/pqpg/internal/oqs"
 )
+
+// OQSAvailable reports whether this build includes the liboqs engine.
+const OQSAvailable = true
 
 // =========================================================================
 // LIBOQS KEM ADAPTER

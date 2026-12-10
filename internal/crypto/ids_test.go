@@ -178,6 +178,10 @@ func TestRegistryResolves(t *testing.T) {
 	for _, p := range pubKeyAlgos {
 		var err error
 		switch {
+		case p.Library == LibOQS && !OQSAvailable:
+			if _, rerr := r.GetKEM(p.Name); rerr == nil {
+				err = errors.New("resolves in a build without liboqs")
+			}
 		case p.Library == LibLMS:
 			if !lmsName.MatchString(p.Name) {
 				err = errors.New("not an LMS parameter set lms-adapter.go accepts")

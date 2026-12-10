@@ -18,6 +18,7 @@ func lowOrderPoints(size int) [][]byte {
 func TestHybridKEMRejectsLowOrderPoints(t *testing.T) {
 	for _, name := range []string{"Hybrid-ML-KEM-768+X25519", "Hybrid-ML-KEM-1024+X448"} {
 		t.Run(name, func(t *testing.T) {
+			skipWithoutOQS(t, name)
 			kem, err := NewRegistry().GetKEM(name)
 			if err != nil {
 				t.Fatal(err)
@@ -54,6 +55,7 @@ func TestHybridKEMRejectsLowOrderPoints(t *testing.T) {
 func TestHybridDSADomainSeparation(t *testing.T) {
 	for _, name := range []string{"Hybrid-ML-DSA-65+Ed25519", "Hybrid-ML-DSA-87+Ed448"} {
 		t.Run(name, func(t *testing.T) {
+			skipWithoutOQS(t, name)
 			dsa, err := NewRegistry().GetDSA(name)
 			if err != nil {
 				t.Fatal(err)

@@ -3,6 +3,7 @@ package crypto
 import (
 	"bytes"
 	"crypto/subtle"
+	"strings"
 	"testing"
 )
 
@@ -57,6 +58,7 @@ func TestKEMPrivateKeyReuse(t *testing.T) {
 	r := NewRegistry()
 	for _, name := range keyReuseKEMs {
 		t.Run(name, func(t *testing.T) {
+			skipWithoutOQS(t, name)
 			k, err := r.GetKEM(name)
 			if err != nil {
 				t.Fatalf("GetKEM: %v", err)
@@ -92,6 +94,7 @@ func TestDSAPrivateKeyReuse(t *testing.T) {
 	msg := []byte("pqpg key reuse test")
 	for _, name := range keyReuseDSAs {
 		t.Run(name, func(t *testing.T) {
+			skipWithoutOQS(t, name)
 			d, err := r.GetDSA(name)
 			if err != nil {
 				t.Fatalf("GetDSA: %v", err)
@@ -128,4 +131,13 @@ func mustSign(t *testing.T, d DSA, priv, msg []byte) []byte {
 		t.Fatalf("Sign: %v", err)
 	}
 	return sig
+}
+
+// skipWithoutOQS skips a test of a liboqs algorithm in a build without
+// liboqs.
+func skipWithoutOQS(t *testing.T, name string) {
+	t.Helper()
+	if !OQSAvailable && strings.Contains(name, "Oqs-") {
+		t.Skip("built without liboqs")
+	}
 }
