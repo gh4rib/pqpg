@@ -11,13 +11,24 @@ import (
 	"time"
 )
 
-// TestMain lets a test run this binary as pqpg itself.
+// TestMain lets a test run this binary as pqpg itself, and isolates the
+// state folder.
 func TestMain(m *testing.M) {
 	if os.Getenv("PQPG_TEST_MAIN") == "1" {
 		main()
 		return
 	}
-	os.Exit(m.Run())
+	// Keep the tests' anti-rollback canaries out of the real state folder.
+	state, err := os.MkdirTemp("", "pqpg-test-state-*")
+	if err != nil {
+		panic(err)
+	}
+	if err := os.Setenv("XDG_STATE_HOME", state); err != nil {
+		panic(err)
+	}
+	status := m.Run()
+	_ = os.RemoveAll(state)
+	os.Exit(status)
 }
 
 // pqpgProcess is a pqpg process running args.
