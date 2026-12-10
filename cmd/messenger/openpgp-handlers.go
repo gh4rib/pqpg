@@ -132,7 +132,7 @@ func handlePGPCertify(reader *bufio.Reader, engine *openpgp_pqc.OpenPGPEngine) {
 	userID := ""
 	if len(info.UserIDs) > 1 {
 		for i, id := range info.UserIDs {
-			fmt.Printf(" %d) %s\n", i+1, id.ID)
+			fmt.Printf(" %d) %s\n", i+1, printable(id.ID))
 		}
 		fmt.Printf("User ID to certify [1-%d, Enter for all]: ", len(info.UserIDs))
 		if in := readInput(reader); in != "" {

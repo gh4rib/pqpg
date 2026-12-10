@@ -59,7 +59,7 @@ func primaryUserID(info openpgp_pqc.KeyInfo) string {
 	if len(info.UserIDs) == 0 {
 		return "(no user ID)"
 	}
-	return info.UserIDs[0].ID
+	return printable(info.UserIDs[0].ID)
 }
 
 // printPGPKeys lists the local key folders, marking keys unusable for u.
@@ -174,10 +174,10 @@ func printKeyInfo(w io.Writer, info openpgp_pqc.KeyInfo) {
 		fmt.Fprintln(w)
 	}
 	for _, id := range info.UserIDs {
-		fmt.Fprintf(w, "    User ID:     %s\n", id.ID)
+		fmt.Fprintf(w, "    User ID:     %s\n", printable(id.ID))
 		for _, c := range id.Certifications {
 			if c.Verified {
-				fmt.Fprintf(w, "      certified by %s (%s), %s\n", c.Signer, c.Issuer, c.Created.Format(time.DateOnly))
+				fmt.Fprintf(w, "      certified by %s (%s), %s\n", printable(c.Signer), c.Issuer, c.Created.Format(time.DateOnly))
 			} else {
 				fmt.Fprintf(w, "      certification by unknown or unverified key %s, %s\n", c.Issuer, c.Created.Format(time.DateOnly))
 			}

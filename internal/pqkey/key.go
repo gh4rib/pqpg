@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/ProtonMail/go-crypto/openpgp/armor"
 	"github.com/gh4rib/pqpg/internal/crypto"
@@ -207,7 +208,7 @@ func checkUserID(id string) error {
 // SplitUserID splits a user ID made by JoinUserID.
 func SplitUserID(id string) (name, comment, email string, err error) {
 	bad := fmt.Errorf("user ID %q is not of the form \"Name (Comment) <email>\"", id)
-	if strings.ContainsFunc(id, func(r rune) bool { return r < ' ' || r == 0x7f }) {
+	if strings.ContainsFunc(id, func(r rune) bool { return unicode.IsControl(r) }) {
 		return "", "", "", bad
 	}
 	open := strings.LastIndex(id, " <")
