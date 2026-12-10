@@ -70,35 +70,49 @@ func (s *Session) Receive(envelopePath string) (Received, error) {
 		return Received{}, err
 	}
 	defer in.Close()
-	store, err := s.openStore()
-	if err != nil {
-		return Received{}, err
-	}
-	var opened *packet.Opened
-	out, err := writeOutput(ReceivedName(envelopePath), func(w io.Writer) error {
-		contacts, err := store.ListContacts()
-		var hidden *identity.InvalidContactsError
-		if err != nil && !errors.As(err, &hidden) {
+	var r Received
+	err = s.updateStore(func(store *identity.SessionStore) error {
+		out, err := writeOutput(ReceivedName(envelopePath), func(w io.Writer) (err error) {
+			r, err = s.open(in, w, store)
 			return err
-		}
-		senders := make([]*identity.Profile, len(contacts))
-		for i := range contacts {
-			senders[i] = &contacts[i]
-		}
-		opened, err = packet.Open(in, w, store, s.Keyring, senders)
+		})
+		r.Output = out
 		return err
 	})
-	if cerr := store.Close(); err == nil && cerr != nil {
-		err = errors.Join(cerr, removeLeftover(out))
+	return s.received(r, err)
+}
+
+// open verifies and decrypts a message from in to w, adding it to store's
+// replay cache. Its signer must be in the address book or be this identity.
+func (s *Session) open(in io.Reader, w io.Writer, store *identity.SessionStore) (Received, error) {
+	contacts, err := store.ListContacts()
+	var hidden *identity.InvalidContactsError
+	if err != nil && !errors.As(err, &hidden) {
+		return Received{}, err
 	}
+	senders := make([]*identity.Profile, len(contacts))
+	for i := range contacts {
+		senders[i] = &contacts[i]
+	}
+	opened, err := packet.Open(in, w, store, s.Keyring, senders)
 	if err != nil {
 		return Received{}, err
 	}
-	r := Received{Output: out, Signer: opened.Signer, At: opened.At}
-	if err := s.commit(); err != nil {
-		return r, &StateNotSavedError{Err: err}
+	return Received{Signer: opened.Signer, At: opened.At}, nil
+}
+
+// received is the result of a receiving operation that ended with err: the
+// output file is kept if only the replay cache could not be saved, and
+// removed after any other error.
+func (s *Session) received(r Received, err error) (Received, error) {
+	var notSaved *StateNotSavedError
+	if err != nil && !errors.As(err, &notSaved) {
+		if r.Output != "" {
+			err = errors.Join(err, removeLeftover(r.Output))
+		}
+		return Received{}, err
 	}
-	return r, nil
+	return r, err
 }
 
 // LockVault encrypts the file inputPath to the identity itself, writing

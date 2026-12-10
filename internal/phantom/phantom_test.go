@@ -143,3 +143,21 @@ func TestUnlockAndLockRoundTrip(t *testing.T) {
 		}
 	}
 }
+
+func TestDestroyAll(t *testing.T) {
+	if err := Check(); err != nil {
+		t.Skip(err)
+	}
+	defer func() { live.closed = false }()
+	w, err := NewWorkspace()
+	if err != nil {
+		t.Fatal(err)
+	}
+	DestroyAll()
+	if _, err := os.Stat(w.MountPoint); !os.IsNotExist(err) {
+		t.Fatalf("workspace still there: %v", err)
+	}
+	if _, err := NewWorkspace(); err == nil {
+		t.Fatal("a workspace was created after DestroyAll")
+	}
+}

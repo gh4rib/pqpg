@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 )
 
 // CreateOutputFile creates a new file with mode 0600. It never overwrites
@@ -32,6 +33,36 @@ func CreateOutputFile(name string) (*os.File, string, error) {
 	return nil, "", fmt.Errorf("%s and 1000 numbered variants already exist", name)
 }
 
+// outputs holds the files being written, so RemovePartialOutputs can delete
+// them when a signal ends the process.
+var outputs = struct {
+	sync.Mutex
+	paths map[string]bool
+}{paths: map[string]bool{}}
+
+// trackOutput records path as being written until the returned function
+// runs.
+func trackOutput(path string) (done func()) {
+	outputs.Lock()
+	defer outputs.Unlock()
+	outputs.paths[path] = true
+	return func() {
+		outputs.Lock()
+		defer outputs.Unlock()
+		delete(outputs.paths, path)
+	}
+}
+
+// RemovePartialOutputs deletes the output files that are still being
+// written. A process about to exit because of a signal calls it.
+func RemovePartialOutputs() {
+	outputs.Lock()
+	defer outputs.Unlock()
+	for path := range outputs.paths {
+		_ = os.Remove(path)
+	}
+}
+
 // writeOutput creates a new output file from name (see CreateOutputFile),
 // runs write on it and closes it. If write or the close fails, the file is
 // removed and the error returned.
@@ -40,6 +71,7 @@ func writeOutput(name string, write func(io.Writer) error) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("create the output file: %w", err)
 	}
+	defer trackOutput(path)()
 	err = write(f)
 	if cerr := f.Close(); err == nil {
 		err = cerr

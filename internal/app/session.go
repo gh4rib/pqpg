@@ -13,6 +13,9 @@ package app
 import (
 	"errors"
 	"fmt"
+	"io/fs"
+	"syscall"
+	"time"
 
 	"github.com/gh4rib/pqpg/internal/crypto"
 	"github.com/gh4rib/pqpg/internal/identity"
@@ -54,8 +57,7 @@ type AccessDeniedError struct{ Err error }
 func (e *AccessDeniedError) Error() string { return "access denied: " + e.Err.Error() }
 func (e *AccessDeniedError) Unwrap() error { return e.Err }
 
-// Close wipes and removes the RAM workspace. Changes not saved with Commit
-// are lost.
+// Close wipes and removes the RAM workspace.
 func (s *Session) Close() { s.workspace.Destroy() }
 
 // Profile returns the unlocked identity's public profile.
@@ -94,10 +96,58 @@ func (s *Session) openStore() (*identity.SessionStore, error) {
 	return store, nil
 }
 
-// commit writes the workspace's changed state (sessions.db) back to the
-// private folder.
-func (s *Session) commit() error {
-	return phantom.LockRAMToVault(s.workspace.MountPoint, s.privDir)
+// lockWait is how long an operation waits for another PQPG process that is
+// using the same identity.
+var lockWait = 2 * time.Minute
+
+// lockIdentity takes the identity lock on privDir, waiting up to lockWait.
+// In a folder PQPG cannot write to there is nothing to protect (no change
+// could be saved either), so no lock is taken.
+func lockIdentity(privDir string) (unlock func(), err error) {
+	for deadline := time.Now().Add(lockWait); ; {
+		unlock, err := identity.LockIdentity(privDir)
+		switch {
+		case err == nil:
+			return unlock, nil
+		case errors.Is(err, fs.ErrPermission), errors.Is(err, syscall.EROFS):
+			return func() {}, nil
+		case !errors.Is(err, identity.ErrIdentityLocked) || time.Now().After(deadline):
+			return nil, err
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// updateStore runs change on the session database and saves the database to
+// the private folder. The identity lock is held from reading the saved
+// database to replacing it, so two PQPG processes cannot overwrite each
+// other's changes (a lost replay-cache entry would let a message be
+// replayed). If change fails nothing is saved; if only saving fails, the
+// error is a *StateNotSavedError.
+func (s *Session) updateStore(change func(*identity.SessionStore) error) error {
+	unlock, err := lockIdentity(s.privDir)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if err := phantom.RefreshSessions(s.privDir, s.workspace.MountPoint); err != nil {
+		return err
+	}
+	store, err := s.openStore()
+	if err != nil {
+		return err
+	}
+	err = change(store)
+	if cerr := store.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return err
+	}
+	if err := phantom.LockRAMToVault(s.workspace.MountPoint, s.privDir); err != nil {
+		return &StateNotSavedError{Err: err}
+	}
+	return nil
 }
 
 // Contacts lists the address book. Keys that do not verify are left out and
@@ -132,19 +182,14 @@ func (s *Session) ImportContact(pubDir string) (*identity.Profile, int, error) {
 // ImportContactKey adds a verified public key (from InspectKey or
 // identity.ParseProfile) to the address book, as ImportContact does.
 func (s *Session) ImportContactKey(prof *identity.Profile) (*identity.Profile, int, error) {
-	store, err := s.openStore()
-	if err != nil {
-		return nil, 0, err
-	}
-	stored, added, err := store.ImportContact(prof)
-	if cerr := store.Close(); err == nil {
-		err = cerr
-	}
+	var stored *identity.Profile
+	var added int
+	err := s.updateStore(func(store *identity.SessionStore) (err error) {
+		stored, added, err = store.ImportContact(prof)
+		return err
+	})
 	if err != nil {
 		return nil, 0, fmt.Errorf("save the contact: %w", err)
-	}
-	if err := s.commit(); err != nil {
-		return nil, 0, &StateNotSavedError{Err: err}
 	}
 	return stored, added, nil
 }

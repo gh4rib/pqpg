@@ -156,3 +156,49 @@ func TestSendReceiveAndSignaturesDoNotOverwrite(t *testing.T) {
 		t.Fatal("refused envelope left a file behind")
 	}
 }
+
+// TestConcurrentSessions: two sessions of one identity, unlocked before
+// either changes anything, must not overwrite each other's address book.
+func TestConcurrentSessions(t *testing.T) {
+	dir := t.TempDir()
+	gen := func(name string) string {
+		_, out, err := GenerateIdentity(NewIdentity{Name: name, Email: name + "@example.invalid", Passphrase: testPass, Suite: testSuite(t), Dir: dir})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	hub, one, two := gen("Hub"), gen("One"), gen("Two")
+	open := func() *Session {
+		s, err := Unlock(filepath.Join(hub, "private"), testPass)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(s.Close)
+		return s
+	}
+	s1, s2 := open(), open()
+	if _, _, err := s1.ImportContact(filepath.Join(one, "public")); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s2.ImportContact(filepath.Join(two, "public")); err != nil {
+		t.Fatal(err)
+	}
+	contacts, _, err := open().Contacts()
+	if err != nil || len(contacts) != 2 {
+		t.Fatalf("%d contacts (%v), want 2", len(contacts), err)
+	}
+
+	// While another process holds the identity, a change waits, then fails.
+	saved := lockWait
+	lockWait = 0
+	defer func() { lockWait = saved }()
+	unlock, err := identity.LockIdentity(filepath.Join(hub, "private"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unlock()
+	if _, _, err := s1.ImportContact(filepath.Join(two, "public")); !errors.Is(err, identity.ErrIdentityLocked) {
+		t.Fatalf("got %v, want ErrIdentityLocked", err)
+	}
+}

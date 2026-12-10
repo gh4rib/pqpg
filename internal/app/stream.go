@@ -30,32 +30,30 @@ func (s *Session) EncryptStream(recipients []*identity.Profile, in io.Reader, ou
 // saved to the private folder on success; if that fails the output has
 // been written and a *StateNotSavedError is returned with the result.
 func (s *Session) DecryptStream(in io.Reader, out io.Writer) (Received, error) {
-	store, err := s.openStore()
-	if err != nil {
-		return Received{}, err
-	}
-	contacts, err := store.ListContacts()
-	var hidden *identity.InvalidContactsError
-	if err != nil && !errors.As(err, &hidden) {
-		_ = store.Close() // the listing error is the one to report
-		return Received{}, err
-	}
-	senders := make([]*identity.Profile, len(contacts))
-	for i := range contacts {
-		senders[i] = &contacts[i]
-	}
-	opened, err := packet.Open(in, out, store, s.Keyring, senders)
-	if cerr := store.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		return Received{}, err
-	}
-	r := Received{Signer: opened.Signer, At: opened.At}
-	if err := s.commit(); err != nil {
-		return r, &StateNotSavedError{Err: err}
-	}
-	return r, nil
+	var r Received
+	err := s.updateStore(func(store *identity.SessionStore) (err error) {
+		r, err = s.open(in, out, store)
+		return err
+	})
+	return s.received(r, err)
+}
+
+// DecryptFile is DecryptStream into the new file path (see WriteNewFile).
+// The file is complete before the message enters the saved replay cache, so
+// an interrupted run never leaves a message that can no longer be opened.
+func (s *Session) DecryptFile(in io.Reader, path string) (Received, error) {
+	var r Received
+	err := s.updateStore(func(store *identity.SessionStore) error {
+		err := WriteNewFile(path, func(w io.Writer) (err error) {
+			r, err = s.open(in, w, store)
+			return err
+		})
+		if err == nil {
+			r.Output = path
+		}
+		return err
+	})
+	return s.received(r, err)
 }
 
 // LockVaultStream encrypts in for this identity alone (vault v4).
@@ -99,6 +97,29 @@ func VerifyStream(prof *identity.Profile, in io.Reader, sig []byte) (packet.Deta
 // ReadSignatureFile reads a detached signature file (at most a few MiB).
 func ReadSignatureFile(path string) ([]byte, error) { return readSmall(path, maxSignatureFile) }
 
+// HideInCarrierFile hides payloadPath in carrierPath, writing the new file
+// out (see WriteNewFile) as format: "png" or "bmp" for an image carrier,
+// "wav" or "aiff" for audio.
+func HideInCarrierFile(payloadPath, carrierPath, format, out string) error {
+	if err := checkCarrierFormat(carrierPath, format); err != nil {
+		return err
+	}
+	payload, err := os.Open(payloadPath) // #nosec G304 -- a file the user chose to hide
+	if err != nil {
+		return err
+	}
+	defer payload.Close()
+	return WriteNewFile(out, func(io.Writer) error { return embed(payload, carrierPath, out, format) })
+}
+
+// ExtractStream recovers the payload hidden in carrierPath to w.
+func ExtractStream(carrierPath string, w io.Writer) error {
+	if IsAudioCarrier(carrierPath) {
+		return packet.ExtractFromAudio(carrierPath, w)
+	}
+	return packet.ExtractFromImage(carrierPath, w)
+}
+
 // WriteNewFile creates path, which must not exist, runs write on it and
 // closes it. Unlike CreateOutputFile it never picks another name: scripts
 // get the file they asked for or an error. On any error the file is
@@ -111,6 +132,7 @@ func WriteNewFile(path string, write func(io.Writer) error) error {
 		}
 		return err
 	}
+	defer trackOutput(path)()
 	err = write(f)
 	if cerr := f.Close(); err == nil {
 		err = cerr

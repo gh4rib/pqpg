@@ -24,7 +24,7 @@ func readSecret(reader *bufio.Reader) []byte {
 	if reader.Buffered() > 0 || !term.IsTerminal(fd) {
 		return []byte(readInput(reader))
 	}
-	secret, err := term.ReadPassword(fd)
+	secret, err := readPassword(fd)
 	fmt.Println()
 	if err != nil {
 		panic(errInputClosed{})

@@ -1,8 +1,9 @@
 package main
 
 import (
-	"bufio"
 	"bytes"
+	"cmp"
+	"crypto/subtle"
 	"encoding/hex"
 	"errors"
 	"flag"
@@ -10,6 +11,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -17,7 +19,6 @@ import (
 	"github.com/gh4rib/pqpg/internal/app"
 	"github.com/gh4rib/pqpg/internal/crypto"
 	"github.com/gh4rib/pqpg/internal/identity"
-	"golang.org/x/term"
 )
 
 // The command-line front end: `pqpg <command> [options] [file]`, for
@@ -56,9 +57,7 @@ var commands = []command{
 type cli struct {
 	stdin          io.Reader
 	stdout, stderr io.Writer
-	// passphrase sources
-	passFD   int
-	passFile string
+	pass           secretSource
 	// askPass reads a passphrase without echo from the terminal; nil: no terminal
 	askPass func() ([]byte, error)
 }
@@ -95,19 +94,24 @@ func runCLI(args []string, stdin io.Reader, stdout, stderr io.Writer, askPass fu
 		fmt.Fprintf(stderr, "pqpg: unknown command %q (pqpg help lists them)\n", args[0])
 		return 2
 	}
-	c := &cli{stdin: stdin, stdout: stdout, stderr: stderr, passFD: -1, askPass: askPass}
+	c := &cli{stdin: stdin, stdout: stdout, stderr: stderr, askPass: askPass}
 	fs := flag.NewFlagSet("pqpg "+cmd.name, flag.ContinueOnError)
-	fs.SetOutput(stderr)
-	fs.Usage = func() { fmt.Fprintf(stderr, "Usage: pqpg %s %s\n  %s\n", cmd.name, cmd.args, cmd.help) }
-	fs.IntVar(&c.passFD, "passphrase-fd", -1, "read the passphrase from this file descriptor")
-	fs.StringVar(&c.passFile, "passphrase-file", "", "read the passphrase from this file")
+	fs.SetOutput(io.Discard) // runCLI reports errors itself
+	fs.Usage = func() {}
+	usage := func(w io.Writer) { fmt.Fprintf(w, "Usage: pqpg %s %s\n  %s\n", cmd.name, cmd.args, cmd.help) }
+	c.pass.addFlags(fs, "passphrase")
 	if err := cmd.run(c, fs, args[1:]); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			usage(stdout)
+			fmt.Fprintln(stdout, "\nOptions:")
+			fs.SetOutput(stdout)
+			fs.PrintDefaults()
+			return 0
+		}
 		var u usageError
-		if errors.As(err, &u) || errors.Is(err, flag.ErrHelp) {
-			if !errors.Is(err, flag.ErrHelp) {
-				fmt.Fprintf(stderr, "pqpg %s: %v\n", cmd.name, err)
-			}
-			fs.Usage()
+		if errors.As(err, &u) {
+			fmt.Fprintf(stderr, "pqpg %s: %v\n", cmd.name, err)
+			usage(stderr)
 			return 2
 		}
 		fmt.Fprintf(stderr, "pqpg %s: %v\n", cmd.name, err)
@@ -119,22 +123,24 @@ func runCLI(args []string, stdin io.Reader, stdout, stderr io.Writer, askPass fu
 // parse parses flags, allowing them before and after the positional
 // arguments, and checks the number of positional arguments.
 func parse(fs *flag.FlagSet, args []string, min, max int) ([]string, error) {
-	var pos []string
+	var pos, rest []string
+	if i := slices.Index(args, "--"); i >= 0 {
+		args, rest = args[:i], args[i+1:]
+	}
 	for {
-		if err := fs.Parse(args); err != nil {
+		if err := fs.Parse(args); errors.Is(err, flag.ErrHelp) {
 			return nil, err
+		} else if err != nil {
+			return nil, usageError{err.Error()}
 		}
 		args = fs.Args()
 		if len(args) == 0 {
 			break
 		}
-		if args[0] == "--" {
-			pos = append(pos, args[1:]...)
-			break
-		}
 		pos = append(pos, args[0])
 		args = args[1:]
 	}
+	pos = append(pos, rest...)
 	if len(pos) < min || len(pos) > max {
 		return nil, usageError{fmt.Sprintf("expected %d to %d arguments, got %d", min, max, len(pos))}
 	}
@@ -147,55 +153,90 @@ type multiFlag []string
 func (m *multiFlag) String() string     { return strings.Join(*m, ",") }
 func (m *multiFlag) Set(v string) error { *m = append(*m, v); return nil }
 
-// passphrase reads the passphrase from the configured source. With confirm,
-// a prompted passphrase is asked twice.
-func (c *cli) passphrase(prompt string, confirm bool) ([]byte, error) {
-	readFirstLine := func(r io.Reader) ([]byte, error) {
-		line, err := bufio.NewReader(io.LimitReader(r, 64<<10)).ReadBytes('\n')
-		if err != nil && err != io.EOF {
-			return nil, err
+// secretSource is where a passphrase or password comes from.
+type secretSource struct {
+	fd   int    // a file descriptor, or -1
+	file string // a file, or ""
+}
+
+// addFlags registers --<name>-fd and --<name>-file.
+func (src *secretSource) addFlags(fs *flag.FlagSet, name string) {
+	fs.IntVar(&src.fd, name+"-fd", -1, "read the "+name+" from this file descriptor (first line)")
+	fs.StringVar(&src.file, name+"-file", "", "read the "+name+" from this `file` (first line)")
+}
+
+// readSecretLine reads up to a newline one byte at a time, so what follows stays
+// unread (it may be the data, with --passphrase-fd 0).
+func readSecretLine(r io.Reader) ([]byte, error) {
+	line, b := make([]byte, 0, 256), make([]byte, 1)
+	for len(line) < 64<<10 {
+		n, err := r.Read(b)
+		if n == 1 {
+			if b[0] == '\n' {
+				return line, nil
+			}
+			line = append(line, b[0])
 		}
-		return bytes.TrimRight(line, "\r\n"), nil
-	}
-	switch {
-	case c.passFD >= 0 && c.passFile != "":
-		return nil, usageError{"use only one of --passphrase-fd and --passphrase-file"}
-	case c.passFD >= 0:
-		f := os.NewFile(uintptr(c.passFD), "passphrase-fd")
-		if f == nil {
-			return nil, fmt.Errorf("bad file descriptor %d", c.passFD)
+		if err == io.EOF {
+			return line, nil
 		}
-		defer f.Close()
-		return readFirstLine(f)
-	case c.passFile != "":
-		f, err := os.Open(c.passFile) // #nosec G304 -- a file the user named
 		if err != nil {
 			return nil, err
 		}
-		defer f.Close()
-		return readFirstLine(f)
-	case c.askPass == nil:
-		return nil, errors.New("no passphrase: use --passphrase-fd or --passphrase-file, or run in a terminal")
 	}
-	fmt.Fprint(c.stderr, prompt)
-	pass, err := c.askPass()
+	return nil, errors.New("the first line is too long")
+}
+
+// secret reads a passphrase or password from src or, without one, from the
+// terminal (twice with confirm). Surrounding space is trimmed, as the menu
+// does, so one passphrase works in both.
+func (c *cli) secret(src secretSource, name, prompt string, confirm bool) ([]byte, error) {
+	var raw []byte
+	var err error
+	switch {
+	case src.fd >= 0 && src.file != "":
+		return nil, usageError{fmt.Sprintf("use only one of --%s-fd and --%s-file", name, name)}
+	case src.fd == 0:
+		raw, err = readSecretLine(c.stdin)
+	case src.fd > 0:
+		f := os.NewFile(uintptr(src.fd), name+"-fd")
+		if f == nil {
+			return nil, fmt.Errorf("bad file descriptor %d", src.fd)
+		}
+		defer f.Close()
+		raw, err = readSecretLine(f)
+	case src.file != "":
+		f, ferr := os.Open(src.file)
+		if ferr != nil {
+			return nil, ferr
+		}
+		defer f.Close()
+		raw, err = readSecretLine(f)
+	case c.askPass == nil:
+		return nil, fmt.Errorf("no %s: use --%s-fd or --%s-file, or run in a terminal", name, name, name)
+	default:
+		fmt.Fprint(c.stderr, prompt)
+		raw, err = c.askPass()
+		if err == nil && confirm {
+			fmt.Fprint(c.stderr, "Repeat it: ")
+			var again []byte
+			again, err = c.askPass()
+			defer crypto.Wipe(again)
+			if err == nil && subtle.ConstantTimeCompare(raw, again) != 1 {
+				crypto.Wipe(raw)
+				return nil, errors.New("the two entries differ")
+			}
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
-	if confirm {
-		fmt.Fprint(c.stderr, "Repeat it: ")
-		again, err := c.askPass()
-		if err != nil {
-			crypto.Wipe(pass)
-			return nil, err
-		}
-		defer crypto.Wipe(again)
-		if !bytes.Equal(pass, again) {
-			crypto.Wipe(pass)
-			return nil, errors.New("the passphrases differ")
-		}
-	}
-	return pass, nil
+	return bytes.TrimSpace(raw), nil
+}
+
+// passphrase reads the passphrase of a private key.
+func (c *cli) passphrase(prompt string, confirm bool) ([]byte, error) {
+	return c.secret(c.pass, "passphrase", prompt, confirm)
 }
 
 // identityDir resolves -k to an identity's private folder.
@@ -210,15 +251,28 @@ func identityDir(arg string) (string, error) {
 		}
 		arg = ids[0].Dir
 	}
-	for _, cand := range []string{arg, "keys_" + strings.ReplaceAll(arg, " ", "_")} {
-		if fi, err := os.Stat(filepath.Join(cand, "private")); err == nil && fi.IsDir() {
-			return filepath.Join(cand, "private"), nil
-		}
-		if _, err := os.Stat(filepath.Join(cand, identity.PrivateKeyFile)); err == nil {
-			return cand, nil
-		}
+	if dir := localIdentity(arg); dir != "" {
+		return filepath.Join(dir, "private"), nil
+	}
+	if fi, err := os.Stat(filepath.Join(arg, "private")); err == nil && fi.IsDir() {
+		return filepath.Join(arg, "private"), nil
+	}
+	if _, err := os.Stat(filepath.Join(arg, identity.PrivateKeyFile)); err == nil {
+		return arg, nil
 	}
 	return "", fmt.Errorf("no identity %q (a keys_<name> folder, its private folder, or a name)", arg)
+}
+
+// localIdentity returns the folder keys_<name> of a local identity, or "".
+func localIdentity(name string) string {
+	dir := "keys_" + strings.ReplaceAll(name, " ", "_")
+	if strings.ContainsRune(name, os.PathSeparator) {
+		return ""
+	}
+	if _, err := os.Stat(filepath.Join(dir, "private", identity.PublicKeyFile)); err != nil {
+		return ""
+	}
+	return dir
 }
 
 // unlock resolves -k, reads the passphrase and unlocks the identity.
@@ -277,11 +331,13 @@ func normFingerprint(s string) string {
 	return h
 }
 
-// findProfile resolves a recipient or signer: a key file or folder, a
-// fingerprint (or its last 16+ hex digits), or a unique part of a user ID,
-// among candidates.
+// findProfile resolves a recipient: a fingerprint (or its last 16+ hex
+// digits) or a unique part of a user ID among candidates, or else a key file
+// or folder. Candidates come first, so a folder that happens to have a
+// contact's name cannot take the contact's place; a path with a separator
+// always means a file.
 func findProfile(arg string, candidates []*identity.Profile) (*identity.Profile, error) {
-	if _, err := os.Stat(arg); err == nil {
+	if strings.ContainsRune(arg, os.PathSeparator) {
 		return app.InspectKey(arg)
 	}
 	var matches []*identity.Profile
@@ -300,6 +356,9 @@ func findProfile(arg string, candidates []*identity.Profile) (*identity.Profile,
 	}
 	switch len(matches) {
 	case 0:
+		if _, err := os.Stat(arg); err == nil {
+			return app.InspectKey(arg)
+		}
 		return nil, fmt.Errorf("no key matches %q (import it first, or give its file)", arg)
 	case 1:
 		return matches[0], nil
@@ -559,17 +618,15 @@ func cmdDecrypt(c *cli, fs *flag.FlagSet, args []string) error {
 	}
 	defer s.Close()
 	var r app.Received
-	_, err = c.writeOut(*out, "", func(w io.Writer) error {
-		var err error
-		r, err = s.DecryptStream(in, w)
-		var notSaved *app.StateNotSavedError
-		if errors.As(err, &notSaved) {
-			fmt.Fprintf(c.stderr, "warning: the replay cache could not be saved (%v): this message would be accepted again\n", notSaved.Err)
-			return nil
-		}
-		return err
-	})
-	if err != nil {
+	if *out == "" || *out == "-" {
+		r, err = s.DecryptStream(in, c.stdout)
+	} else {
+		r, err = s.DecryptFile(in, *out)
+	}
+	var notSaved *app.StateNotSavedError
+	if errors.As(err, &notSaved) {
+		fmt.Fprintf(c.stderr, "warning: the replay cache could not be saved (%v): this message would be accepted again\n", notSaved.Err)
+	} else if err != nil {
 		return err
 	}
 	fmt.Fprintf(c.stderr, "good signature from %s\n  made %s, key %s\n", r.Signer.UserID(), r.At.Local().Format(time.DateTime+" MST"), r.Signer.Fingerprint)
@@ -597,14 +654,27 @@ func cmdSign(c *cli, fs *flag.FlagSet, args []string) error {
 	if err != nil {
 		return err
 	}
+	ext := ".pqc_sig"
+	if scheme := app.StatefulScheme(prof); scheme != "" {
+		ext = "." + strings.ToLower(scheme) + "_sig"
+	}
+	def := ""
+	if name != "" {
+		def = name + ext
+	}
+	// Check the output before signing: a stateful key spends a one-time key.
+	if dst := cmp.Or(*out, def); dst != "" && dst != "-" {
+		if _, err := os.Lstat(dst); err == nil {
+			return fmt.Errorf("%s already exists; PQPG never overwrites files", dst)
+		}
+	}
 	pass, err := c.passphrase("Passphrase for "+dir+": ", false)
 	if err != nil {
 		return err
 	}
 	defer crypto.Wipe(pass)
-	var sig, ext string
-	if scheme := app.StatefulScheme(prof); scheme != "" {
-		ext = "." + strings.ToLower(scheme) + "_sig"
+	var sig string
+	if ext != ".pqc_sig" {
 		if sig, err = app.SignStatefulStream(dir, pass, in, *accept); err != nil {
 			if errors.Is(err, identity.ErrCanaryMissing) {
 				return fmt.Errorf("%w; if this is the newest copy of the key, add --accept-missing-canary", err)
@@ -612,7 +682,6 @@ func cmdSign(c *cli, fs *flag.FlagSet, args []string) error {
 			return err
 		}
 	} else {
-		ext = ".pqc_sig"
 		s, err := app.Unlock(dir, pass)
 		if err != nil {
 			return err
@@ -621,10 +690,6 @@ func cmdSign(c *cli, fs *flag.FlagSet, args []string) error {
 		if sig, err = s.SignStream(in); err != nil {
 			return err
 		}
-	}
-	def := ""
-	if name != "" {
-		def = name + ext
 	}
 	where, err := c.writeOut(*out, def, func(w io.Writer) error { _, err := io.WriteString(w, sig); return err })
 	if err != nil {
@@ -649,15 +714,14 @@ func cmdVerify(c *cli, fs *flag.FlagSet, args []string) error {
 	if *signer == "" {
 		return usageError{"--signer is required"}
 	}
-	prof, err := app.InspectKey(*signer)
+	// A local identity's name comes before a file or folder of that name.
+	path := *signer
+	if dir := localIdentity(*signer); dir != "" {
+		path = dir
+	}
+	prof, err := app.InspectKey(path)
 	if err != nil {
-		dir, derr := identityDir(*signer)
-		if derr != nil {
-			return err
-		}
-		if prof, err = app.LoadProfile(dir); err != nil {
-			return err
-		}
+		return err
 	}
 	sig, err := app.ReadSignatureFile(pos[0])
 	if err != nil {
@@ -754,15 +818,15 @@ func runCLIMain(args []string) int {
 	if tty, err := os.OpenFile("/dev/tty", os.O_RDWR, 0); err == nil {
 		defer tty.Close()
 		askPass = func() ([]byte, error) {
-			pass, err := term.ReadPassword(int(tty.Fd())) // #nosec G115 -- a file descriptor fits in an int
+			pass, err := readPassword(int(tty.Fd())) // #nosec G115 -- a file descriptor fits in an int
 			fmt.Fprintln(os.Stderr)
 			return pass, err
 		}
 	}
-	out := bufio.NewWriter(os.Stdout)
+	out := &stickyWriter{w: os.Stdout}
 	status := runCLI(args, os.Stdin, out, os.Stderr, askPass)
-	if err := out.Flush(); err != nil {
-		fmt.Fprintf(os.Stderr, "pqpg: writing output: %v\n", err)
+	if out.err != nil && status == 0 {
+		fmt.Fprintf(os.Stderr, "pqpg: writing output: %v\n", out.err)
 		return 1
 	}
 	return status

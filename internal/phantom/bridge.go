@@ -22,6 +22,14 @@ func UnlockVaultToRAM(privPath string, tmpfsPath string) error {
 			return fmt.Errorf("copy %s to RAM: %w", name, err)
 		}
 	}
+	return RefreshSessions(privPath, tmpfsPath)
+}
+
+// RefreshSessions copies sessions.db, if it exists, from an identity's
+// private folder into the workspace, replacing the workspace's copy. Call it
+// with the identity lock held before changing the database, so changes that
+// another PQPG process saved since the workspace was unpacked are kept.
+func RefreshSessions(privPath, tmpfsPath string) error {
 	dbPath := filepath.Join(privPath, "sessions.db")
 	if _, err := os.Stat(dbPath); err == nil {
 		if err := secureCopy(dbPath, filepath.Join(tmpfsPath, "sessions.db")); err != nil {

@@ -7,6 +7,7 @@ import (
 )
 
 func main() {
+	cleanUpOnSignals()
 	if len(os.Args) > 1 {
 		os.Exit(runCLIMain(os.Args[1:]))
 	}

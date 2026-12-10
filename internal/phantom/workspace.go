@@ -1,10 +1,35 @@
 package phantom
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
+	"sync"
 )
+
+// live holds the workspaces that exist, so DestroyAll can remove them when
+// a signal ends the process.
+var live = struct {
+	sync.Mutex
+	closed bool
+	dirs   map[string]*Workspace
+}{dirs: map[string]*Workspace{}}
+
+// DestroyAll destroys every live workspace and refuses new ones. A process
+// about to exit because of a signal calls it: exiting skips deferred calls.
+func DestroyAll() {
+	live.Lock()
+	live.closed = true
+	all := make([]*Workspace, 0, len(live.dirs))
+	for _, w := range live.dirs {
+		all = append(all, w)
+	}
+	live.Unlock()
+	for _, w := range all {
+		w.Destroy()
+	}
+}
 
 // ramDiskBase is where workspaces are created.
 const ramDiskBase = "/dev/shm"
@@ -37,6 +62,11 @@ func newWorkspaceIn(base string) (*Workspace, error) {
 	if err := checkRAMBacked(base); err != nil {
 		return nil, fmt.Errorf("refusing to create the phantom workspace: %w", err)
 	}
+	live.Lock()
+	defer live.Unlock()
+	if live.closed {
+		return nil, errors.New("PQPG is exiting")
+	}
 	// MkdirTemp picks a random name, creates the directory exclusively
 	// (so a directory planted in the shared /dev/shm is never reused) and
 	// gives it mode 0700.
@@ -44,7 +74,9 @@ func newWorkspaceIn(base string) (*Workspace, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to create phantom RAM directory: %w", err)
 	}
-	return &Workspace{MountPoint: dir}, nil
+	w := &Workspace{MountPoint: dir}
+	live.dirs[dir] = w
+	return w, nil
 }
 
 // Destroy overwrites every regular file in the workspace with zeros and
@@ -63,6 +95,9 @@ func (w *Workspace) Destroy() {
 		_ = root.Close()
 	}
 	_ = os.RemoveAll(w.MountPoint)
+	live.Lock()
+	delete(live.dirs, w.MountPoint)
+	live.Unlock()
 }
 
 // zeroFile overwrites the regular file at path inside root with zeros.

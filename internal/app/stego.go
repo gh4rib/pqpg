@@ -20,16 +20,30 @@ func IsAudioCarrier(path string) bool {
 	return false
 }
 
+// checkCarrierFormat reports whether an output format fits a carrier.
+func checkCarrierFormat(carrierPath, format string) error {
+	audio := IsAudioCarrier(carrierPath)
+	if audio && format != "wav" && format != "aiff" || !audio && format != "png" && format != "bmp" {
+		return errors.New("output format " + format + " does not fit the carrier")
+	}
+	return nil
+}
+
+// embed hides payload in a copy of carrierPath written to out.
+func embed(payload io.Reader, carrierPath, out, format string) error {
+	if IsAudioCarrier(carrierPath) {
+		return packet.EmbedInAudio(payload, carrierPath, out, format)
+	}
+	return packet.EmbedInImage(payload, carrierPath, out, format)
+}
+
 // HideInCarrier hides the file payloadPath in the least significant bits
 // of carrierPath, writing <carrier>_stego.<format> in the current directory.
 // format is "png" or "bmp" for an image carrier, "wav" or "aiff" for audio.
 // It returns the output's name.
 func HideInCarrier(payloadPath, carrierPath, format string) (string, error) {
-	audio := IsAudioCarrier(carrierPath)
-	switch {
-	case audio && format != "wav" && format != "aiff",
-		!audio && format != "png" && format != "bmp":
-		return "", errors.New("output format " + format + " does not fit the carrier")
+	if err := checkCarrierFormat(carrierPath, format); err != nil {
+		return "", err
 	}
 	payload, err := os.Open(payloadPath) // #nosec G304 -- a file the user chose to hide
 	if err != nil {
@@ -47,12 +61,8 @@ func HideInCarrier(payloadPath, carrierPath, format string) (string, error) {
 	if err := f.Close(); err != nil {
 		return "", errors.Join(err, removeLeftover(out))
 	}
-	if audio {
-		err = packet.EmbedInAudio(payload, carrierPath, out, format)
-	} else {
-		err = packet.EmbedInImage(payload, carrierPath, out, format)
-	}
-	if err != nil {
+	defer trackOutput(out)()
+	if err := embed(payload, carrierPath, out, format); err != nil {
 		return "", errors.Join(err, removeLeftover(out))
 	}
 	return out, nil
@@ -62,9 +72,6 @@ func HideInCarrier(payloadPath, carrierPath, format string) (string, error) {
 // extracted_payload.asc in the current directory, and returns its name.
 func ExtractFromCarrier(carrierPath string) (string, error) {
 	return writeOutput("extracted_payload.asc", func(w io.Writer) error {
-		if IsAudioCarrier(carrierPath) {
-			return packet.ExtractFromAudio(carrierPath, w)
-		}
-		return packet.ExtractFromImage(carrierPath, w)
+		return ExtractStream(carrierPath, w)
 	})
 }

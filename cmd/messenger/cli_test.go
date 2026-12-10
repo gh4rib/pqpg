@@ -135,6 +135,31 @@ func TestCLI(t *testing.T) {
 		mustRun(t, "x", args([]string{"encrypt", "-k", "Alice", "-r", "bob.asc"}, a...)...)
 	})
 
+	t.Run("robustness", func(t *testing.T) {
+		// A folder with a contact's name does not take the contact's place.
+		if err := os.MkdirAll("Bob", 0o700); err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, "Bob/public_key.asc", mustRead(t, "keys_Alice/public/public_key.asc"))
+		_, _, errOut := pqpg(t, "x", args([]string{"encrypt", "-k", "Alice", "-r", "Bob"}, a...)...)
+		mustContain(t, errOut, "encrypted to Bob <bob@example.invalid>")
+
+		// The passphrase on the first line of stdin, the data after it.
+		ct := mustRun(t, testPass+"\ndata", "encrypt", "-k", "Alice", "-r", "Alice", "--passphrase-fd", "0")
+		if out := mustRun(t, ct, args([]string{"decrypt", "-k", "Alice"}, a...)...); out != "data" {
+			t.Fatalf("decrypted %q", out)
+		}
+		// Space around a passphrase is ignored, as in the menu.
+		writeFile(t, "sp.pw", []byte("  "+testPass+" \n"))
+		mustRun(t, "", "contacts", "-k", "Alice", "--passphrase-file", "sp.pw")
+
+		mustFail(t, 2, "not defined: -bogus", "", "list-keys", "-bogus")
+		mustFail(t, 1, "stat -x", "", "inspect", "--", "-x")
+		if s, out, _ := pqpg(t, "", "encrypt", "-h"); s != 0 || !strings.Contains(out, "passphrase-file") {
+			t.Fatalf("-h: status %d\n%s", s, out)
+		}
+	})
+
 	t.Run("sign and verify", func(t *testing.T) {
 		mustRun(t, "", args([]string{"sign", "-k", "Alice", "msg.txt"}, a...)...)
 		mustFail(t, 1, "already exists", "", args([]string{"sign", "-k", "Alice", "msg.txt"}, a...)...)
