@@ -98,7 +98,7 @@ func generateIdentity(reader *bufio.Reader, engine crypto.Engine) {
 		}
 	}
 
-	fmt.Println("\n[*] Generating keys in a RAM workspace on /dev/shm...")
+	fmt.Println("\n[*] Generating keys in a RAM workspace...")
 	prof, dst, err := app.GenerateIdentity(app.NewIdentity{
 		Name: name, Email: email, Comment: comment, Passphrase: pass1, Suite: suite, Lifetime: lifetime,
 	})

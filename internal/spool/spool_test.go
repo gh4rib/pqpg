@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"io"
 	"os"
+	"runtime"
 	"testing"
 )
 
@@ -78,11 +79,37 @@ func TestLeavesNoFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Write([]byte("secret")); err != nil {
+	if _, err := s.Write(make([]byte, 2*recordSize)); err != nil {
 		t.Fatal(err)
+	}
+	if runtime.GOOS == "linux" {
+		if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+			t.Errorf("the spool file has a name while in use: %v", entries)
+		}
 	}
 	s.Close()
 	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
 		t.Errorf("%d files left in TMPDIR", len(entries))
+	}
+}
+
+// TestDirectory: the spool may be large, so it goes to /var/tmp rather than
+// /tmp, unless the user set TMPDIR.
+func TestDirectory(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix directories")
+	}
+	t.Setenv("TMPDIR", "")
+	if d := dirs(); d[0] != "/var/tmp" {
+		t.Errorf("spool goes to %s", d[0])
+	}
+	t.Setenv("TMPDIR", "/somewhere")
+	if d := dirs(); len(d) != 1 || d[0] != "/somewhere" {
+		t.Errorf("TMPDIR ignored: %v", d)
+	}
+	t.Setenv("TMPDIR", "/nonexistent-pqpg")
+	if s, err := New(); err == nil {
+		s.Close()
+		t.Error("a spool was created outside TMPDIR")
 	}
 }

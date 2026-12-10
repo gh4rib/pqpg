@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 
 	"github.com/gh4rib/pqpg/internal/crypto"
 )
@@ -34,7 +35,40 @@ type File struct {
 	reading bool
 }
 
-// New creates an empty spool in os.TempDir. The caller must Close it.
+// dirs lists the directories to try for the buffer file, best first. A spool
+// can hold gigabytes, and /tmp is often a tmpfs, where it would fill the
+// computer's memory: /var/tmp is the directory meant for large temporary
+// files. TMPDIR, if set, is the user's choice and comes before both.
+func dirs() []string {
+	if d := os.Getenv("TMPDIR"); d != "" {
+		return []string{d}
+	}
+	if runtime.GOOS == "windows" {
+		return []string{os.TempDir()}
+	}
+	return []string{"/var/tmp", os.TempDir()}
+}
+
+// openBuffer creates the buffer file, readable by this user only. The name
+// is "" if the file has none.
+func openBuffer() (f *os.File, name string, err error) {
+	for _, dir := range dirs() {
+		if f, err = openUnnamed(dir); err == nil {
+			return f, "", nil
+		}
+		if f, err = os.CreateTemp(dir, "pqpg-spool-*"); err == nil {
+			// Where the OS allows it, unlink the file now so it disappears
+			// even if PQPG is killed. Elsewhere Close removes it.
+			if os.Remove(f.Name()) == nil {
+				return f, "", nil
+			}
+			return f, f.Name(), nil
+		}
+	}
+	return nil, "", fmt.Errorf("failed to allocate buffer file: %w", err)
+}
+
+// New creates an empty spool (see dirs for where). The caller must Close it.
 func New() (*File, error) {
 	key := make([]byte, 32)
 	if _, err := rand.Read(key); err != nil {
@@ -49,17 +83,11 @@ func New() (*File, error) {
 	if err != nil {
 		return nil, err
 	}
-	f, err := os.CreateTemp("", "pqpg-spool-*")
+	f, name, err := openBuffer()
 	if err != nil {
-		return nil, fmt.Errorf("failed to allocate buffer file: %w", err)
+		return nil, err
 	}
-	s := &File{f: f, name: f.Name(), aead: aead, buf: make([]byte, 0, recordSize)}
-	// Where the OS allows it, unlink the file now so it disappears even if
-	// PQPG is killed. Elsewhere Close removes it.
-	if os.Remove(s.name) == nil {
-		s.name = ""
-	}
-	return s, nil
+	return &File{f: f, name: name, aead: aead, buf: make([]byte, 0, recordSize)}, nil
 }
 
 func (s *File) nonce(i uint64) []byte {

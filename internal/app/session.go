@@ -23,7 +23,7 @@ import (
 )
 
 // Session is an unlocked identity: its private folder unpacked into a
-// phantom RAM workspace on /dev/shm and its keyring decrypted. Close it when
+// phantom RAM workspace and its keyring decrypted. Close it when
 // done; that wipes and removes the workspace.
 type Session struct {
 	privDir   string

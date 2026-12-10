@@ -40,13 +40,15 @@ func pqpgProcess(args ...string) *exec.Cmd {
 
 func workspaces(t *testing.T) map[string]bool {
 	t.Helper()
-	dirs, err := filepath.Glob("/dev/shm/pqpg_phantom_*")
-	if err != nil {
-		t.Fatal(err)
-	}
 	m := map[string]bool{}
-	for _, d := range dirs {
-		m[d] = true
+	for _, base := range []string{"/dev/shm", os.Getenv("XDG_RUNTIME_DIR")} {
+		dirs, err := filepath.Glob(filepath.Join(base, "pqpg_phantom_*"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range dirs {
+			m[d] = true
+		}
 	}
 	return m
 }

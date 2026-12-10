@@ -7,7 +7,10 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
+	"strings"
 	"sync"
+	"time"
 )
 
 // live holds the workspaces that exist, so DestroyAll can remove them when
@@ -33,8 +36,26 @@ func DestroyAll() {
 	}
 }
 
-// ramDiskBase is where workspaces are created.
+// ramDiskBase is the shared RAM directory used without a private one.
 const ramDiskBase = "/dev/shm"
+
+// prefix starts the name of every workspace.
+const prefix = "pqpg_phantom_"
+
+// staleAfter protects a workspace another process has created but not locked
+// yet from sweep.
+const staleAfter = time.Minute
+
+// baseDir returns where to create workspaces: the user's runtime directory
+// (XDG_RUNTIME_DIR, usually /run/user/UID), which other users cannot enter
+// and which the system deletes at logout, or else /dev/shm, where others
+// can see a workspace's name and times but not its contents.
+func baseDir() string {
+	if d := os.Getenv("XDG_RUNTIME_DIR"); privateDir(d) && checkRAMBacked(d) == nil {
+		return d
+	}
+	return ramDiskBase
+}
 
 // Workspace is a private directory on a RAM-backed file system.
 //
@@ -43,20 +64,21 @@ const ramDiskBase = "/dev/shm"
 // removes the files on a best-effort basis.
 type Workspace struct {
 	MountPoint string
+	lock       *os.File // held while the workspace is in use, see sweep
 }
 
-// NewWorkspace creates a workspace under /dev/shm. It refuses to run when
-// /dev/shm is missing or not tmpfs, rather than falling back to a disk
-// directory.
+// NewWorkspace creates a workspace in the user's runtime directory or, if
+// there is none on a tmpfs, in /dev/shm. It refuses to run when that is
+// missing or not tmpfs too, rather than falling back to a disk directory.
 func NewWorkspace() (*Workspace, error) {
-	return newWorkspaceIn(ramDiskBase)
+	return newWorkspaceIn(baseDir())
 }
 
-// Check reports why NewWorkspace would refuse to run (/dev/shm missing or
-// not tmpfs), or nil. It creates nothing. The answer can change before the
+// Check reports why NewWorkspace would refuse to run (no tmpfs directory),
+// or nil. It creates nothing. The answer can change before the
 // next NewWorkspace, which checks again.
 func Check() error {
-	return checkRAMBacked(ramDiskBase)
+	return checkRAMBacked(baseDir())
 }
 
 func newWorkspaceIn(base string) (*Workspace, error) {
@@ -68,14 +90,19 @@ func newWorkspaceIn(base string) (*Workspace, error) {
 	if live.closed {
 		return nil, errors.New("PQPG is exiting")
 	}
+	sweep(base)
 	// MkdirTemp picks a random name, creates the directory exclusively
 	// (so a directory planted in the shared /dev/shm is never reused) and
 	// gives it mode 0700.
-	dir, err := os.MkdirTemp(base, "pqpg_phantom_*")
+	dir, err := os.MkdirTemp(base, prefix+"*")
 	if err != nil {
 		return nil, fmt.Errorf("failed to create phantom RAM directory: %w", err)
 	}
 	w := &Workspace{MountPoint: dir}
+	if w.lock, err = lockDir(dir); err != nil {
+		_ = os.Remove(dir)
+		return nil, fmt.Errorf("failed to lock phantom RAM directory: %w", err)
+	}
 	live.dirs[dir] = w
 	return w, nil
 }
@@ -85,6 +112,39 @@ func newWorkspaceIn(base string) (*Workspace, error) {
 // placed in the workspace cannot redirect the overwrite outside it. Errors
 // are ignored: it runs on the way out.
 func (w *Workspace) Destroy() {
+	w.destroyFiles()
+	live.Lock()
+	delete(live.dirs, w.MountPoint)
+	live.Unlock()
+	if w.lock != nil {
+		_ = w.lock.Close()
+	}
+}
+
+// sweep destroys workspaces in base that a PQPG process of this user left
+// behind because it was killed or crashed. A workspace in use is locked by
+// its process; the lock ends with the process.
+func sweep(base string) {
+	entries, err := os.ReadDir(base)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		dir := filepath.Join(base, e.Name())
+		info, err := e.Info()
+		if !strings.HasPrefix(e.Name(), prefix) || err != nil || time.Since(info.ModTime()) < staleAfter || !privateDir(dir) {
+			continue
+		}
+		lock, err := lockDir(dir)
+		if err != nil {
+			continue // in use
+		}
+		(&Workspace{MountPoint: dir}).destroyFiles()
+		_ = lock.Close()
+	}
+}
+
+func (w *Workspace) destroyFiles() {
 	if root, err := os.OpenRoot(w.MountPoint); err == nil {
 		_ = fs.WalkDir(root.FS(), ".", func(path string, d fs.DirEntry, err error) error {
 			if err != nil || !d.Type().IsRegular() {
@@ -96,9 +156,6 @@ func (w *Workspace) Destroy() {
 		_ = root.Close()
 	}
 	_ = os.RemoveAll(w.MountPoint)
-	live.Lock()
-	delete(live.dirs, w.MountPoint)
-	live.Unlock()
 }
 
 // zeroFile overwrites the regular file at path inside root with zeros.

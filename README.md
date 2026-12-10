@@ -122,7 +122,7 @@ pqc-messenger/
 │   │   ├── rollback.go           # Anti-rollback canary for LMS/XMSS counters (two copies, fsynced)
 │   │   └── session.go            # AES-GCM encrypted BoltDB: address book and anti-replay cache
 │   ├── phantom/                  # Unpacks an identity into a RAM workspace for one operation
-│   ├── ramdir/                   # RAM workspaces on /dev/shm (refuses to run without tmpfs)
+│   ├── ramdir/                   # RAM workspaces on tmpfs (refuses to run without it)
 │   └── packet/
 │       ├── message.go            # Encrypted, signed messages and personal vaults (seal/open, replay cache, spool)
 ├── liboqs/                       # liboqs 0.16.0 source tree
@@ -141,7 +141,8 @@ pqc-messenger/
 * **Go 1.27.4 or newer** (the minimum in `go.mod`).
 * A **C compiler** (`gcc` or `clang`), because CGO is required.
 * **CMake** and **Ninja**, only if you rebuild `liboqs` (Phase 1).
-* **Linux with a tmpfs `/dev/shm`** to run PQPG: identity operations use a workspace there and refuse to fall back to a disk directory.
+* **Linux with a tmpfs directory** to run PQPG: identity operations use a RAM workspace and refuse to fall back to a disk directory. It is made in your runtime directory (`$XDG_RUNTIME_DIR`, if it is on tmpfs and only you can enter it), or else in `/dev/shm`. A workspace left by a killed process is removed the next time PQPG makes one in the same place, or at the latest when the computer restarts.
+* **Temporary disk space:** decrypted data waits for its signature check in a nameless temporary file, encrypted under a key that PQPG never writes out. It is in `/var/tmp` (up to 8 GiB), because `/tmp` is often in RAM; set `TMPDIR` to choose another directory.
 * Network access once, for `go mod download`. All Go dependencies are pinned in `go.mod` and verified against `go.sum`.
 
 ### Phase 1 (optional): Rebuild the static `liboqs` archive
@@ -228,7 +229,7 @@ Launch the interactive engine by running `./pqpg` in your terminal. The first me
 * **3: OpenPGP engine:** standard OpenPGP v6 with RFC 9980 post-quantum keys (see *OpenPGP engine* below).
 * **4: Browse all suites** of both native engines, and **5: the cryptographic encyclopedia**.
 
-Menus are built from tables: an option that cannot run here is still listed, marked `[unavailable: reason]` (for example, every operation that unpacks a private key needs `/dev/shm` to be a tmpfs). An operation has the same number in the Core and OQS menus: 1 generate an identity, 2 list identities, 3 inspect a public key, 4 browse the engine's suites, 5 import a contact, 6 revoke your identity, 7 apply a revocation certificate, 8/9 send/receive, 10/11 personal vault, 12/13 detached signatures, 14/15 stateful signatures, 16/17 steganography, 98 liboqs diagnostics (OQS only).
+Menus are built from tables: an option that cannot run here is still listed, marked `[unavailable: reason]` (for example, every operation that unpacks a private key needs a tmpfs directory). An operation has the same number in the Core and OQS menus: 1 generate an identity, 2 list identities, 3 inspect a public key, 4 browse the engine's suites, 5 import a contact, 6 revoke your identity, 7 apply a revocation certificate, 8/9 send/receive, 10/11 personal vault, 12/13 detached signatures, 14/15 stateful signatures, 16/17 steganography, 98 liboqs diagnostics (OQS only).
 
 **Picking keys:** whenever an operation needs your key or a signer's key, PQPG lists the identities in the `keys_*` folders of the current directory; type a number, or a path to a key folder elsewhere. Keys that cannot do the operation are marked with the reason (a LMS/XMSS key cannot send files, a stateless key cannot make stateful signatures, a revoked or expired key signs and encrypts nothing new). A revoked or expired key can still be picked to decrypt, to unlock a vault, or to verify a signature it made.
 

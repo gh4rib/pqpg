@@ -19,7 +19,7 @@ func (a *xmssAdapter) Name() string { return a.algName }
 
 // go-xmssmt keeps a private key in files. The adapter gives it a RAM
 // workspace (tmpfs), never a disk directory, and overwrites the files
-// afterwards: they hold the unencrypted key. Without a tmpfs /dev/shm,
+// afterwards: they hold the unencrypted key. Without a tmpfs directory,
 // XMSS keys cannot be generated or used to sign.
 
 func packState(keyPath string) ([]byte, error) {

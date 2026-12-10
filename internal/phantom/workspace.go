@@ -8,8 +8,8 @@ import "github.com/gh4rib/pqpg/internal/ramdir"
 // one operation (see ramdir.Workspace).
 type Workspace = ramdir.Workspace
 
-// NewWorkspace creates a workspace under /dev/shm. It refuses to run when
-// /dev/shm is missing or not tmpfs.
+// NewWorkspace creates a RAM workspace (see ramdir.NewWorkspace). It
+// refuses to run without a tmpfs directory.
 func NewWorkspace() (*Workspace, error) { return ramdir.NewWorkspace() }
 
 // Check reports why NewWorkspace would refuse to run, or nil.
