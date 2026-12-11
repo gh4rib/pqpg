@@ -217,6 +217,27 @@ func ListIdentities(dir string) ([]LocalIdentity, error) {
 	return out, nil
 }
 
+// RetiredIdentities returns the keys_* folders of dir that ListIdentities
+// leaves out because their key uses a retired algorithm (crypto.ErrRetired).
+// The errors name the algorithm.
+func RetiredIdentities(dir string) (map[string]error, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]error{}
+	for _, e := range entries {
+		if !e.IsDir() || !strings.HasPrefix(e.Name(), "keys_") {
+			continue
+		}
+		path := filepath.Join(dir, e.Name())
+		if _, err := identity.LoadProfile(filepath.Join(path, "public")); errors.Is(err, crypto.ErrRetired) {
+			out[path] = err
+		}
+	}
+	return out, nil
+}
+
 // ImportContact unlocks the identity in privDir and adds the profile in the
 // public folder pubDir to its address book (see Session.ImportContact).
 func ImportContact(privDir string, passphrase []byte, pubDir string) (*identity.Profile, int, error) {

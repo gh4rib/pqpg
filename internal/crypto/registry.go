@@ -157,7 +157,7 @@ func (r *Registry) CheckSuite(kemSuite, dsaSuite, aeadSuite, hashSuite string) e
 }
 
 // ErrRetired is returned for a retired algorithm (see Retired).
-var ErrRetired = errors.New("algorithm is retired and no longer supported")
+var ErrRetired = errors.New("algorithm is retired and no longer supported; a key that uses it must be generated again")
 
 // checkNotRetired refuses a retired algorithm. Pre-standard Kyber and
 // Dilithium are refused by family, because hpqc and liboqs still offer them

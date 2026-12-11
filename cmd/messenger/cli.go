@@ -9,6 +9,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -439,7 +440,20 @@ func cmdListKeys(c *cli, fs *flag.FlagSet, args []string) error {
 	for _, id := range ids {
 		fmt.Fprintf(c.stdout, "%s  %s  %s%s\n", strings.ReplaceAll(id.Profile.Fingerprint, " ", ""), id.Dir, id.Profile.UserID(), status(id.Profile))
 	}
+	warnRetired(c.stderr, *dir)
 	return nil
+}
+
+// warnRetired names the identities in dir that are left out of the list
+// because their algorithms are retired.
+func warnRetired(w io.Writer, dir string) {
+	retired, err := app.RetiredIdentities(dir)
+	if err != nil {
+		return
+	}
+	for _, d := range slices.Sorted(maps.Keys(retired)) {
+		fmt.Fprintf(w, "warning: %v\n", retired[d])
+	}
 }
 
 func cmdExport(c *cli, fs *flag.FlagSet, args []string) error {

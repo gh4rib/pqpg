@@ -135,6 +135,7 @@ func handleViewKeyrings() {
 		fmt.Printf("[-] Failed to read directory: %v\n", err)
 		return
 	}
+	warnRetired(os.Stdout, ".")
 	if len(ids) == 0 {
 		fmt.Println("[-] No local keyrings found in the current directory.")
 		return

@@ -8,7 +8,6 @@
 #include <dlfcn.h>
 #endif
 
-#if OPENSSL_VERSION_NUMBER >= 0x30000000L
 #if defined(OQS_USE_PTHREADS)
 #include <pthread.h>
 
@@ -20,10 +19,10 @@ static pthread_once_t squeeze_probe_once_control = PTHREAD_ONCE_INIT;
 #endif
 
 static EVP_MD *sha256_ptr, *sha384_ptr, *sha512_ptr,
-       *sha3_256_ptr, *sha3_384_ptr, *sha3_512_ptr,
-       *shake128_ptr, *shake256_ptr;
+    *sha3_256_ptr, *sha3_384_ptr, *sha3_512_ptr,
+    *shake128_ptr, *shake256_ptr;
 
-static EVP_CIPHER *aes128_ecb_ptr, *aes128_ctr_ptr, *aes256_ecb_ptr, *aes256_ctr_ptr;
+static EVP_CIPHER *aes128_ecb_ptr, *aes128_ctr_ptr, *aes192_ecb_ptr, *aes256_ecb_ptr, *aes256_ctr_ptr;
 
 static void fetch_ossl_objects(void) {
 	sha256_ptr = OSSL_FUNC(EVP_MD_fetch)(NULL, "SHA256", NULL);
@@ -38,12 +37,13 @@ static void fetch_ossl_objects(void) {
 
 	aes128_ecb_ptr = OSSL_FUNC(EVP_CIPHER_fetch)(NULL, "AES-128-ECB", NULL);
 	aes128_ctr_ptr = OSSL_FUNC(EVP_CIPHER_fetch)(NULL, "AES-128-CTR", NULL);
+	aes192_ecb_ptr = OSSL_FUNC(EVP_CIPHER_fetch)(NULL, "AES-192-ECB", NULL);
 	aes256_ecb_ptr = OSSL_FUNC(EVP_CIPHER_fetch)(NULL, "AES-256-ECB", NULL);
 	aes256_ctr_ptr = OSSL_FUNC(EVP_CIPHER_fetch)(NULL, "AES-256-CTR", NULL);
 
 	if (!sha256_ptr || !sha384_ptr || !sha512_ptr || !sha3_256_ptr ||
-	        !sha3_384_ptr || !sha3_512_ptr || !shake128_ptr || !shake256_ptr ||
-	        !aes128_ecb_ptr || !aes128_ctr_ptr || !aes256_ecb_ptr || !aes256_ctr_ptr) {
+	    !sha3_384_ptr || !sha3_512_ptr || !shake128_ptr || !shake256_ptr ||
+	    !aes128_ecb_ptr || !aes128_ctr_ptr || !aes192_ecb_ptr || !aes256_ecb_ptr || !aes256_ctr_ptr) {
 		fprintf(stderr, "liboqs warning: OpenSSL initialization failure. Is provider for SHA, SHAKE, AES enabled?\n");
 	}
 }
@@ -81,22 +81,19 @@ static void free_ossl_objects(void) {
 	cleanup_evp_md(&shake256_ptr);
 	cleanup_evp_cipher(&aes128_ecb_ptr);
 	cleanup_evp_cipher(&aes128_ctr_ptr);
+	cleanup_evp_cipher(&aes192_ecb_ptr);
 	cleanup_evp_cipher(&aes256_ecb_ptr);
 	cleanup_evp_cipher(&aes256_ctr_ptr);
 }
-#endif // OPENSSL_VERSION_NUMBER >= 0x30000000L
-
 void oqs_ossl_destroy(void) {
-#if OPENSSL_VERSION_NUMBER >= 0x30000000L
 #if defined(OQS_USE_PTHREADS)
 	pthread_once(&free_once_control, free_ossl_objects);
 #else
 	if (sha256_ptr || sha384_ptr || sha512_ptr || sha3_256_ptr ||
-	        sha3_384_ptr || sha3_512_ptr || shake128_ptr || shake256_ptr ||
-	        aes128_ecb_ptr || aes128_ctr_ptr || aes256_ecb_ptr || aes256_ctr_ptr) {
+	    sha3_384_ptr || sha3_512_ptr || shake128_ptr || shake256_ptr ||
+	    aes128_ecb_ptr || aes128_ctr_ptr || aes192_ecb_ptr || aes256_ecb_ptr || aes256_ctr_ptr) {
 		free_ossl_objects();
 	}
-#endif
 #endif
 }
 
@@ -120,7 +117,7 @@ static void probe_digest_squeeze(void) {
 	if (probe == NULL) {
 		return;
 	}
-	if (OSSL_FUNC(EVP_DigestInit_ex)(probe, oqs_shake128(), NULL) == 1) {
+	if (OSSL_FUNC(EVP_DigestInit_ex2)(probe, oqs_shake128(), NULL) == 1) {
 		unsigned char scratch[1];
 		if (OSSL_FUNC(EVP_DigestSqueeze)(probe, scratch, sizeof(scratch)) == 1) {
 			oqs_ossl_squeeze_works = 1;
@@ -146,7 +143,6 @@ int oqs_ossl_can_digest_squeeze(void) {
 #endif
 
 const EVP_MD *oqs_sha256(void) {
-#if OPENSSL_VERSION_NUMBER >= 0x30000000L
 #if defined(OQS_USE_PTHREADS)
 	if (pthread_once(&init_once_control, fetch_ossl_objects)) {
 		return NULL;
@@ -157,13 +153,9 @@ const EVP_MD *oqs_sha256(void) {
 	}
 #endif
 	return sha256_ptr;
-#else
-	return OSSL_FUNC(EVP_sha256)();
-#endif
 }
 
 const EVP_MD *oqs_sha384(void) {
-#if OPENSSL_VERSION_NUMBER >= 0x30000000L
 #if defined(OQS_USE_PTHREADS)
 	if (pthread_once(&init_once_control, fetch_ossl_objects)) {
 		return NULL;
@@ -174,13 +166,9 @@ const EVP_MD *oqs_sha384(void) {
 	}
 #endif
 	return sha384_ptr;
-#else
-	return OSSL_FUNC(EVP_sha384)();
-#endif
 }
 
 const EVP_MD *oqs_sha512(void) {
-#if OPENSSL_VERSION_NUMBER >= 0x30000000L
 #if defined(OQS_USE_PTHREADS)
 	if (pthread_once(&init_once_control, fetch_ossl_objects)) {
 		return NULL;
@@ -191,13 +179,9 @@ const EVP_MD *oqs_sha512(void) {
 	}
 #endif
 	return sha512_ptr;
-#else
-	return OSSL_FUNC(EVP_sha512)();
-#endif
 }
 
 const EVP_MD *oqs_shake128(void) {
-#if OPENSSL_VERSION_NUMBER >= 0x30000000L
 #if defined(OQS_USE_PTHREADS)
 	if (pthread_once(&init_once_control, fetch_ossl_objects)) {
 		return NULL;
@@ -208,13 +192,9 @@ const EVP_MD *oqs_shake128(void) {
 	}
 #endif
 	return shake128_ptr;
-#else
-	return OSSL_FUNC(EVP_shake128)();
-#endif
 }
 
 const EVP_MD *oqs_shake256(void) {
-#if OPENSSL_VERSION_NUMBER >= 0x30000000L
 #if defined(OQS_USE_PTHREADS)
 	if (pthread_once(&init_once_control, fetch_ossl_objects)) {
 		return NULL;
@@ -225,13 +205,9 @@ const EVP_MD *oqs_shake256(void) {
 	}
 #endif
 	return shake256_ptr;
-#else
-	return OSSL_FUNC(EVP_shake256)();
-#endif
 }
 
 const EVP_MD *oqs_sha3_256(void) {
-#if OPENSSL_VERSION_NUMBER >= 0x30000000L
 #if defined(OQS_USE_PTHREADS)
 	if (pthread_once(&init_once_control, fetch_ossl_objects)) {
 		return NULL;
@@ -242,13 +218,9 @@ const EVP_MD *oqs_sha3_256(void) {
 	}
 #endif
 	return sha3_256_ptr;
-#else
-	return OSSL_FUNC(EVP_sha3_256)();
-#endif
 }
 
 const EVP_MD *oqs_sha3_384(void) {
-#if OPENSSL_VERSION_NUMBER >= 0x30000000L
 #if defined(OQS_USE_PTHREADS)
 	if (pthread_once(&init_once_control, fetch_ossl_objects)) {
 		return NULL;
@@ -259,13 +231,9 @@ const EVP_MD *oqs_sha3_384(void) {
 	}
 #endif
 	return sha3_384_ptr;
-#else
-	return OSSL_FUNC(EVP_sha3_384)();
-#endif
 }
 
 const EVP_MD *oqs_sha3_512(void) {
-#if OPENSSL_VERSION_NUMBER >= 0x30000000L
 #if defined(OQS_USE_PTHREADS)
 	if (pthread_once(&init_once_control, fetch_ossl_objects)) {
 		return NULL;
@@ -276,13 +244,9 @@ const EVP_MD *oqs_sha3_512(void) {
 	}
 #endif
 	return sha3_512_ptr;
-#else
-	return OSSL_FUNC(EVP_sha3_512)();
-#endif
 }
 
 const EVP_CIPHER *oqs_aes_128_ecb(void) {
-#if OPENSSL_VERSION_NUMBER >= 0x30000000L
 #if defined(OQS_USE_PTHREADS)
 	if (pthread_once(&init_once_control, fetch_ossl_objects)) {
 		return NULL;
@@ -293,13 +257,9 @@ const EVP_CIPHER *oqs_aes_128_ecb(void) {
 	}
 #endif
 	return aes128_ecb_ptr;
-#else
-	return OSSL_FUNC(EVP_aes_128_ecb)();
-#endif
 }
 
 const EVP_CIPHER *oqs_aes_128_ctr(void) {
-#if OPENSSL_VERSION_NUMBER >= 0x30000000L
 #if defined(OQS_USE_PTHREADS)
 	if (pthread_once(&init_once_control, fetch_ossl_objects)) {
 		return NULL;
@@ -310,13 +270,22 @@ const EVP_CIPHER *oqs_aes_128_ctr(void) {
 	}
 #endif
 	return aes128_ctr_ptr;
+}
+
+const EVP_CIPHER *oqs_aes_192_ecb(void) {
+#if defined(OQS_USE_PTHREADS)
+	if (pthread_once(&init_once_control, fetch_ossl_objects)) {
+		return NULL;
+	}
 #else
-	return OSSL_FUNC(EVP_aes_128_ctr)();
+	if (!aes192_ecb_ptr) {
+		fetch_ossl_objects();
+	}
 #endif
+	return aes192_ecb_ptr;
 }
 
 const EVP_CIPHER *oqs_aes_256_ecb(void) {
-#if OPENSSL_VERSION_NUMBER >= 0x30000000L
 #if defined(OQS_USE_PTHREADS)
 	if (pthread_once(&init_once_control, fetch_ossl_objects)) {
 		return NULL;
@@ -327,13 +296,9 @@ const EVP_CIPHER *oqs_aes_256_ecb(void) {
 	}
 #endif
 	return aes256_ecb_ptr;
-#else
-	return OSSL_FUNC(EVP_aes_256_ecb)();
-#endif
 }
 
 const EVP_CIPHER *oqs_aes_256_ctr(void) {
-#if OPENSSL_VERSION_NUMBER >= 0x30000000L
 #if defined(OQS_USE_PTHREADS)
 	if (pthread_once(&init_once_control, fetch_ossl_objects)) {
 		return NULL;
@@ -344,9 +309,6 @@ const EVP_CIPHER *oqs_aes_256_ctr(void) {
 	}
 #endif
 	return aes256_ctr_ptr;
-#else
-	return OSSL_FUNC(EVP_aes_256_ctr)();
-#endif
 }
 
 #if defined(OQS_DLOPEN_OPENSSL)

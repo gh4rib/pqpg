@@ -88,40 +88,6 @@ extern "C" {
   } while (0)
 
 /**
- * This macro is intended to replace those assert()s
- * involving side-effecting statements in aes/aes_ossl.c.
- *
- * assert() becomes a no-op when -DNDEBUG is defined,
- * which causes compilation failures when the statement
- * being checked also results in side-effects.
- *
- * This is a temporary workaround until a better error
- * handling strategy is developed.
- */
-#ifdef OQS_USE_OPENSSL
-#ifdef OPENSSL_NO_STDIO
-#define OQS_OPENSSL_GUARD(x)                                                   \
-  do {                                                                         \
-    if (1 != (x)) {                                                            \
-      fprintf(stderr, "Error return value from OpenSSL API: %d. Exiting.\n",   \
-              x);                                                              \
-      exit(EXIT_FAILURE);                                                      \
-    }                                                                          \
-  } while (0)
-#else // OPENSSL_NO_STDIO
-#define OQS_OPENSSL_GUARD(x)                                                   \
-  do {                                                                         \
-    if (1 != (x)) {                                                            \
-      fprintf(stderr, "Error return value from OpenSSL API: %d. Exiting.\n",   \
-              x);                                                              \
-      OSSL_FUNC(ERR_print_errors_fp)(stderr);                                  \
-      exit(EXIT_FAILURE);                                                      \
-    }                                                                          \
-  } while (0)
-#endif // OPENSSL_NO_STDIO
-#endif // OQS_USE_OPENSSL
-
-/**
  * Certain functions (such as OQS_randombytes_openssl in
  * src/rand/rand.c) take in a size_t parameter, but can
  * only handle values up to INT_MAX for those parameters.
@@ -140,11 +106,15 @@ extern "C" {
  *
  * By default the visibility of all the symbols is defined to "hidden"
  * Only the library API should be marked as default
+ * On Windows, symbols are marked as exported only when building as a shared
+ * library.
  *
  * Example: OQS_API return_value function_name(void);
  */
-#if defined(_WIN32)
+#if defined(_WIN32) && defined(BUILD_SHARED_LIBS)
 #define OQS_API __declspec(dllexport)
+#elif defined(_WIN32)
+#define OQS_API
 #else
 #define OQS_API __attribute__((visibility("default")))
 #endif
@@ -156,6 +126,12 @@ extern "C" {
 
 /**
  * Represents return values from functions.
+ *
+ * Functions declared to return OQS_STATUS must return one of the values below.
+ * Algorithm implementations imported into liboqs must return OQS_SUCCESS on
+ * success and OQS_ERROR for generic failures. Implementations with their own
+ * status codes must translate them in the upstream integration layer before
+ * exposing the function to liboqs.
  *
  * Callers should compare with the symbol rather than the individual value.
  * For example,

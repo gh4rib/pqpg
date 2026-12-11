@@ -50,8 +50,8 @@ func TestRemovedSuites(t *testing.T) {
 			t.Errorf("removed suite %d is offered again as %d", id, s.ID)
 		}
 	}
-	if n != 49 {
-		t.Errorf("%d removed suites listed, want 49: removing more needs the owner's decision", n)
+	if n != 114 {
+		t.Errorf("%d removed suites listed, want 114: removing more needs the owner's decision", n)
 	}
 }
 

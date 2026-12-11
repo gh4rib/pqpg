@@ -58,7 +58,7 @@ func kemByID(alg PubKeyAlgo) (KEM, error) {
 	case info.Kind != KindKEM:
 		return nil, fmt.Errorf("algorithm %s is not a KEM", info.Name)
 	case info.Status == Retired:
-		return nil, fmt.Errorf("algorithm %s is retired", info.Name)
+		return nil, fmt.Errorf("%s: %w", info.Name, ErrRetired)
 	}
 	return NewRegistry().GetKEM(info.Name)
 }

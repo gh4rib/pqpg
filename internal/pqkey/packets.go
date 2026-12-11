@@ -27,7 +27,8 @@ const (
 // registry (Classic McEliece) are about 1.3 MB.
 const maxPacketLen = 4 << 20
 
-// ErrMalformed is wrapped by every parse error.
+// ErrMalformed is wrapped by every parse error, except the refusal of a key
+// with a retired algorithm, which wraps crypto.ErrRetired.
 var ErrMalformed = errors.New("malformed PQPG data")
 
 func malformed(format string, args ...any) error {

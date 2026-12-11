@@ -23,7 +23,7 @@ var keyReuseKEMs = []string{
 	"Hpqc-HQC-128-X25519",
 	"Hybrid-Hpqc-sntrup4591761+X448",
 	"Oqs-ML-KEM-768",
-	"Oqs-HQC-1",
+	"Oqs-HQC-1-v5.1",
 	"Oqs-BIKE-L1",
 	"Oqs-FrodoKEM-640-SHAKE",
 	"Oqs-eFrodoKEM-640-AES",
@@ -31,7 +31,7 @@ var keyReuseKEMs = []string{
 	"Oqs-sntrup761",
 	"Oqs-Classic-McEliece-348864",
 	"Hybrid-Oqs-ML-KEM-1024+X448",
-	"Hybrid-Oqs-HQC-5+X448",
+	"Hybrid-Oqs-HQC-5-v5.1+X448",
 	"Hybrid-Oqs-FrodoKEM-976-AES+X448",
 	"Hybrid-Oqs-NTRU-HRSS-701+X25519",
 }
@@ -42,15 +42,15 @@ var keyReuseDSAs = []string{
 	"Hybrid-Hpqc-Falcon-padded-512+Ed448",
 	"Oqs-ML-DSA-44",
 	"Oqs-Falcon-padded-512",
-	"Oqs-MAYO-1",
-	"Oqs-SNOVA_24_5_4",
+	"Oqs-MAYO-1-R3",
+	"Oqs-SNOVA_I_S",
 	"Oqs-OV-Is-pkc",
 	"Oqs-cross-rsdp-128-fast",
-	"Oqs-mqom2_cat1_gf16_fast_r5",
+	"Oqs-mqom3_cat1_gf16_fast_ot",
 	"Oqs-SLH_DSA_PURE_SHA2_128F",
 	"Hybrid-Oqs-ML-DSA-65+Ed25519",
-	"Hybrid-Oqs-MAYO-5+Ed448",
-	"Hybrid-Oqs-mqom2_cat5_gf16_fast_r3+Ed448",
+	"Hybrid-Oqs-MAYO-5-R3+Ed448",
+	"Hybrid-Oqs-mqom3_cat5_gf16_fast_ct+Ed448",
 }
 
 func TestKEMPrivateKeyReuse(t *testing.T) {

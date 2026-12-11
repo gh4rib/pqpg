@@ -54,8 +54,8 @@ with 4-octet lengths. It binds the shared secret to the whole ciphertext, the re
 
 | Category | Supported Algorithms |
 | --- | --- |
-| **KEM (Key Encapsulation)** | `ML-KEM-768/1024`, `FrodoKEM-640/976/1344` (salted; `eFrodoKEM` retired), `HQC-128/192/256` (hpqc), `HQC-1/3/5` (liboqs, 2025 spec), `mceliece348864` -> `mceliece8192128f`, `sntrup761`, `NTRU-HPS/HRSS`. `BIKE` is retired (liboqs claims only IND-CPA), and so is pre-standard `Kyber` (replaced by ML-KEM) |
-| **DSA (Stateless Signatures)** | `ML-DSA-65/87`, `SLH-DSA` (Pure & Pre-hashed), `Falcon-padded-512/1024`, `MAYO`, `OV`, `SNOVA`, `CROSS`, `MQOM2` (incl. level-5 `cat5_gf16_fast_r3/r5`, `cat5_gf16_short_r3/r5`). Pre-standard `Dilithium` is retired (replaced by ML-DSA) |
+| **KEM (Key Encapsulation)** | `ML-KEM-768/1024`, `FrodoKEM-640/976/1344` (salted; `eFrodoKEM` retired), `HQC-128/192/256` (hpqc), `HQC-1/3/5` (liboqs, HQC v5.1), `mceliece348864` -> `mceliece8192128f`, `sntrup761`, `NTRU-HPS/HRSS`. `BIKE` is retired (liboqs claims only IND-CPA), and so is pre-standard `Kyber` (replaced by ML-KEM) |
+| **DSA (Stateless Signatures)** | `ML-DSA-65/87`, `SLH-DSA` (Pure & Pre-hashed), `Falcon-padded-512/1024`, `CROSS`, and the NIST round 3 versions of `MAYO`, `OV` (UOV), `SNOVA` and `MQOM3`; their round 2 versions are retired. Pre-standard `Dilithium` is retired (replaced by ML-DSA) |
 | **Stateful DSA (SP 800-208)** | `LMS_H5` -> `LMS_H25` (`lms-go`), `XMSS`, `XMSSMT` (`go-xmssmt`; the `SHAKE256` sets with n = 64 are go-xmssmt parameter sets outside RFC 8391 and SP 800-208) |
 | **Dynamic Combiner Hybrids** | Engine dynamically pairs any lattice, code-based, hash-based, or multivariate algorithm with `X25519`, `X448`, `Ed25519`, or `Ed448` via SHA3-512 blenders |
 | **AEAD (Symmetric Ciphers)** | `AES-256-GCM`, `ChaCha20-Poly1305`, `XAES-256-GCM`, `XChaCha20-Poly1305`, `Deoxys-II-256-128`, `Ascon-128/128a/80pq`, `Threefish-256/512/1024-EtM`, `Camellia-256-EtM`, `Serpent-256-EtM`, and from Google Tink `Tink-AES-256-GCM-SIV`, `Tink-AES-256-CTR-HMAC-SHA256` (AES-256, HMAC-SHA-256 with a 256-bit key and tag) and `Tink-AES-256-SIV` (deterministic). `AES-256-GCM-SIV` (PQPG's own code) and `AES-256-SIV-CMAC` (`siv-go`, unmaintained) are retired |
@@ -67,7 +67,7 @@ The Core and OQS engines number every algorithm and suite, following the OpenPGP
 
 | Registry | ID size | Entries |
 | --- | --- | --- |
-| Public-key algorithms: KEMs and signature schemes share one numbering, and each composite (such as `Hybrid-ML-KEM-768+X25519`) has its own ID, as in RFC 9980 | 2 octets | 207, of which 26 are retired (BIKE, eFrodoKEM, Kyber, Dilithium) |
+| Public-key algorithms: KEMs and signature schemes share one numbering, and each composite (such as `Hybrid-ML-KEM-768+X25519`) has its own ID, as in RFC 9980 | 2 octets | 233, of which 55 are retired (BIKE, eFrodoKEM, Kyber, Dilithium, and the HQC, MAYO, UOV, SNOVA and MQOM2 versions of liboqs 0.16.0) |
 | AEAD: one ID per complete construction | 1 octet | 18, of which 2 are retired (AES-256-GCM-SIV, AES-256-SIV-CMAC) |
 | Hash / XOF | 1 octet | 11 |
 | Compression | 1 octet | 3 |
@@ -75,7 +75,7 @@ The Core and OQS engines number every algorithm and suite, following the OpenPGP
 * These are PQPG numbers, not IANA OpenPGP numbers. PQPG's hybrid combiners differ from RFC 9980's, so reusing its numbers would suggest an interoperability that does not exist. The OpenPGP engine uses the real OpenPGP IDs.
 * ID 0 is invalid in every registry. `0xFF00`-`0xFFFF` (public-key) and `100`-`110` (one-octet registries) are reserved for experiments and never assigned. An ID is never reused or renumbered, even when its algorithm is retired: `internal/crypto/testdata/ids.golden` and `suites.golden` freeze every entry, and the tests fail if one changes or disappears.
 * Each public-key entry records the NIST security category of its post-quantum part, how far it is standardized (standard, selected by NIST, candidate, pre-standard, non-standard) with a reference, the library it comes from, whether it is stateful, and its status: active, deprecated, or retired (refused; its ID is never reused).
-* A **suite** is a template for a new identity: a signature scheme for the primary key, a KEM for the encryption key, and the AEAD and hash the identity uses. Suites 1-119 belong to the Core engine and 120-239 to the OQS engine; 240-261, added in December 2026, belong to either (103 Core and 109 OQS suites in all). The 49 missing numbers were suites with Kyber or Dilithium, AES-256-GCM-SIV or AES-256-SIV-CMAC, removed in December 2026; they are not reused. Suites 240-257 replace the GCM-SIV and SIV-CMAC ones with the Tink AEADs, component for component, and 258-261 use Tink-AES-256-CTR-HMAC-SHA256. Each also has a profile name built from its components, such as `hybrid-ml-kem-768-x448_hybrid-ml-dsa-65-ed448_aes-256-gcm_shake256`. The old menus offered two identical entries twice (Core 27 and 29, OQS 28 and 37); each pair is now one suite.
+* A **suite** is a template for a new identity: a signature scheme for the primary key, a KEM for the encryption key, and the AEAD and hash the identity uses. Suites 1-119 belong to the Core engine and 120-239 to the OQS engine; 240-261, added in December 2026, belong to either, and 262-326 to the OQS engine (103 Core and 109 OQS suites in all). The 114 missing numbers were suites with Kyber or Dilithium, AES-256-GCM-SIV or AES-256-SIV-CMAC, or an algorithm that liboqs 0.17.0 changed or dropped, removed in December 2026; they are not reused. Suites 240-257 replace the GCM-SIV and SIV-CMAC ones with the Tink AEADs, component for component, 258-261 use Tink-AES-256-CTR-HMAC-SHA256, and 262-326 replace the suites of the older HQC, MAYO, UOV, SNOVA and MQOM. Each also has a profile name built from its components, such as `hybrid-ml-kem-768-x448_hybrid-ml-dsa-65-ed448_aes-256-gcm_shake256`. The old menus offered two identical entries twice (Core 27 and 29, OQS 28 and 37); each pair is now one suite.
 * As in OpenPGP, keys and files never store a suite ID, only their component algorithms' IDs.
 * The identity menus mark with `!` the 76 suites that fall short of a rule PQPG takes from OpenPGP: the hash must be as strong as the signature's NIST category needs (70 suites, mostly 128-bit BLAKE3 or KangarooTwelve with category-5 signatures), the AEAD as strong as the KEM's category (5), and non-standard components (5) are flagged. A suite can have several warnings. These suites remain available; choosing one shows its warnings. The full list is `internal/crypto/testdata/suite-warnings.txt`.
 * Adding an algorithm or a suite needs the project owner's approval. Append it with the next free ID, then run `go test ./internal/crypto -run 'Frozen|SuiteWarnings' -update` and commit the updated golden files.
@@ -130,7 +130,7 @@ pqpg/
 │   └── packet/
 │       ├── message.go            # Encrypted, signed messages and personal vaults (seal/open, replay cache, spool)
 ├── Makefile                      # Build and local checks (`make` lists them)
-├── liboqs/                       # liboqs 0.16.0 source tree
+├── liboqs/                       # liboqs 0.17.0 source tree
 │   └── oqs_static_env/           # Prebuilt static liboqs.a (linux/amd64) + headers
 ├── go.mod                        # All third-party Go libraries (hpqc, lms-go, go-xmssmt, deoxysii, ...)
 └── go.sum
@@ -153,9 +153,9 @@ pqpg/
 
 ### Phase 1 (optional): Rebuild the static `liboqs` archive
 
-The repository already ships the liboqs 0.16.0 source in `liboqs/` and a prebuilt **linux/amd64** static archive in `liboqs/oqs_static_env/` (`lib/liboqs.a` and `include/oqs/`). The Go bindings in `internal/oqs` link that archive through repo-relative `${SRCDIR}` paths, so there is nothing to configure. On amd64 you can skip straight to Phase 2.
+The repository already ships the liboqs 0.17.0 source in `liboqs/` and a prebuilt **linux/amd64** static archive in `liboqs/oqs_static_env/` (`lib/liboqs.a` and `include/oqs/`). The Go bindings in `internal/oqs` link that archive through repo-relative `${SRCDIR}` paths, so there is nothing to configure. On amd64 you can skip straight to Phase 2.
 
-Rebuild only to update liboqs, change its options, or target arm64. The archive is static (`.a`) with OpenSSL disabled, so the final binary has no `liboqs.so` or OpenSSL runtime dependency.
+Rebuild only to update liboqs, change its options, or target arm64. The archive is static (`.a`) with OpenSSL disabled, so the final binary has no `liboqs.so` or OpenSSL runtime dependency. Classic McEliece, which liboqs now leaves out by default and will remove in 0.18.0, is turned on because suites use it; FAEST, QR-UOV, SDitH and SQIsign, which no suite uses, are left out.
 
 ```bash
 cd pqpg/liboqs
@@ -171,6 +171,11 @@ cmake -G Ninja \
   -DOQS_ENABLE_SIG_STFL_LMS=ON \
   -DOQS_ENABLE_SIG_STFL_XMSS=ON \
   -DOQS_HAZARDOUS_EXPERIMENTAL_ENABLE_SIG_STFL_KEY_SIG_GEN=ON \
+  -DOQS_ENABLE_KEM_CLASSIC_MCELIECE=ON \
+  -DOQS_ENABLE_SIG_FAEST=OFF \
+  -DOQS_ENABLE_SIG_QRUOV=OFF \
+  -DOQS_ENABLE_SIG_SDITH=OFF \
+  -DOQS_ENABLE_SIG_SQISIGN=OFF \
   ..
 
 # ARM64 (cross-compile): use this configure step instead of the one above
@@ -182,6 +187,11 @@ cmake -G Ninja \
 #   -DOQS_ENABLE_SIG_STFL_LMS=ON \
 #   -DOQS_ENABLE_SIG_STFL_XMSS=ON \
 #   -DOQS_HAZARDOUS_EXPERIMENTAL_ENABLE_SIG_STFL_KEY_SIG_GEN=ON \
+#   -DOQS_ENABLE_KEM_CLASSIC_MCELIECE=ON \
+#   -DOQS_ENABLE_SIG_FAEST=OFF \
+#   -DOQS_ENABLE_SIG_QRUOV=OFF \
+#   -DOQS_ENABLE_SIG_SDITH=OFF \
+#   -DOQS_ENABLE_SIG_SQISIGN=OFF \
 #   -DCMAKE_TOOLCHAIN_FILE=../.CMake/toolchain_arm64.cmake \
 #   ..
 
@@ -328,7 +338,7 @@ The Core and OQS engines run the same workflows with the same file formats; they
 
 #### 1. Establish an Identity (PKI Setup)
 
-Generate a cryptographic profile from a suite (see [Algorithm and Suite IDs](#algorithm-and-suite-ids)): filter the list if you like, then enter its number or profile name. The **Core Engine** offers suites 1-119, built on CIRCL, hpqc, LMS/XMSS and Falcon, while the **OQS Engine** offers suites 120-239, including candidate algorithms like MAYO, OV, SNOVA, MQOM2, CROSS and HQC. After you choose, PQPG shows each component's NIST category, standardization status and any warnings. **Tall LMS/XMSS trees are slow:** the suite list marks 19 suites `[slow: ...]` with an estimate for an 8-core desktop, and PQPG warns again before generating (menu and `gen-key`). lms-go rebuilds the whole tree for every signature, so with LMS a signature takes as long as making the key, and an identity needs five (the key, three self-signatures, the revocation certificate): LMS_H15 about a minute to 5 minutes, LMS_H20 30 minutes to 3 hours, LMS_H25 15 hours to 4 days, with a signature costing a fifth of that. Single-tree XMSS of height 20 takes 30 minutes or more to create but signs quickly. LMS_H5/H10 and XMSS^MT are quick. PQPG prints nothing while it works. You also choose a lifetime (default 3 years; `1y`, `18m`, `90d`, or `0` for never). "List local identities" shows the suite, expiry and revocation status of each identity. PQPG refuses to generate an identity whose `keys_<name>` folder already exists. OQS identity profiles use salted FrodoKEM rather than eFrodoKEM, because an identity KEM key is long-lived and receives many ciphertexts.
+Generate a cryptographic profile from a suite (see [Algorithm and Suite IDs](#algorithm-and-suite-ids)): filter the list if you like, then enter its number or profile name. The **Core Engine** offers suites 1-119, built on CIRCL, hpqc, LMS/XMSS and Falcon, while the **OQS Engine** offers suites 120-326, including candidate algorithms like MAYO, OV, SNOVA, MQOM3, CROSS and HQC. Its identities with HQC, MAYO, SNOVA, MQOM2 or UOV (except `OV-Is`) made before the update to liboqs 0.17.0 are refused and must be generated again: these algorithms changed, and keys of the two versions do not work together. Files encrypted to such an identity open only with PQPG 2.0.0, so decrypt them before updating. After you choose, PQPG shows each component's NIST category, standardization status and any warnings. **Tall LMS/XMSS trees are slow:** the suite list marks 19 suites `[slow: ...]` with an estimate for an 8-core desktop, and PQPG warns again before generating (menu and `gen-key`). lms-go rebuilds the whole tree for every signature, so with LMS a signature takes as long as making the key, and an identity needs five (the key, three self-signatures, the revocation certificate): LMS_H15 about a minute to 5 minutes, LMS_H20 30 minutes to 3 hours, LMS_H25 15 hours to 4 days, with a signature costing a fifth of that. Single-tree XMSS of height 20 takes 30 minutes or more to create but signs quickly. LMS_H5/H10 and XMSS^MT are quick. PQPG prints nothing while it works. You also choose a lifetime (default 3 years; `1y`, `18m`, `90d`, or `0` for never). "List local identities" shows the suite, expiry and revocation status of each identity. PQPG refuses to generate an identity whose `keys_<name>` folder already exists. OQS identity profiles use salted FrodoKEM rather than eFrodoKEM, because an identity KEM key is long-lived and receives many ciphertexts.
 
 #### Identity keys, expiry and revocation
 

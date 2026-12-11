@@ -68,7 +68,7 @@ func checkMaterial(k PublicKey, kind crypto.Kind) error {
 		return malformed("algorithm %s is a %v, not a %v", info.Name, info.Kind, kind)
 	}
 	if info.Status == crypto.Retired {
-		return malformed("algorithm %s is retired", info.Name)
+		return fmt.Errorf("%s: %w", info.Name, crypto.ErrRetired)
 	}
 	reg := crypto.NewRegistry()
 	size := 0

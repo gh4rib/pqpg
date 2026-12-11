@@ -9,6 +9,33 @@ import (
 	"github.com/gh4rib/pqpg/internal/oqs"
 )
 
+// oqsLibNames maps the PQPG names whose algorithm changed between liboqs
+// releases to the name liboqs gives it. liboqs 0.17.0 changed HQC (v5.1),
+// MAYO and UOV (NIST round 3) without renaming them, and keys of the two
+// versions do not work together, so PQPG gives the new versions names and IDs
+// of their own and the old ones are retired. Every other name is liboqs's own.
+// A liboqs update that changes an algorithm again needs a new name here.
+var oqsLibNames = map[string]string{
+	"HQC-1-v5.1":       "HQC-1",
+	"HQC-3-v5.1":       "HQC-3",
+	"HQC-5-v5.1":       "HQC-5",
+	"MAYO-1-R3":        "MAYO-1",
+	"MAYO-2-R3":        "MAYO-2",
+	"MAYO-3-R3":        "MAYO-3",
+	"MAYO-5-R3":        "MAYO-5",
+	"OV-Ip-pkc-R3":     "OV-Ip-pkc",
+	"OV-Ip-pkc-skc-R3": "OV-Ip-pkc-skc",
+	"OV-V-pkc-R3":      "OV-V-pkc",
+	"OV-V-pkc-skc-R3":  "OV-V-pkc-skc",
+}
+
+func oqsLibName(name string) string {
+	if n, ok := oqsLibNames[name]; ok {
+		return n
+	}
+	return name
+}
+
 // OQSAvailable reports whether this build includes the liboqs engine.
 const OQSAvailable = true
 
@@ -17,11 +44,12 @@ const OQSAvailable = true
 // =========================================================================
 
 type oqsKEMAdapter struct {
-	algName string
+	name    string // PQPG's name, without "Oqs-"
+	algName string // liboqs's name
 	details oqs.KeyEncapsulationDetails
 }
 
-func (a *oqsKEMAdapter) Name() string        { return a.algName }
+func (a *oqsKEMAdapter) Name() string        { return a.name }
 func (a *oqsKEMAdapter) PublicKeySize() int  { return a.details.LengthPublicKey }
 func (a *oqsKEMAdapter) PrivateKeySize() int { return a.details.LengthSecretKey }
 func (a *oqsKEMAdapter) CiphertextSize() int { return a.details.LengthCiphertext }
@@ -85,13 +113,14 @@ func (a *oqsKEMAdapter) Decapsulate(ctBytes, privKeyBytes []byte) ([]byte, error
 func GetOQSKEM(name string) (KEM, error) {
 	// We temporarily spin up an instance just to fetch the hardware metadata (key sizes)
 	kem := &oqs.KeyEncapsulation{}
-	if err := kem.Init(name, nil); err != nil {
+	libName := oqsLibName(name)
+	if err := kem.Init(libName, nil); err != nil {
 		return nil, fmt.Errorf("liboqs KEM primitive not found or unsupported: %s", name)
 	}
 	details := kem.Details()
 	kem.Clean() // Immediately destroy the temporary instance
 
-	return &oqsKEMAdapter{algName: name, details: details}, nil
+	return &oqsKEMAdapter{name: name, algName: libName, details: details}, nil
 }
 
 // =========================================================================
@@ -99,11 +128,12 @@ func GetOQSKEM(name string) (KEM, error) {
 // =========================================================================
 
 type oqsDSAAdapter struct {
-	algName string
+	name    string // PQPG's name, without "Oqs-"
+	algName string // liboqs's name
 	details oqs.SignatureDetails
 }
 
-func (a *oqsDSAAdapter) Name() string        { return a.algName }
+func (a *oqsDSAAdapter) Name() string        { return a.name }
 func (a *oqsDSAAdapter) PublicKeySize() int  { return a.details.LengthPublicKey }
 func (a *oqsDSAAdapter) PrivateKeySize() int { return a.details.LengthSecretKey }
 func (a *oqsDSAAdapter) SignatureSize() int  { return a.details.MaxLengthSignature }
@@ -157,11 +187,12 @@ func (a *oqsDSAAdapter) Verify(pubKeyBytes, message, signature []byte) bool {
 
 func GetOQSDSA(name string) (DSA, error) {
 	sig := &oqs.Signature{}
-	if err := sig.Init(name, nil); err != nil {
+	libName := oqsLibName(name)
+	if err := sig.Init(libName, nil); err != nil {
 		return nil, fmt.Errorf("liboqs DSA primitive not found or unsupported: %s", name)
 	}
 	details := sig.Details()
 	sig.Clean()
 
-	return &oqsDSAAdapter{algName: name, details: details}, nil
+	return &oqsDSAAdapter{name: name, algName: libName, details: details}, nil
 }

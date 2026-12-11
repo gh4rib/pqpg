@@ -27,14 +27,14 @@ internal/ramdir/      RAM workspaces on tmpfs only (private XDG_RUNTIME_DIR, els
 internal/bigtest/     Helpers of the large-file tests; imported by tests only
 internal/spool/       Encrypted temporary buffer for output that is not verified yet
 internal/openpgp-pqc/ OpenPGP engine (RFC 9580 + RFC 9980) over gopenpgp v3; post-quantum keys only
-internal/oqs/         liboqs CGO bindings: liboqs-go v0.16.0 `oqs` package (keep its version equal to liboqs/)
+internal/oqs/         liboqs CGO bindings: liboqs-go v0.17.0 `oqs` package (keep its version equal to liboqs/)
 internal/aesgcmsiv-noasm/  Pure-stdlib AES-GCM-SIV (RFC 8452); not used for encryption since 2026-12-10, kept as the reference the Tink tests check against
 internal/falcon/      Thin wrapper over github.com/algorand/falcon
 liboqs/               liboqs source tree + oqs_static_env/ (prebuilt static lib + headers)
 ```
 
 **Our code** is everything under `cmd/` and `internal/`.
-**Third-party code** comes in only through `go.mod`: hpqc (`github.com/katzenpost/hpqc`), LMS (`github.com/trailofbits/lms-go`), XMSS (`github.com/bwesterb/go-xmssmt`), Serpent/Camellia/Skein (`github.com/aead/*`), Threefish (`github.com/schultz-is/go-threefish`), AES-GCM-SIV, AES-CTR-HMAC and AES-SIV (Google Tink, `github.com/tink-crypto/tink-go/v2`), Deoxys-II (`github.com/oasisprotocol/deoxysii`), BLAKE3 (`github.com/zeebo/blake3`). Never copy a library into `internal/`. If a dependency needs a patch, use a `replace` directive pointing at a fork and record the reason in the commit body. `liboqs/` is the one in-tree C dependency, and `internal/oqs` is the one copied Go package: it is liboqs-go's `oqs` package with exactly three local changes (the `//go:build linux && (amd64 || arm64)` tag, no import comment, and our `${SRCDIR}` `#cgo` flags in place of `pkg-config: liboqs-go`). To update it, copy the new upstream files and re-apply only those three changes.
+**Third-party code** comes in only through `go.mod`: hpqc (`github.com/katzenpost/hpqc`), LMS (`github.com/trailofbits/lms-go`), XMSS (`github.com/bwesterb/go-xmssmt`), Serpent/Camellia/Skein (`github.com/aead/*`), Threefish (`github.com/schultz-is/go-threefish`), AES-GCM-SIV, AES-CTR-HMAC and AES-SIV (Google Tink, `github.com/tink-crypto/tink-go/v2`), Deoxys-II (`github.com/oasisprotocol/deoxysii`), BLAKE3 (`github.com/zeebo/blake3`). Never copy a library into `internal/`. If a dependency needs a patch, use a `replace` directive pointing at a fork and record the reason in the commit body. `liboqs/` is the one in-tree C dependency, and `internal/oqs` is the one copied Go package: it is liboqs-go's `oqs` package with exactly three local changes (the `//go:build linux && (amd64 || arm64)` tag, no import comment, and our `${SRCDIR}` `#cgo` flags in place of `pkg-config: liboqs-go`; `cfuncs.go` and `stfl.go` need only the first). To update it, copy the new upstream files and re-apply only those three changes.
 
 ## Toolchain
 
@@ -44,18 +44,21 @@ liboqs/               liboqs source tree + oqs_static_env/ (prebuilt static lib 
 
 ## Build
 
-`internal/oqs` links the prebuilt liboqs 0.16.0 archive in `liboqs/oqs_static_env/` (linux/amd64, committed) through `${SRCDIR}/../../liboqs/oqs_static_env` in its `#cgo` directives. Never put absolute paths in `#cgo` directives.
+`internal/oqs` links the prebuilt liboqs 0.17.0 archive in `liboqs/oqs_static_env/` (linux/amd64, committed) through `${SRCDIR}/../../liboqs/oqs_static_env` in its `#cgo` directives. Never put absolute paths in `#cgo` directives.
 
 ```bash
 # Full build (amd64, all engines)
 CGO_ENABLED=1 GOOS=linux GOARCH=amd64 go build -trimpath -o pqpg-linux-amd64 ./cmd/messenger
 
 # Rebuild static liboqs (only to update it or target arm64). Keep these flags: without the
-# STFL options, LMS/XMSS signing disappears from liboqs.
+# STFL options, LMS/XMSS signing disappears from liboqs; Classic McEliece is off by default
+# (and gone in 0.18.0). The =OFF families are in no suite.
 cmake -S liboqs -B liboqs/build -GNinja -DCMAKE_INSTALL_PREFIX=$PWD/liboqs/oqs_static_env \
       -DBUILD_SHARED_LIBS=OFF -DOQS_USE_OPENSSL=OFF -DOQS_BUILD_ONLY_LIB=ON \
       -DOQS_ENABLE_SIG_STFL_LMS=ON -DOQS_ENABLE_SIG_STFL_XMSS=ON \
       -DOQS_HAZARDOUS_EXPERIMENTAL_ENABLE_SIG_STFL_KEY_SIG_GEN=ON \
+      -DOQS_ENABLE_KEM_CLASSIC_MCELIECE=ON -DOQS_ENABLE_SIG_FAEST=OFF -DOQS_ENABLE_SIG_QRUOV=OFF \
+      -DOQS_ENABLE_SIG_SDITH=OFF -DOQS_ENABLE_SIG_SQISIGN=OFF \
   && ninja -C liboqs/build install
 ```
 
@@ -150,3 +153,4 @@ Dependencies are tested upstream. After a dependency bump, also run its own test
 30. Done 2026-12-10: changing the expiry of a Core/OQS identity (owner's request: expiry choosable in all three engines). `pqkey.(*Key).SetExpiry` adds a direct-key self-signature (fresh salt, the current preferences, a later time than the current one; the newest decides, as `Verify` already read it); `identity.SetExpiry` signs through `Sign` (an expired key may renew itself, a revoked one may not; LMS/XMSS reserve-then-sign); `app.SetIdentityExpiry` writes both public key copies with backups. `Key.Merge` now also takes new direct-key signatures, so contacts see the new expiry on re-import (its count is still revocations only). CLI `set-expiry`, menu option 4 (Core/OQS menus now 1-18). Tests: `pqkey/expiry_test.go` (renew, never, shorten, salts, merge both ways, refusals, every octet of the new signature changed), `identity/sign_test.go` (expired/revoked, one LMS index), `app/revoke_test.go`, the CLI and menu flows.
 31. Done 2026-12-10: Google Tink AEADs (owner's decisions: retire AES-256-GCM-SIV and AES-256-SIV-CMAC and remove their 18 suites, keep `internal/aesgcmsiv-noasm`, keep x/crypto's XChaCha20-Poly1305, replace siv-go). `internal/crypto/tink-adapters.go`: AEAD IDs 16 `Tink-AES-256-GCM-SIV`, 17 `Tink-AES-256-CTR-HMAC-SHA256` (Tink's AES256_CTR_HMAC_SHA256: 64-octet key = AES key || HMAC key, 16-octet IV, 32-octet tag), 18 `Tink-AES-256-SIV` (deterministic AEAD, 64-octet key), through tink-go's subtle API. Tink chooses its own nonce, so `Seal(key, nonce, pt, ad) = Tink.Encrypt(pt, nonce || ad)`: the chunk nonce of the encrypted-data packet goes into the associated data and `seipd.go` is unchanged (its overhead is measured, so Tink's prepended nonce fits). Suites 240-257 replace the removed ones component for component; 258-261 use AES-CTR-HMAC. `GetAEAD` refuses retired AEADs. Tests: GCM-SIV opened by `aesgcmsiv-noasm`, CTR-HMAC recomputed with the stdlib, AES-SIV known answers from Python `cryptography`, chunk order for every Tink AEAD, short ciphertexts, the message round trips.
 32. Done 2026-12-10: the OpenPGP engine uses AES-256 only (owner's decision: keys and decryption). `internal/openpgp-pqc/aes256.go`: new keys get their direct-key self-signature re-made without AES-128 (`resignWithoutAES128`; go-crypto always adds it), `SetExpiry` drops it too (`aes256Only`), `Encrypt` refuses recipients that accept no AES-256 AEAD suite (go-crypto would fall back to AES-128), and `Decrypt` asks gopenpgp for the session key to learn the cipher and refuses AES-128 (`ErrAES128`) before reading any plaintext. Tests in `aes256_test.go`. The Core/OQS engines never had AES-128.
+33. Done 2026-12-11: liboqs and liboqs-go 0.17.0 (which added `internal/oqs/stfl.go`, verification of stateful signatures; PQPG does not use it). Compatibility was measured by reading 0.16.0 keys, signatures and ciphertexts with 0.17.0: MQOM2 and the round 2 SNOVA sets are gone, and HQC (v5.1, other private keys), MAYO and UOV (round 3, all but `OV-Is`) changed under the same liboqs names; the rest is compatible. Owner's decisions: MQOM2 and SNOVA are replaced by MQOM3 and SNOVA round 3, and the changed algorithms get new names and IDs so that old keys are refused. So 29 algorithm IDs are Retired, 208-233 are new (`-v5.1` and `-R3` names map to liboqs's through `oqsLibNames`), and suites 262-326 replace 65 removed ones one for one (212 in all). Not re-added, as no suite used them: SNOVA_37_8_4, SNOVA_29_6_5, OV-III-pkc. Not enabled, as that needs approval: FAEST, QR-UOV, SDitH, SQIsign and ML-DSA-extmu. Before updating liboqs again, repeat the compatibility check: its release notes missed the HQC change and the SNOVA renaming. Classic McEliece (17 OQS suites) leaves liboqs in 0.18.0. Tests: `crypto/oqs_names_test.go`, `pqkey/retired_test.go`.

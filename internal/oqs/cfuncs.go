@@ -5,8 +5,6 @@ package oqs
 // C callbacks, DO NOT CHANGE
 
 /*
-#cgo CFLAGS: -I${SRCDIR}/../../liboqs/oqs_static_env/include
-#cgo LDFLAGS: ${SRCDIR}/../../liboqs/oqs_static_env/lib/liboqs.a -lm
 #include <stdint.h>
 #include <stddef.h>
 void randAlgorithmPtr_cgo(uint8_t* random_array, size_t bytes_to_read) {
