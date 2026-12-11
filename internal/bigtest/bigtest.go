@@ -51,7 +51,7 @@ func Size(t *testing.T, dir string, perSize int64) int64 {
 	}
 	var st syscall.Statfs_t
 	if err := syscall.Statfs(dir, &st); err == nil {
-		if free := int64(st.Bavail) * int64(st.Bsize); free < perSize*n {
+		if free := int64(st.Bavail) * int64(st.Bsize); free < perSize*n { // #nosec G115 -- sizes of a real file system
 			t.Skipf("%s has %d MiB free; this test needs %d MiB", dir, free>>20, perSize*n>>20)
 		}
 	}
@@ -66,7 +66,7 @@ func Reader(n int64, seed byte) io.Reader {
 	if err != nil {
 		panic(err) // a 32-octet key cannot fail
 	}
-	stream := cipher.NewCTR(block, make([]byte, aes.BlockSize))
+	stream := cipher.NewCTR(block, make([]byte, aes.BlockSize)) // #nosec G407 -- test data, not encryption: the key is fixed too
 	return io.LimitReader(cipher.StreamReader{S: stream, R: zeros{}}, n)
 }
 
@@ -93,7 +93,7 @@ func Sum(t *testing.T, n int64, seed byte) [32]byte {
 // WriteFile writes Reader(n, seed) to path.
 func WriteFile(t *testing.T, path string, n int64, seed byte) {
 	t.Helper()
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) // #nosec G304 -- a test's own path
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +112,7 @@ func WriteFile(t *testing.T, path string, n int64, seed byte) {
 // FileSum returns the SHA-256 and size of the file at path.
 func FileSum(t *testing.T, path string) ([32]byte, int64) {
 	t.Helper()
-	f, err := os.Open(path)
+	f, err := os.Open(path) // #nosec G304 -- a test's own path
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +149,7 @@ func (w *Hasher) Sum() [32]byte { return [32]byte(w.h.Sum(nil)) }
 // from the end).
 func FlipByte(t *testing.T, path string, off int64) {
 	t.Helper()
-	f, err := os.OpenFile(path, os.O_RDWR, 0)
+	f, err := os.OpenFile(path, os.O_RDWR, 0) // #nosec G304 -- a test's own path
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,12 +180,12 @@ func FlipByte(t *testing.T, path string, off int64) {
 // CopyPrefix copies the first n octets of src to dst.
 func CopyPrefix(t *testing.T, src, dst string, n int64) {
 	t.Helper()
-	in, err := os.Open(src)
+	in, err := os.Open(src) // #nosec G304 -- a test's own path
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer in.Close()
-	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) // #nosec G304 -- a test's own path
 	if err != nil {
 		t.Fatal(err)
 	}
