@@ -70,7 +70,17 @@ func unlockIdentity(reader *bufio.Reader, use keyUse) (*app.Session, bool) {
 		fmt.Printf("[-] %v\n", err)
 		return nil, false
 	}
+	if s.UpgradedContacts > 0 {
+		fmt.Printf("[!] WARNING: %s\n", upgradedNotice(s))
+	}
 	return s, true
+}
+
+// upgradedNotice asks the user to check the contacts of an address book that
+// was not protected (see app.Session.UpgradedContacts).
+func upgradedNotice(s *app.Session) string {
+	return fmt.Sprintf("your address book was saved by PQPG 2.0.0 or 2.1.0 without protection, and is encrypted now. "+
+		"Check the fingerprints of its %d entries: anyone who could change the file could have added one.", s.UpgradedContacts)
 }
 
 // selectContact lets the user pick a contact from the address book, or

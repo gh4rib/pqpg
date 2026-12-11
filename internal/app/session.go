@@ -11,9 +11,13 @@
 package app
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -29,6 +33,12 @@ type Session struct {
 	privDir   string
 	workspace *phantom.Workspace
 	Keyring   *identity.Keyring
+
+	// UpgradedContacts is the number of address book entries that Unlock
+	// found in an unprotected sessions.db of PQPG 2.0.0 or 2.1.0 and
+	// encrypted again. Anyone who could write that file could have added
+	// contacts, so front ends ask the user to check them.
+	UpgradedContacts int
 }
 
 // Unlock unpacks the private folder privDir into a new RAM workspace and
@@ -47,7 +57,58 @@ func Unlock(privDir string, passphrase []byte) (*Session, error) {
 		ws.Destroy()
 		return nil, &AccessDeniedError{Err: err}
 	}
-	return &Session{privDir: privDir, workspace: ws, Keyring: kr}, nil
+	s := &Session{privDir: privDir, workspace: ws, Keyring: kr}
+	s.upgradeStore()
+	return s, nil
+}
+
+// upgradeStore converts an unprotected sessions.db and saves it. Errors are
+// left to the operations that use the database: the rest of the identity
+// (signing, vaults) works without it.
+func (s *Session) upgradeStore() {
+	if _, err := os.Stat(filepath.Join(s.workspace.MountPoint, "sessions.db")); err != nil {
+		return
+	}
+	key, err := s.storeKey()
+	if err != nil {
+		return
+	}
+	defer crypto.Wipe(key)
+	store, err := identity.OpenSessionStore(s.workspace.MountPoint, key)
+	if err == nil {
+		_ = store.Close()
+		return
+	}
+	if errors.Is(err, identity.ErrLegacySessionStore) {
+		_ = s.updateStore(func(*identity.SessionStore) error { return nil })
+	}
+}
+
+// storeMarker returns the file that records, outside the key folder, that
+// this identity's sessions.db is protected. Once it exists an unprotected
+// database is refused, so nobody can plant one in the key folder.
+func (s *Session) storeMarker() (string, error) {
+	dir, err := StateDir()
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256([]byte(s.Keyring.Profile.Fingerprint))
+	return filepath.Join(dir, "sessions-"+hex.EncodeToString(sum[:16])), nil
+}
+
+// markStore creates the storeMarker, best effort: without it only the
+// refusal of planted databases is lost.
+func (s *Session) markStore() {
+	path, err := s.storeMarker()
+	if err != nil {
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return
+	}
+	if f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE, 0o600); err == nil { // #nosec G304 -- in our state folder
+		_ = f.Close()
+	}
 }
 
 // AccessDeniedError means the keyring could not be decrypted: usually a
@@ -74,9 +135,9 @@ func (s *Session) Stateful() bool {
 	return err == nil
 }
 
-// openStore opens the identity's sessions.db (address book and replay
-// cache) in the workspace. Its key is derived from the KEM private key.
-func (s *Session) openStore() (*identity.SessionStore, error) {
+// storeKey derives the key of sessions.db from the KEM private key. The
+// caller wipes it.
+func (s *Session) storeKey() ([]byte, error) {
 	xof, err := crypto.NewRegistry().GetXOF(s.Keyring.Profile.XOFSuite)
 	if err != nil {
 		return nil, fmt.Errorf("session database key: %w", err)
@@ -87,9 +148,36 @@ func (s *Session) openStore() (*identity.SessionStore, error) {
 	if _, err := xof.Write(s.Keyring.KEMPrivKey); err != nil {
 		return nil, err
 	}
-	key := xof.Derive(nil, 32)
+	return xof.Derive(nil, 32), nil
+}
+
+// openStore opens the identity's sessions.db (address book and replay
+// cache) in the workspace, converting one of PQPG 2.0.0 or 2.1.0 first.
+func (s *Session) openStore() (*identity.SessionStore, error) {
+	key, err := s.storeKey()
+	if err != nil {
+		return nil, err
+	}
 	defer crypto.Wipe(key)
 	store, err := identity.OpenSessionStore(s.workspace.MountPoint, key)
+	if errors.Is(err, identity.ErrLegacySessionStore) {
+		marker, merr := s.storeMarker()
+		if merr != nil {
+			return nil, merr
+		}
+		if _, serr := os.Stat(marker); serr == nil {
+			return nil, fmt.Errorf("%w, but this identity's was protected since: somebody replaced it, or it comes from an old backup. "+
+				"If you restored it yourself, delete %s and try again; if not, delete sessions.db and import your contacts again", err, marker)
+		} else if !errors.Is(serr, fs.ErrNotExist) {
+			return nil, serr
+		}
+		n, uerr := identity.UpgradeSessionStore(s.workspace.MountPoint, key)
+		if uerr != nil {
+			return nil, fmt.Errorf("upgrade the session database: %w", uerr)
+		}
+		s.UpgradedContacts = n
+		store, err = identity.OpenSessionStore(s.workspace.MountPoint, key)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("open the session database: %w", err)
 	}
@@ -147,6 +235,7 @@ func (s *Session) updateStore(change func(*identity.SessionStore) error) error {
 	if err := phantom.LockRAMToVault(s.workspace.MountPoint, s.privDir); err != nil {
 		return &StateNotSavedError{Err: err}
 	}
+	s.markStore()
 	return nil
 }
 

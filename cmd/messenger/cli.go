@@ -295,7 +295,17 @@ func (c *cli) unlock(key string) (*app.Session, error) {
 		return nil, err
 	}
 	defer crypto.Wipe(pass)
-	return app.Unlock(dir, pass)
+	return c.unlockWith(dir, pass)
+}
+
+// unlockWith unlocks the identity in dir and prints the notice about an
+// upgraded address book.
+func (c *cli) unlockWith(dir string, pass []byte) (*app.Session, error) {
+	s, err := app.Unlock(dir, pass)
+	if err == nil && s.UpgradedContacts > 0 {
+		fmt.Fprintf(c.stderr, "pqpg: warning: %s\n", upgradedNotice(s))
+	}
+	return s, err
 }
 
 // openIn opens a file argument ("-" or none: stdin).
@@ -721,7 +731,7 @@ func cmdSign(c *cli, fs *flag.FlagSet, args []string) error {
 			return err
 		}
 	} else {
-		s, err := app.Unlock(dir, pass)
+		s, err := c.unlockWith(dir, pass)
 		if err != nil {
 			return err
 		}

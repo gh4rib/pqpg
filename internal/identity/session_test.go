@@ -3,6 +3,7 @@ package identity
 import (
 	"bytes"
 	"errors"
+	"os"
 	"testing"
 	"time"
 
@@ -242,5 +243,109 @@ func TestImportContactReplacesUnreadableEntry(t *testing.T) {
 	importContact(t, s, p)
 	if c := onlyContact(t, s); c.Fingerprint != p.Fingerprint {
 		t.Fatalf("stored %s", c.Fingerprint)
+	}
+}
+
+// legacyStore makes the sessions.db that PQPG 2.0.0 and 2.1.0 wrote: no
+// format marker, and every entry under an all-zero key.
+func legacyStore(t *testing.T, dir string) *SessionStore {
+	t.Helper()
+	s, err := OpenSessionStore(dir, testMasterKey())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.masterKey = make([]byte, masterKeySize)
+	if err := s.db.Update(func(tx *bbolt.Tx) error { return tx.DeleteBucket(bucketFormat) }); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// TestSessionStoreOwnsItsKey: the caller wipes its key right after opening
+// the store, which must not change the key the entries are under.
+func TestSessionStoreOwnsItsKey(t *testing.T) {
+	dir := t.TempDir()
+	key := testMasterKey()
+	s, err := OpenSessionStore(dir, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	crypto.Wipe(key)
+	if _, _, err := s.ImportContact(testProfile(t, "erin")); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	if s, err = OpenSessionStore(dir, testMasterKey()); err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if c, err := s.ListContacts(); err != nil || len(c) != 1 {
+		t.Fatalf("contacts with the real key: %d, %v", len(c), err)
+	}
+	s.masterKey = make([]byte, masterKeySize)
+	if c, _ := s.ListContacts(); len(c) != 0 {
+		t.Fatal("an all-zero key reads the address book")
+	}
+	for _, bad := range [][]byte{nil, make([]byte, 16), make([]byte, 32)} {
+		if _, err := OpenSessionStore(t.TempDir(), bad); err == nil {
+			t.Errorf("opened with the key %x", bad)
+		}
+	}
+}
+
+func TestUpgradeSessionStore(t *testing.T) {
+	dir := t.TempDir()
+	old := legacyStore(t, dir)
+	if _, _, err := old.ImportContact(testProfile(t, "erin")); err != nil {
+		t.Fatal(err)
+	}
+	if err := old.RecordMessage([]byte("seen before")); err != nil {
+		t.Fatal(err)
+	}
+	if err := old.db.Update(func(tx *bbolt.Tx) error {
+		return tx.Bucket(BucketAddressBook).Put([]byte("damaged"), []byte("entry"))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	old.Close()
+
+	if _, err := OpenSessionStore(dir, testMasterKey()); !errors.Is(err, ErrLegacySessionStore) {
+		t.Fatalf("a legacy database opened: %v", err)
+	}
+	if n, err := UpgradeSessionStore(dir, testMasterKey()); err != nil || n != 2 {
+		t.Fatalf("upgrade: %d, %v", n, err)
+	}
+	if _, err := UpgradeSessionStore(dir, testMasterKey()); err == nil {
+		t.Error("upgraded twice")
+	}
+	if e, _ := os.ReadDir(dir); len(e) != 1 {
+		t.Errorf("%d files left", len(e))
+	}
+
+	s, err := OpenSessionStore(dir, testMasterKey())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	c, err := s.ListContacts()
+	var invalid *InvalidContactsError
+	if !errors.As(err, &invalid) || invalid.Unreadable != 1 || len(c) != 1 || c[0].Name != "erin" {
+		t.Fatalf("contacts: %+v, %v", c, err)
+	}
+	if err := s.CheckMessage([]byte("seen before")); !errors.Is(err, ErrReplay) {
+		t.Errorf("an old message can be replayed: %v", err)
+	}
+	if err := s.RecordMessage([]byte("seen before")); !errors.Is(err, ErrReplay) {
+		t.Errorf("an old message was recorded again: %v", err)
+	}
+	if err := s.CheckMessage([]byte("new")); err != nil {
+		t.Error(err)
+	}
+	// Importing the contact again finds the converted entry.
+	if _, _, err := s.ImportContact(testProfile(t, "erin")); err != nil {
+		t.Fatal(err)
+	}
+	if c, _ := s.ListContacts(); len(c) != 1 {
+		t.Errorf("%d contacts after importing the same one again", len(c))
 	}
 }

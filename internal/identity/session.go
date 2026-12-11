@@ -1,17 +1,21 @@
 package identity
 
 import (
+	"bytes"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/hmac"
 	"crypto/rand"
+	"crypto/subtle"
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/gh4rib/pqpg/internal/crypto"
 	"github.com/gh4rib/pqpg/internal/pqkey"
 	"go.etcd.io/bbolt"
 	"golang.org/x/crypto/sha3"
@@ -20,7 +24,7 @@ import (
 // SessionStore is the encrypted per-identity database (sessions.db). It holds
 // the address book and the anti-replay cache. Keys are blinded with an HMAC
 // and values are sealed with AES-256-GCM under masterKey, which callers derive
-// from the identity's private key.
+// from the identity's private key. The store owns its copy of masterKey.
 type SessionStore struct {
 	db        *bbolt.DB
 	masterKey []byte
@@ -29,17 +33,57 @@ type SessionStore struct {
 var (
 	BucketReplayCache = []byte("AntiReplayCache")
 	BucketAddressBook = []byte("AddressBook")
+
+	// bucketFormat marks a database whose entries are under its real
+	// master key (see ErrLegacySessionStore).
+	bucketFormat  = []byte("Format")
+	formatKey     = []byte("version")
+	formatVersion = []byte{2}
 )
 
-func OpenSessionStore(privateFolderPath string, localMasterKey []byte) (*SessionStore, error) {
-	dbPath := filepath.Join(privateFolderPath, "sessions.db")
+// masterKeySize is the length of a session store's master key.
+const masterKeySize = 32
 
+const sessionFile = "sessions.db"
+
+// ErrLegacySessionStore means sessions.db was written by PQPG 2.0.0 or
+// 2.1.0, which wiped the master key before using it: every entry is under
+// an all-zero key, so anyone can read or forge it. UpgradeSessionStore
+// converts it.
+var ErrLegacySessionStore = errors.New("sessions.db was written by PQPG 2.0.0 or 2.1.0 without protection")
+
+// OpenSessionStore opens or creates the sessions.db in privateFolderPath.
+// It copies localMasterKey (32 octets), so the caller may wipe its own. A
+// database of PQPG 2.0.0 or 2.1.0 is refused with ErrLegacySessionStore.
+func OpenSessionStore(privateFolderPath string, localMasterKey []byte) (*SessionStore, error) {
+	return openSessionFile(filepath.Join(privateFolderPath, sessionFile), localMasterKey)
+}
+
+func openSessionFile(dbPath string, localMasterKey []byte) (*SessionStore, error) {
+	if len(localMasterKey) != masterKeySize || isZero(localMasterKey) {
+		return nil, errors.New("invalid session database key")
+	}
 	db, err := bbolt.Open(dbPath, 0600, &bbolt.Options{Timeout: 1 * time.Second})
 	if err != nil {
 		return nil, fmt.Errorf("failed to open session database: %w", err)
 	}
 
 	err = db.Update(func(tx *bbolt.Tx) error {
+		format := tx.Bucket(bucketFormat)
+		if format == nil {
+			if tx.Bucket(BucketReplayCache) != nil || tx.Bucket(BucketAddressBook) != nil {
+				return ErrLegacySessionStore
+			}
+			if format, err = tx.CreateBucket(bucketFormat); err != nil {
+				return err
+			}
+			if err := format.Put(formatKey, formatVersion); err != nil {
+				return err
+			}
+		}
+		if v := format.Get(formatKey); !bytes.Equal(v, formatVersion) {
+			return fmt.Errorf("unknown session database version %x", v)
+		}
 		if _, err := tx.CreateBucketIfNotExists(BucketReplayCache); err != nil {
 			return err
 		}
@@ -55,15 +99,121 @@ func OpenSessionStore(privateFolderPath string, localMasterKey []byte) (*Session
 
 	return &SessionStore{
 		db:        db,
-		masterKey: localMasterKey,
+		masterKey: bytes.Clone(localMasterKey),
 	}, nil
 }
 
+// Close closes the database and wipes the store's copy of the master key.
 func (s *SessionStore) Close() error {
+	crypto.Wipe(s.masterKey)
 	return s.db.Close()
 }
 
-// blindIndex hashes the plaintext identifiers so the database keys reveal zero metadata.
+func isZero(b []byte) bool {
+	return subtle.ConstantTimeCompare(b, make([]byte, len(b))) == 1
+}
+
+// UpgradeSessionStore converts the legacy sessions.db in privateFolderPath
+// (see ErrLegacySessionStore) to localMasterKey and returns the number of
+// entries its address book has. The entries of a legacy database are not
+// authenticated: whoever could write the file could add contacts, so the
+// user should check their fingerprints. The new database is a new file, as
+// bbolt leaves deleted entries in the old one. The replay cache is kept.
+func UpgradeSessionStore(privateFolderPath string, localMasterKey []byte) (contacts int, err error) {
+	path := filepath.Join(privateFolderPath, sessionFile)
+	tmp := path + ".upgrade"
+	if err := os.Remove(tmp); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return 0, err
+	}
+	old, err := bbolt.Open(path, 0600, &bbolt.Options{Timeout: 1 * time.Second, ReadOnly: true})
+	if err != nil {
+		return 0, fmt.Errorf("failed to open session database: %w", err)
+	}
+	defer old.Close()
+	s, err := openSessionFile(tmp, localMasterKey)
+	if err != nil {
+		return 0, err
+	}
+	defer func() {
+		if err != nil {
+			os.Remove(tmp)
+		}
+	}()
+	err = old.View(func(from *bbolt.Tx) error {
+		if from.Bucket(bucketFormat) != nil {
+			return errors.New("sessions.db is already upgraded")
+		}
+		return s.db.Update(func(to *bbolt.Tx) (err error) {
+			contacts, err = s.convert(from, to)
+			return err
+		})
+	})
+	if cerr := s.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return 0, err
+	}
+	return contacts, os.Rename(tmp, path)
+}
+
+// convert copies the entries of a legacy database to the store.
+func (s *SessionStore) convert(from, to *bbolt.Tx) (contacts int, err error) {
+	legacy := &SessionStore{masterKey: make([]byte, masterKeySize)}
+	legacyGCM, err := legacy.gcm()
+	if err != nil {
+		return 0, err
+	}
+	gcm, err := s.gcm()
+	if err != nil {
+		return 0, err
+	}
+	if b := from.Bucket(BucketReplayCache); b != nil {
+		// The message IDs are not known, only their blinded form; it is
+		// blinded again, and seen() looks for that too.
+		if err := b.ForEach(func(k, v []byte) error {
+			return to.Bucket(BucketReplayCache).Put(s.blindIndex(k), v)
+		}); err != nil {
+			return 0, err
+		}
+	}
+	b := from.Bucket(BucketAddressBook)
+	if b == nil {
+		return 0, nil
+	}
+	err = b.ForEach(func(k, v []byte) error {
+		contacts++
+		id, n := s.blindIndex(k), legacyGCM.NonceSize()
+		if len(v) >= n {
+			if plain, err := legacyGCM.Open(nil, v[:n], v[n:], nil); err == nil {
+				if key, err := pqkey.Parse(plain); err == nil {
+					if prof, err := ProfileFromKey(key); err == nil {
+						id = s.blindIndex([]byte(prof.Fingerprint))
+					}
+				}
+				nonce := make([]byte, gcm.NonceSize())
+				if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
+					return err
+				}
+				v = gcm.Seal(nonce, nonce, plain, nil)
+			}
+		}
+		// An entry that does not decrypt is kept, so ListContacts still
+		// reports it.
+		return to.Bucket(BucketAddressBook).Put(id, v)
+	})
+	return contacts, err
+}
+
+// seen reports whether msgID is in the replay cache b, recorded by this
+// version or carried over from a legacy database.
+func (s *SessionStore) seen(b *bbolt.Bucket, msgID []byte) bool {
+	legacy := &SessionStore{masterKey: make([]byte, masterKeySize)}
+	return b.Get(s.blindIndex(msgID)) != nil || b.Get(s.blindIndex(legacy.blindIndex(msgID))) != nil
+}
+
+// blindIndex hashes an identifier under the master key, so the database keys
+// do not show contacts' fingerprints or message IDs.
 func (s *SessionStore) blindIndex(identifier []byte) []byte {
 	mac := hmac.New(sha3.New256, s.masterKey)
 	mac.Write([]byte("PQPG-Blind-Index-v1"))
@@ -82,7 +232,7 @@ func (s *SessionStore) CheckMessage(msgID []byte) error {
 		return errors.New("envelope is missing an anti-replay token")
 	}
 	return s.db.View(func(tx *bbolt.Tx) error {
-		if tx.Bucket(BucketReplayCache).Get(s.blindIndex(msgID)) != nil {
+		if s.seen(tx.Bucket(BucketReplayCache), msgID) {
 			return ErrReplay
 		}
 		return nil
@@ -97,11 +247,10 @@ func (s *SessionStore) RecordMessage(msgID []byte) error {
 	}
 	return s.db.Update(func(tx *bbolt.Tx) error {
 		b := tx.Bucket(BucketReplayCache)
-		key := s.blindIndex(msgID)
-		if b.Get(key) != nil {
+		if s.seen(b, msgID) {
 			return ErrReplay
 		}
-		return b.Put(key, []byte{1})
+		return b.Put(s.blindIndex(msgID), []byte{1})
 	})
 }
 
