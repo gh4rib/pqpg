@@ -5,6 +5,9 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/gh4rib/pqpg/internal/identity"
+	"github.com/gh4rib/pqpg/internal/pqkey"
 )
 
 // pqpg runs one command line and returns the exit status, stdout and stderr.
@@ -85,7 +88,7 @@ func TestCLI(t *testing.T) {
 	writeFile(t, "msg.txt", []byte(plain))
 
 	t.Run("encrypt and decrypt", func(t *testing.T) {
-		mustRun(t, "", args([]string{"encrypt", "-k", "Alice", "-r", "bob@", "-r", fpA[48:], "msg.txt"}, a...)...)
+		mustRun(t, "", args([]string{"encrypt", "-k", "Alice", "-r", "BOB@example.invalid", "-r", fpA[48:], "msg.txt"}, a...)...)
 		armored := string(mustRead(t, "msg.txt.asc"))
 		if !strings.HasPrefix(armored, "-----BEGIN PQPG MESSAGE-----") {
 			t.Fatalf("not an armored message:\n%.80s", armored)
@@ -135,7 +138,16 @@ func TestCLI(t *testing.T) {
 
 	t.Run("recipients", func(t *testing.T) {
 		mustFail(t, 1, "no key matches", "x", args([]string{"encrypt", "-k", "Alice", "-r", "carol"}, a...)...)
-		mustFail(t, 1, "matches 2 keys", "x", args([]string{"encrypt", "-k", "Alice", "-r", "example.invalid"}, a...)...)
+		// Part of a name or address might mean somebody else.
+		for _, part := range []string{"Bo", "bob@", "example.invalid"} {
+			mustFail(t, 1, "similar: ", "x", args([]string{"encrypt", "-k", "Alice", "-r", part}, a...)...)
+		}
+		mustRun(t, "x", args([]string{"encrypt", "-k", "Alice", "-r", "Bob <bob@example.invalid>"}, a...)...)
+		// Importing your own key does not make you match twice.
+		mustRun(t, "", args([]string{"import", "-k", "Alice", "keys_Alice"}, a...)...)
+		for _, me := range []string{"Alice", fpA} {
+			mustRun(t, "x", args([]string{"encrypt", "-k", "Alice", "-r", me}, a...)...)
+		}
 		// A key file need not be imported.
 		mustRun(t, "x", args([]string{"encrypt", "-k", "Alice", "-r", "bob.asc"}, a...)...)
 	})
@@ -197,4 +209,22 @@ func TestCLI(t *testing.T) {
 		}
 		mustRun(t, "", "verify", "--signer", "keys_Rel", "msg.txt.lms_sig")
 	})
+}
+
+// TestFindProfileAmbiguous: a name that two keys share is refused, their
+// addresses are not.
+func TestFindProfileAmbiguous(t *testing.T) {
+	t.Chdir(t.TempDir())
+	prof := func(email string) *identity.Profile {
+		id := "Bob <" + email + ">"
+		return &identity.Profile{Name: "Bob", Email: email, Key: &pqkey.Key{UserID: id}}
+	}
+	one, two := prof("bob@example.invalid"), prof("bob@example.net")
+	cands := []*identity.Profile{one, two}
+	if _, err := findProfile("bob", cands); err == nil || !strings.Contains(err.Error(), "matches 2 keys") {
+		t.Errorf("shared name: %v", err)
+	}
+	if p, err := findProfile("BOB@example.net", cands); err != nil || p != two {
+		t.Errorf("address: %v, %v", p, err)
+	}
 }

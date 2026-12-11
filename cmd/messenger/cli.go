@@ -341,8 +341,10 @@ func normFingerprint(s string) string {
 }
 
 // findProfile resolves a recipient: a fingerprint (or its last 16+ hex
-// digits) or a unique part of a user ID among candidates, or else a key file
-// or folder. Candidates come first, so a folder that happens to have a
+// digits), name, email address or whole user ID among candidates, ignoring
+// case, or else a key file or folder. Part of a name does not match, as it
+// could name somebody else: the error lists the keys it might mean.
+// Candidates come first, so a folder that happens to have a
 // contact's name cannot take the contact's place; a path with a separator
 // always means a file.
 func findProfile(arg string, candidates []*identity.Profile) (*identity.Profile, error) {
@@ -350,6 +352,7 @@ func findProfile(arg string, candidates []*identity.Profile) (*identity.Profile,
 		return app.InspectKey(arg)
 	}
 	var matches []*identity.Profile
+	var near []string
 	if fp := normFingerprint(arg); fp != "" {
 		for _, p := range candidates {
 			if strings.HasSuffix(strings.ReplaceAll(p.Fingerprint, " ", ""), fp) {
@@ -358,8 +361,11 @@ func findProfile(arg string, candidates []*identity.Profile) (*identity.Profile,
 		}
 	} else {
 		for _, p := range candidates {
-			if strings.Contains(strings.ToLower(p.UserID()), strings.ToLower(arg)) {
+			switch {
+			case strings.EqualFold(p.Name, arg), strings.EqualFold(p.Email, arg), strings.EqualFold(p.UserID(), arg):
 				matches = append(matches, p)
+			case strings.Contains(strings.ToLower(p.UserID()), strings.ToLower(arg)):
+				near = append(near, p.UserID())
 			}
 		}
 	}
@@ -367,6 +373,9 @@ func findProfile(arg string, candidates []*identity.Profile) (*identity.Profile,
 	case 0:
 		if _, err := os.Stat(arg); err == nil {
 			return app.InspectKey(arg)
+		}
+		if len(near) > 0 {
+			return nil, fmt.Errorf("no key matches %q exactly (similar: %s); give the full name, the email address or the fingerprint", arg, strings.Join(near, "; "))
 		}
 		return nil, fmt.Errorf("no key matches %q (import it first, or give its file)", arg)
 	case 1:
@@ -537,7 +546,6 @@ func cmdContacts(c *cli, fs *flag.FlagSet, args []string) error {
 	return nil
 }
 
-// candidates is the address book plus the identity itself.
 // status is a key's state for listings: "" when valid.
 func status(p *identity.Profile) string {
 	if st := identityStatus(p, time.Now()); st != "" {
@@ -546,6 +554,8 @@ func status(p *identity.Profile) string {
 	return ""
 }
 
+// candidates is the identity itself plus the address book. If the identity's
+// own key was imported too, it is listed once.
 func candidates(s *app.Session) ([]*identity.Profile, error) {
 	contacts, _, err := s.Contacts()
 	if err != nil {
@@ -553,7 +563,9 @@ func candidates(s *app.Session) ([]*identity.Profile, error) {
 	}
 	list := []*identity.Profile{s.Profile()}
 	for i := range contacts {
-		list = append(list, &contacts[i])
+		if contacts[i].Fingerprint != s.Profile().Fingerprint {
+			list = append(list, &contacts[i])
+		}
 	}
 	return list, nil
 }
