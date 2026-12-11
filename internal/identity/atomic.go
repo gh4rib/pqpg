@@ -60,6 +60,9 @@ func syncDir(dir string) error {
 	return nil
 }
 
+// SyncDir is syncDir for other packages.
+func SyncDir(dir string) error { return syncDir(dir) }
+
 // WriteFileAtomic is writeFileAtomic for other packages (the phantom
 // workspace writes sessions.db back with it).
 func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {

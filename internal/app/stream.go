@@ -121,7 +121,7 @@ func ExtractStream(carrierPath string, w io.Writer) error {
 }
 
 // WriteNewFile creates path, which must not exist, runs write on it and
-// closes it. Unlike CreateOutputFile it never picks another name: scripts
+// closes it, on stable storage. Unlike CreateOutputFile it never picks another name: scripts
 // get the file they asked for or an error. On any error the file is
 // removed.
 func WriteNewFile(path string, write func(io.Writer) error) error {
@@ -133,11 +133,7 @@ func WriteNewFile(path string, write func(io.Writer) error) error {
 		return err
 	}
 	defer trackOutput(path)()
-	err = write(f)
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
+	if err := finish(f, write(f)); err != nil {
 		return errors.Join(err, removeLeftover(path))
 	}
 	return nil

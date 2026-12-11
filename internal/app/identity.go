@@ -104,7 +104,8 @@ func GenerateIdentity(req NewIdentity) (*identity.Profile, string, error) {
 
 // copyNewTree copies the directory tree src to dst, which must not exist.
 // Nothing is overwritten: dst and everything in it is created exclusively.
-// Symlinks and special files are refused. On error the copy is removed.
+// Symlinks and special files are refused. Every file and folder is synced
+// to stable storage. On error the copy is removed.
 func copyNewTree(src, dst string) (err error) {
 	info, err := os.Stat(src)
 	if err != nil {
@@ -128,10 +129,12 @@ func copyNewTree(src, dst string) (err error) {
 		return err
 	}
 	defer root.Close()
-	return walkRoot(root, ".", func(rel string, fi os.FileInfo) error {
+	folders := []string{dst}
+	if err := walkRoot(root, ".", func(rel string, fi os.FileInfo) error {
 		target := filepath.Join(dst, rel)
 		switch {
 		case fi.IsDir():
+			folders = append(folders, target)
 			return os.Mkdir(target, fi.Mode().Perm())
 		case fi.Mode().IsRegular():
 			in, err := root.Open(rel)
@@ -144,6 +147,9 @@ func copyNewTree(src, dst string) (err error) {
 				return err
 			}
 			_, err = io.Copy(out, in)
+			if err == nil {
+				err = out.Sync()
+			}
 			if cerr := out.Close(); err == nil {
 				err = cerr
 			}
@@ -151,7 +157,15 @@ func copyNewTree(src, dst string) (err error) {
 		default:
 			return fmt.Errorf("%s: not a regular file or folder", rel)
 		}
-	})
+	}); err != nil {
+		return err
+	}
+	for _, d := range append(folders, filepath.Dir(dst)) {
+		if err := syncDir(d); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // walkRoot calls fn for every entry below dir in root, parents first,

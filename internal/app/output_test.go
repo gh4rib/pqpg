@@ -60,3 +60,33 @@ func TestWriteNewFile(t *testing.T) {
 		t.Fatalf("partial output left behind: %v", err)
 	}
 }
+
+// TestFinish: a write error wins, and an output folder that cannot be
+// read (so not synced) is no error.
+func TestFinish(t *testing.T) {
+	dir := t.TempDir()
+	sub := filepath.Join(dir, "dropbox")
+	if err := os.Mkdir(sub, 0o300); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(sub, 0o700)
+	if err := WriteNewFile(filepath.Join(sub, "f"), func(w io.Writer) error { _, err := w.Write([]byte("x")); return err }); err != nil {
+		t.Errorf("write-only folder: %v", err)
+	}
+	f, err := os.Create(filepath.Join(dir, "g"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	boom := errors.New("boom")
+	if err := finish(f, boom); err != boom {
+		t.Errorf("finish = %v", err)
+	}
+	if _, err := f.Write(nil); !errors.Is(err, os.ErrClosed) {
+		t.Error("finish left the file open")
+	}
+	f, _ = os.Create(filepath.Join(dir, "h"))
+	_ = f.Close()
+	if err := finish(f, nil); err == nil {
+		t.Error("a file that cannot be synced is no error")
+	}
+}

@@ -58,11 +58,8 @@ func HideInCarrier(payloadPath, carrierPath, format string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := f.Close(); err != nil {
-		return "", errors.Join(err, removeLeftover(out))
-	}
 	defer trackOutput(out)()
-	if err := embed(payload, carrierPath, out, format); err != nil {
+	if err := finish(f, embed(payload, carrierPath, out, format)); err != nil {
 		return "", errors.Join(err, removeLeftover(out))
 	}
 	return out, nil

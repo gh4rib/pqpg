@@ -11,6 +11,9 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
+
+	"github.com/gh4rib/pqpg/internal/identity"
 )
 
 // CreateOutputFile creates a new file with mode 0600. It never overwrites
@@ -64,22 +67,45 @@ func RemovePartialOutputs() {
 }
 
 // writeOutput creates a new output file from name (see CreateOutputFile),
-// runs write on it and closes it. If write or the close fails, the file is
-// removed and the error returned.
+// runs write on it and closes it, on stable storage. If anything fails, the
+// file is removed and the error returned.
 func writeOutput(name string, write func(io.Writer) error) (string, error) {
 	f, path, err := CreateOutputFile(name)
 	if err != nil {
 		return "", fmt.Errorf("create the output file: %w", err)
 	}
 	defer trackOutput(path)()
-	err = write(f)
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
+	if err := finish(f, write(f)); err != nil {
 		return "", errors.Join(err, removeLeftover(path))
 	}
 	return path, nil
+}
+
+// finish ends the writing of the new file f, which failed if err is not
+// nil. It syncs f and its folder, so a power loss after it returns loses
+// nothing (a message enters the replay cache only then), and closes f.
+func finish(f *os.File, err error) error {
+	if err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = syncDir(filepath.Dir(f.Name()))
+	}
+	return err
+}
+
+// syncDir makes the names of new files in dir durable. A folder that PQPG
+// may write to but not read, and file systems that cannot sync a folder,
+// are let through: the files themselves are synced.
+func syncDir(dir string) error {
+	err := identity.SyncDir(dir)
+	if errors.Is(err, fs.ErrPermission) || errors.Is(err, syscall.EINVAL) || errors.Is(err, errors.ErrUnsupported) {
+		return nil
+	}
+	return err
 }
 
 // writeNewFile writes data to path, which must not exist yet.
@@ -89,10 +115,7 @@ func writeNewFile(path string, data []byte, perm os.FileMode) error {
 		return err
 	}
 	_, err = f.Write(data)
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
+	if err := finish(f, err); err != nil {
 		return errors.Join(err, removeLeftover(path))
 	}
 	return nil
