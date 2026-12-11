@@ -25,19 +25,22 @@ const (
 // keep their one-time index safe.
 var ErrStatefulSender = packet.ErrStatefulSigner
 
-// Send encrypts the file inputPath to the recipients and signs it, writing
+// Send encrypts inputPath, a file or a folder (as a .tar.gz), to the recipients and signs it, writing
 // stateless_<name>.asc (a PQPG MESSAGE) in the current directory. It returns
 // the output's name.
 func (s *Session) Send(recipients []*identity.Profile, inputPath, compression string) (string, error) {
 	if s.Stateful() {
 		return "", ErrStatefulSender
 	}
-	in, err := os.Open(inputPath) // #nosec G304 -- a file the user chose to send
+	in, name, err := openInput(inputPath)
 	if err != nil {
 		return "", err
 	}
 	defer in.Close()
-	return writeOutput("stateless_"+filepath.Base(inputPath)+".asc", func(w io.Writer) error {
+	return writeOutput("stateless_"+filepath.Base(name)+".asc", func(w io.Writer) error {
+		if err := in.start(w); err != nil {
+			return err
+		}
 		return packet.Seal(in, w, s.Keyring, recipients, compression)
 	})
 }
@@ -115,15 +118,18 @@ func (s *Session) received(r Received, err error) (Received, error) {
 	return r, err
 }
 
-// LockVault encrypts the file inputPath to the identity itself, writing
-// inputPath + ".pq_vault". It returns the output's name.
+// LockVault encrypts inputPath to the identity itself, writing inputPath +
+// ".pq_vault", or ".tar.gz.pq_vault" if it is a folder. It returns the output's name.
 func (s *Session) LockVault(inputPath, compression string) (string, error) {
-	in, err := os.Open(inputPath) // #nosec G304 -- a file the user chose to lock
+	in, name, err := openInput(inputPath)
 	if err != nil {
 		return "", err
 	}
 	defer in.Close()
-	return writeOutput(inputPath+".pq_vault", func(w io.Writer) error {
+	return writeOutput(name+".pq_vault", func(w io.Writer) error {
+		if err := in.start(w); err != nil {
+			return err
+		}
 		return packet.VaultSeal(in, w, s.Keyring, compression)
 	})
 }

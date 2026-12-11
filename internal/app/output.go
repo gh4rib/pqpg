@@ -130,20 +130,69 @@ func removeLeftover(path string) error {
 	return nil
 }
 
-// BundleDirectory writes dir as a .tar.gz with maximum compression next to
-// it (dir + ".tar.gz", or a numbered variant) and returns the archive's
-// name. A partial archive is removed on error.
-func BundleDirectory(dir string) (string, error) {
-	return writeOutput(filepath.Clean(dir)+".tar.gz", func(w io.Writer) error {
-		out, ok := w.(*os.File)
-		if !ok {
-			return errors.New("archive output is not a file")
-		}
-		return writeTarball(dir, out)
-	})
+// openInput opens the file path, or the folder path as a .tar.gz that is
+// made while it is read, so the archive is never on disk. name is path, with
+// ".tar.gz" added for a folder. Close ends the archiving. Call
+// start before reading.
+func openInput(path string) (in *input, name string, err error) {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return nil, "", err
+	}
+	if !fi.IsDir() {
+		f, err := os.Open(path) // #nosec G304 -- a file the user chose
+		return &input{ReadCloser: f}, path, err
+	}
+	dir, err := filepath.Abs(path) // "." has no usable name
+	if err != nil {
+		return nil, "", err
+	}
+	if filepath.Base(dir) == string(filepath.Separator) {
+		return nil, "", fmt.Errorf("%s has no name to make an archive of", path)
+	}
+	name = filepath.Clean(path) + ".tar.gz"
+	if b := filepath.Base(filepath.Clean(path)); b == "." || b == ".." {
+		name = dir + ".tar.gz"
+	}
+	return &input{dir: dir}, name, nil
 }
 
-func writeTarball(sourceDir string, out *os.File) error {
+// input is an opened file or folder (see openInput).
+type input struct {
+	io.ReadCloser        // nil for a folder until start
+	dir           string // the folder
+}
+
+// start begins archiving a folder to be written, encrypted, to out. out is
+// left out of the archive if it is inside the folder.
+func (in *input) start(out io.Writer) error {
+	if in.dir == "" {
+		return nil
+	}
+	var self os.FileInfo
+	if f, ok := out.(*os.File); ok {
+		var err error
+		if self, err = f.Stat(); err != nil {
+			return err
+		}
+	}
+	r, w := io.Pipe()
+	go func() { _ = w.CloseWithError(writeTarball(in.dir, w, self)) }()
+	in.ReadCloser = r
+	return nil
+}
+
+// Close closes the file, or ends the archiving.
+func (in *input) Close() error {
+	if in.ReadCloser == nil {
+		return nil
+	}
+	return in.ReadCloser.Close()
+}
+
+// writeTarball writes sourceDir to out as a .tar.gz, leaving out the file
+// self (nil: none). The entries carry no user or group.
+func writeTarball(sourceDir string, out io.Writer, self os.FileInfo) error {
 	// Highest compression, because post-quantum encryption only adds size.
 	gw, err := gzip.NewWriterLevel(out, gzip.BestCompression)
 	if err != nil {
@@ -151,10 +200,6 @@ func writeTarball(sourceDir string, out *os.File) error {
 	}
 	tw := tar.NewWriter(gw)
 	sourceBase := filepath.Base(sourceDir)
-	self, err := out.Stat()
-	if err != nil {
-		return err
-	}
 
 	// Every access goes through an os.Root, so a symlink swapped in while
 	// the walk runs cannot pull in files from outside sourceDir.
@@ -164,8 +209,8 @@ func writeTarball(sourceDir string, out *os.File) error {
 	}
 	defer root.Close()
 	add := func(rel string, fi os.FileInfo) error {
-		if os.SameFile(fi, self) {
-			return nil // the archive itself, if it is inside sourceDir
+		if self != nil && os.SameFile(fi, self) {
+			return nil // the output itself, if it is inside sourceDir
 		}
 		link := ""
 		if fi.Mode()&os.ModeSymlink != 0 {
@@ -180,6 +225,7 @@ func writeTarball(sourceDir string, out *os.File) error {
 			return err
 		}
 		// Relative names keep the folder structure when unpacked.
+		header.Uid, header.Gid, header.Uname, header.Gname = 0, 0, "", ""
 		header.Name = filepath.ToSlash(filepath.Join(sourceBase, rel))
 		if err := tw.WriteHeader(header); err != nil {
 			return err

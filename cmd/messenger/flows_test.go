@@ -184,7 +184,10 @@ func TestCoreFlows(t *testing.T) {
 		}
 		writeFile(t, "dir/sub/a.txt", []byte("a"))
 		out := runFlow(t, handleStatelessSend, lines("keys_Alice/private", testPass, "1", "dir", "y", "1"))
-		mustContain(t, out, "Archive created successfully", "saved to 'stateless_dir.tar.gz.asc'")
+		if _, err := os.Stat("dir.tar.gz"); err == nil {
+			t.Error("the unencrypted archive is on disk")
+		}
+		mustContain(t, out, "saved to 'stateless_dir.tar.gz.asc'")
 	})
 
 	t.Run("personal vault", func(t *testing.T) {

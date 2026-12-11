@@ -129,8 +129,8 @@ func selectContact(reader *bufio.Reader, s *app.Session, role string) (*identity
 	return usable(&contacts[choice-1], nil)
 }
 
-// resolveInputPath asks for a path. A directory is bundled into a .tar.gz
-// first, if the user agrees. It returns the file to process.
+// resolveInputPath asks for the path of a file, or of a folder if the user
+// agrees to archive it.
 func resolveInputPath(reader *bufio.Reader, promptMsg string) (string, error) {
 	fmt.Print(promptMsg)
 	inputPath := readInput(reader)
@@ -143,18 +143,13 @@ func resolveInputPath(reader *bufio.Reader, promptMsg string) (string, error) {
 		return inputPath, nil
 	}
 
-	fmt.Printf("\n[*] '%s' is a Directory.\n", inputPath)
-	fmt.Print("[?] Do you want PQPG to automatically bundle it into a compressed archive (.tar.gz)? (y/N): ")
+	fmt.Printf("\n[*] '%s' is a folder. PQPG can encrypt it as one .tar.gz archive;\n", inputPath)
+	fmt.Println("    the archive itself is never written to disk.")
+	fmt.Print("[?] Encrypt the folder? (y/N): ")
 	if strings.ToLower(readInput(reader)) != "y" {
-		return "", fmt.Errorf("operation aborted: directories cannot be encrypted natively without archiving")
+		return "", fmt.Errorf("cancelled: a folder can only be encrypted as an archive")
 	}
-	fmt.Println("[*] Bundling the directory into a .tar.gz (maximum gzip compression). Please wait...")
-	outPath, err := app.BundleDirectory(inputPath)
-	if err != nil {
-		return "", fmt.Errorf("archiving failed: %w", err)
-	}
-	fmt.Printf("[+] Archive created successfully: %s\n", outPath)
-	return outPath, nil
+	return inputPath, nil
 }
 
 // chooseCompression asks for the compression codec of an envelope or vault.
