@@ -20,7 +20,6 @@ func (a *genericDSAAdapter) PrivateKeySize() int { return a.scheme.PrivateKeySiz
 func (a *genericDSAAdapter) SignatureSize() int  { return a.scheme.SignatureSize() }
 
 func (a *genericDSAAdapter) GenerateKeyPair() ([]byte, []byte, error) {
-	// FIX 1: CIRCL's sign.Scheme uses GenerateKey() instead of GenerateKeyPair()
 	pub, priv, err := a.scheme.GenerateKey()
 	if err != nil {
 		return nil, nil, err
@@ -42,7 +41,6 @@ func (a *genericDSAAdapter) Sign(privKeyBytes, message []byte) ([]byte, error) {
 		return nil, fmt.Errorf("invalid signature private key: %w", err)
 	}
 
-	// FIX 2: CIRCL's Sign method only returns []byte. We wrap it with a nil error.
 	sig := a.scheme.Sign(priv, message, nil)
 	return sig, nil
 }
@@ -53,8 +51,6 @@ func (a *genericDSAAdapter) Verify(pubKeyBytes, message, signature []byte) bool 
 		return false
 	}
 
-	// FIX 3: Corrected the argument order.
-	// Signature is the 3rd argument, Options (nil) is the 4th.
 	return a.scheme.Verify(pub, message, signature, nil)
 }
 
@@ -65,8 +61,6 @@ func GetDSA(name string) (DSA, error) {
 		return &genericDSAAdapter{name: name, scheme: mldsa65.Scheme()}, nil
 	case "ML-DSA-87":
 		return &genericDSAAdapter{name: name, scheme: mldsa87.Scheme()}, nil
-
-	// FIX 4: Call .Scheme() on the SLH-DSA ID constants
 
 	// Category 1
 	case "SLH-DSA-SHA2-128s":

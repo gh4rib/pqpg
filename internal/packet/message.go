@@ -43,19 +43,13 @@ func compressionID(name string) (crypto.CompressionAlgo, error) {
 // RFC 9580 (section 9.6) puts its mandatory algorithm at the end of every
 // list: every PQPG build implements it, so senders can fall back to it
 // when recipients share no preference.
-func defaultAEAD() crypto.AEADAlgo {
-	gcm, ok := crypto.AEADByName("AES-256-GCM")
-	if !ok {
-		panic("packet: AES-256-GCM missing from the AEAD registry")
-	}
-	return gcm.ID
-}
+const defaultAEAD = crypto.AES256GCM
 
 // acceptedAEADs is a key's AEAD preferences with the implicit default.
 func acceptedAEADs(p *identity.Profile) []crypto.AEADAlgo {
 	list := slices.Clone(p.Info.AEAD)
-	if !slices.Contains(list, defaultAEAD()) {
-		list = append(list, defaultAEAD())
+	if !slices.Contains(list, defaultAEAD) {
+		list = append(list, defaultAEAD)
 	}
 	return list
 }
@@ -73,7 +67,7 @@ func messageAEAD(recipients []*identity.Profile) crypto.AEADAlgo {
 			return a
 		}
 	}
-	return defaultAEAD()
+	return defaultAEAD
 }
 
 // Seal encrypts in to every recipient and signs it with myKr, writing an

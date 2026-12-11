@@ -25,7 +25,7 @@ func handleVaultLock(reader *bufio.Reader) {
 		fmt.Printf("[-] Vault encryption failed: %v\n", err)
 		return
 	}
-	fmt.Printf("\n[+] VAULT LOCKED! Stream encrypted, signed, and saved to '%s'\n", out)
+	fmt.Printf("\n[+] Vault locked: encrypted and saved to '%s'\n", out)
 	fmt.Println("[+] RAM workspace removed.")
 }
 
@@ -36,17 +36,17 @@ func handleVaultUnlock(reader *bufio.Reader) {
 	}
 	defer s.Close()
 
-	fmt.Print("Enter path to the locked vault file (e.g., massive_database.kdbx.pq_vault): ")
+	fmt.Print("Enter path to the locked vault file (e.g., database.kdbx.pq_vault): ")
 	vaultPath := readInput(reader)
 
 	fmt.Println("[*] Verifying and decrypting the vault...")
 	out, err := s.UnlockVault(vaultPath)
 	if err != nil {
-		fmt.Printf("[-] CRITICAL: Vault Authentication failed. Nothing was written. Reason: %v\n", err)
+		fmt.Printf("[-] Vault authentication failed. Nothing was written. Reason: %v\n", err)
 		return
 	}
 
-	fmt.Printf("\n[+] VAULT OPENED: decrypted, and your signature on it verified.\n")
+	fmt.Printf("\n[+] Vault opened: authenticated and decrypted.\n")
 	fmt.Printf("[+] Decrypted file written to: %s\n", out)
 	fmt.Println("[+] RAM workspace removed.")
 }

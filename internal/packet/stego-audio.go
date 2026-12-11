@@ -84,7 +84,7 @@ func EmbedInAudio(payload io.Reader, carrierPath, outputPath, outputFormat strin
 		bitIndex++
 	}
 
-	// 5. Save as pristine, uncompressed WAV or AIFF
+	// 5. Save as uncompressed WAV or AIFF
 	outFile, err := os.Create(outputPath) // #nosec G304 -- chosen by the user
 	if err != nil {
 		return fmt.Errorf("failed to create stego audio file: %w", err)
@@ -153,7 +153,7 @@ func ExtractFromAudio(carrierPath string, output io.Writer) error {
 
 				maxPossibleBytes := uint64(len(buf.Data) / 8)
 				if uint64(payloadLen) > maxPossibleBytes || payloadLen == 0 {
-					return errors.New("CRITICAL: Stated payload length exceeds audio capacity. Carrier is corrupt or empty")
+					return errors.New("the stated payload length exceeds audio capacity: the carrier is corrupt or empty")
 				}
 			}
 

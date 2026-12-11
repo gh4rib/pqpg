@@ -45,7 +45,7 @@ func handleStatelessSend(reader *bufio.Reader) {
 		fmt.Printf("[-] Encryption failed: %v\n", err)
 		return
 	}
-	fmt.Printf("\n[+] SUCCESS! File encrypted to %s and saved to '%s'\n", recipient.UserID(), out)
+	fmt.Printf("\n[+] File encrypted to %s and saved to '%s'\n", recipient.UserID(), out)
 	fmt.Println("[+] RAM workspace removed.")
 }
 
@@ -63,7 +63,7 @@ func handleStatelessReceive(reader *bufio.Reader) {
 	r, err := s.Receive(envelope)
 	var notSaved *app.StateNotSavedError
 	if err != nil && !errors.As(err, &notSaved) {
-		fmt.Printf("[-] CRITICAL: Verification or Decryption failed. Nothing was written. Reason: %v\n", err)
+		fmt.Printf("[-] Verification or decryption failed. Nothing was written. Reason: %v\n", err)
 		return
 	}
 

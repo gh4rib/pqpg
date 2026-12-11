@@ -53,7 +53,7 @@ func printKEMs(reader *bufio.Reader) {
   - Origin: The CRYSTALS (Cryptographic Suite for Algebraic Lattices) Team.
   - Mathematics: Module Learning With Errors (MLWE). It operates over polynomial rings, 
     introducing mathematical "noise" that is easily corrected by the private key holder but 
-    computationally impossible for an attacker (even a quantum one) to reverse.
+    believed infeasible to remove without it, even with a quantum computer.
   - Profile: The primary general-purpose standard for global internet traffic, balancing 
     fast execution times with highly manageable public key sizes (~1 KB).
 
@@ -62,9 +62,8 @@ func printKEMs(reader *bufio.Reader) {
   - Origin: NIST PQC Round 3 Alternate Candidate.
   - Mathematics: Unstructured Learning With Errors (LWE).
   - Profile: Unlike ML-KEM, Frodo avoids the "algebraic structure" of ideal lattices. 
-    It is considered extremely conservative and immune to specialized ring-based algebraic 
-    attacks. The trade-off is massive key and ciphertext sizes (approx. 10–20 KB).
-  - Variants (liboqs 0.16.0): salted FrodoKEM is meant for keys that receive many
+    It is considered conservative: attacks on ring structure do not apply. The trade-off is large key and ciphertext sizes (approx. 10–20 KB).
+  - Variants (liboqs 0.17.0): salted FrodoKEM is meant for keys that receive many
     ciphertexts; eFrodoKEM ("ephemeral") is meant for keys used for only a few
     encapsulations. PQPG identity keys are long-lived, so the profiles use salted
     FrodoKEM. eFrodoKEM is retired: PQPG refuses it.
@@ -73,18 +72,16 @@ func printKEMs(reader *bufio.Reader) {
   - Standard: De facto standard in OpenSSH 9.0+ (via sntrup761x25519).
   - Origin: Daniel J. Bernstein (djb), Chitchanok Chuengsatiansup, Tanja Lange.
   - Mathematics: NTRU lattices over prime degree rings.
-  - Profile: Explicitly engineered to destroy the algebraic "noise" and decryption failures 
-    inherent to earlier lattice designs. It intentionally avoids cyclotomic rings, making 
-    it a highly trusted "structural failsafe" against lattice cryptanalysis.
+  - Profile: Designed to have no decryption failures and to avoid cyclotomic rings, whose
+    extra structure some consider a risk.
 
 [ CODE-BASED (ERROR-CORRECTING CODES) ]
 * Classic McEliece:
   - Standard: NIST PQC Round 4 Finalist (Pending standardization for high-security systems).
   - Origin: Invented by Robert McEliece in 1978.
   - Mathematics: Binary Goppa Codes using hidden parity-check matrices.
-  - Profile: The apex of cryptographic paranoia. It has survived 45+ years of intense 
-    mathematical scrutiny. Keys are absolutely massive (1.3 MB for Level 5), but the 
-    resulting ciphertexts are incredibly tiny (under 250 bytes).
+  - Profile: A very conservative choice, studied since 1978. Keys are very large (1.3 MB
+    for Level 5), but ciphertexts are under 250 bytes.
 
 * HQC (Hamming Quasi-Cyclic):
   - Standard: Selected by NIST in March 2025; FIPS 207 is still a draft, so key and
@@ -107,7 +104,7 @@ func printKEMs(reader *bufio.Reader) {
 * X25519 & X448:
   - Standard: RFC 7748.
   - Origin: Daniel J. Bernstein (X25519) and Mike Hamburg (X448).
-  - Profile: The pinnacle of classical ECC. Used in PQPG exclusively as the "classical 
+  - Profile: Widely used elliptic curves. Used in PQPG exclusively as the "classical 
     failsafe" half of all Dynamic Hybrid configurations.
 `)
 	pause(reader)
@@ -132,17 +129,15 @@ func printDSAs(reader *bufio.Reader) {
   - Origin: Thomas Prest, Pierre-Alain Fouque, et al.
   - Mathematics: Hash-then-Sign over NTT-friendly rings using Fast Fourier Transforms 
     and Gaussian sampling over NTRU lattices.
-  - Profile: Unmatched performance. It produces unbelievably tiny signatures and verifies 
-    in microseconds. However, its reliance on constant-time 64-bit floating-point math 
-    makes it notoriously difficult to implement securely without side-channel leaks.
+  - Profile: Small signatures (for a lattice scheme) and fast verification. Its reliance on constant-time 64-bit floating-point math 
+    makes it hard to implement without side-channel leaks.
 
 [ STATELESS HASH-BASED ]
 * SLH-DSA (SPHINCS+):
   - Standard: NIST FIPS 205 (Published August 13, 2024).
   - Mathematics: Merkle trees, WOTS+ (Winternitz), and FORS (Forest of Random Subsets).
-  - Profile: The ultimate conservative fallback. Its security relies entirely on the 
-    hardness of the underlying hash function (SHA2 or SHAKE). Signatures are huge 
-    (up to 49 KB) and slow to generate, but mathematically bulletproof.
+  - Profile: A conservative fallback: its security relies only on the hardness of the underlying hash function (SHA2 or SHAKE). Signatures are
+    large (up to 49 KB) and slow to generate.
 
 [ MULTIVARIATE QUADRATIC (NIST Round 3 Candidates - May 2026) ]
 * UOV / OV (Unbalanced Oil and Vinegar):
@@ -153,13 +148,13 @@ func printDSAs(reader *bufio.Reader) {
 
 * MAYO:
   - Status: Advanced to Round 3 (NIST IR 8610).
-  - Profile: An ingenious UOV variant that dramatically shrinks the public key size 
+  - Profile: A UOV variant that shrinks the public key size 
     by utilizing a smaller quadratic map ("mini-UOV") to construct the signature.
 
 * SNOVA:
   - Status: Advanced to Round 3 (NIST IR 8610).
   - Profile: Shrinks UOV keys even further by operating over non-commutative rings 
-    (matrices), trading mathematical simplicity for extreme compression.
+    (matrices), trading simplicity for smaller keys.
 
 [ MPC-IN-THE-HEAD & CODE-BASED (NIST Round 3 Candidates) ]
 * MQOM (Multi-Party Computation in the Head):
@@ -190,7 +185,7 @@ anti-rollback record to disk before it releases a signature.
   - Standard: NIST SP 800-208 / IETF RFC 8554.
   - Origin: Invented by David Leighton and Silvio Micali in 1995.
   - Profile: Utilizes a Merkle tree of Winternitz One-Time Signatures (WOTS). 
-    It is the preferred standard for signing highly critical artifacts (like OS updates, 
+    It is the preferred standard for signing critical artifacts (like OS updates, 
     firmware, or immutable logs) where the total number of required signatures over the 
     key's lifetime is known in advance.
 
@@ -199,8 +194,7 @@ anti-rollback record to disk before it releases a signature.
   - Origin: Andreas Hülsing, et al.
   - Profile: Similar to LMS but applies randomized hashing (using XOR bitmasks before 
     hash compressions). The Multi-Tree (MT) variant layers trees on top of one another, 
-    allowing for a virtually inexhaustible number of signatures (up to 2^60). 
-    It is the gold standard for Post-Quantum Root Certificate Authorities.
+    allowing for up to 2^60 signatures.
 `)
 	pause(reader)
 }
@@ -256,15 +250,13 @@ func printAEADs(reader *bufio.Reader) {
   - Standard: IETF RFC 8439.
   - Origin: Daniel J. Bernstein.
   - Profile: Software-optimized ARX (Add-Rotate-Xor) stream cipher. XChaCha expands 
-    the nonce to 192 bits, pushing the probability of a random collision (Birthday Attack) 
-    past the mathematical limits of the universe.
+    the nonce to 192 bits, so random nonces do not collide in practice.
 
-[ ULTRA-CONSERVATIVE BLOCK CIPHERS (Via PQPG EtM) ]
+[ OTHER BLOCK CIPHERS (CTR with HMAC-SHA3-512) ]
 * Camellia:
   - Standard: ISO/IEC 18033-3, CRYPTREC (Japan), NESSIE (Europe).
   - Origin: Mitsubishi Electric and NTT (2000).
-  - Profile: A Japanese Feistel network holding the exact same security margin as AES. 
-    Deployed heavily in EU/Asian banking systems.
+  - Profile: A Japanese Feistel network with a security level comparable to AES.
 
 * Serpent:
   - Standard: AES Competition Finalist (Ranked 2nd to Rijndael).
@@ -274,9 +266,8 @@ func printAEADs(reader *bufio.Reader) {
 
 * Threefish (256/512/1024):
   - Origin: Bruce Schneier, Niels Ferguson, et al.
-  - Profile: The massive tweakable ARX block cipher powering the Skein hash function. 
-    Capable of encrypting 1024 bits of data per single block. It completely obliterates 
-    any classical cryptanalysis and requires 512 bits of pure KEM entropy to fuel.
+  - Profile: The tweakable ARX block cipher inside the Skein hash function, with blocks
+    of up to 1024 bits.
 `)
 	pause(reader)
 }
@@ -296,29 +287,27 @@ func printHashes(reader *bufio.Reader) {
   - Standard: FIPS 202.
   - Origin: The Keccak Team (Bertoni, Daemen, Peeters, Van Assche).
   - Profile: A completely different mathematical structure (Sponge Construction) that 
-    is immune to length-extension. SHAKE functions are XOFs (Extendable-Output), meaning 
-    they can securely generate an infinite, pseudo-random stream of bytes from a small seed. 
+    is not affected by length extension. SHAKE functions are XOFs (Extendable-Output), meaning 
+    they can generate output of any length from a small seed. 
     Used heavily in PQPG as the primary Key Derivation Function (KDF).
 
 [ HIGH-PERFORMANCE MODERN HASHES ]
 * BLAKE3:
   - Origin: O'Connor, Aumasson, Neves, Wilcox-O'Hearn.
-  - Profile: The evolutionary successor to the SHA-3 finalist BLAKE. It uses a highly 
-    optimized Merkle tree internally, making it massively parallelizable. It is currently 
-    the fastest cryptographic hash function in the world.
+  - Profile: A successor of the SHA-3 finalist BLAKE. Its internal Merkle tree lets it
+    run in parallel, which makes it one of the fastest cryptographic hashes.
 
 * KangarooTwelve:
   - Origin: The Keccak Team.
-  - Profile: A heavily optimized, parallelizable version of Keccak (SHA-3) that operates 
-    with 12 rounds instead of 24. Extremely fast while retaining a massive security margin.
+  - Profile: A parallelizable version of Keccak (SHA-3) that operates 
+    with 12 rounds instead of 24. Faster, with a smaller security margin.
 
 [ WIDE-BLOCK HASHES ]
 * Skein (256/512/1024):
   - Standard: SHA-3 Competition Finalist.
   - Origin: Bruce Schneier, Niels Ferguson, et al.
   - Profile: Built on the Threefish block cipher using the Unique Block Iteration (UBI) 
-    chaining mode. Allows for enormous internal states (up to 1024 bits), making it 
-    practically impervious to internal collision algorithms.
+    chaining mode. Its internal state is up to 1024 bits.
 `)
 	pause(reader)
 }

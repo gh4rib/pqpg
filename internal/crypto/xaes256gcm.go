@@ -1,7 +1,3 @@
-// Package crypto implements the [XAES-256-GCM] extended-nonce AEAD, an
-// efficient combination of a NIST SP 800-108r1 KDF and AES-256-GCM.
-//
-// [XAES-256-GCM]: https://c2sp.org/XAES-256-GCM
 package crypto
 
 import (
@@ -11,84 +7,55 @@ import (
 	"errors"
 )
 
-// XAESKeySize is the size of XAES-256-GCM keys.
-const XAESKeySize = 32
+// XAES-256-GCM (https://c2sp.org/XAES-256-GCM) is AES-256-GCM with a
+// 192-bit nonce: the first half of the nonce and the key derive a key for
+// AES-256-GCM (NIST SP 800-108r1, with CMAC), and the second half is its
+// nonce.
+const (
+	XAESKeySize   = 32
+	XAESNonceSize = 24
+)
 
-// XAESNonceSize is the size of nonces that must be passed to Seal and Open.
-const XAESNonceSize = 24
-
-// XAESOverhead is the difference between the lengths of a plaintext
-// and its ciphertext.
-const XAESOverhead = 16
-
-type xaes256gcm struct {
-	c  cipher.Block
-	k1 [aes.BlockSize]byte
-}
-
-// NewXAES256GCM returns a new XAES-256-GCM instance that expects 24-byte
-// nonces to be passed to Open and Seal. key must be exactly 32 bytes long.
-func NewXAES256GCM(key []byte) (cipher.AEAD, error) {
+// xaesGCM returns the AES-256-GCM instance and the 12-octet nonce that
+// XAES-256-GCM uses for key and nonce.
+func xaesGCM(key, nonce []byte) (cipher.AEAD, []byte, error) {
 	if len(key) != XAESKeySize {
-		return nil, errors.New("xaes256gcm: bad key length")
+		return nil, nil, errors.New("xaes256gcm: bad key length")
 	}
-
-	x := new(xaes256gcm)
-
-	x.c, _ = aes.NewCipher(key)
-	x.c.Encrypt(x.k1[:], x.k1[:])
-
-	// Shift left k1 by one bit, then XOR with 0b10000111 if the MSB was set.
+	if len(nonce) != XAESNonceSize {
+		return nil, nil, errors.New("xaes256gcm: bad nonce length")
+	}
+	c, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, nil, err
+	}
+	// k1 is the first CMAC subkey: AES(0) shifted left by one bit, XORed
+	// with 0b10000111 if the top bit was set.
+	var k1 [aes.BlockSize]byte
+	c.Encrypt(k1[:], k1[:])
 	var msb byte
-	for i := len(x.k1) - 1; i >= 0; i-- {
-		msb, x.k1[i] = x.k1[i]>>7, x.k1[i]<<1|msb
+	for i := len(k1) - 1; i >= 0; i-- {
+		msb, k1[i] = k1[i]>>7, k1[i]<<1|msb
 	}
-	x.k1[len(x.k1)-1] ^= msb * 0b10000111
+	k1[len(k1)-1] ^= msb * 0b10000111
 
-	return x, nil
-}
-
-func (*xaes256gcm) NonceSize() int {
-	return XAESNonceSize
-}
-
-func (*xaes256gcm) Overhead() int {
-	return XAESOverhead
-}
-
-func (x *xaes256gcm) deriveKey(nonce []byte) []byte {
 	k := make([]byte, 0, 2*aes.BlockSize)
-	k = append(k, 0, 1, 'X', 0)
-	k = append(k, nonce...)
-	k = append(k, 0, 2, 'X', 0)
-	k = append(k, nonce...)
-
-	subtle.XORBytes(k[:aes.BlockSize], k[:aes.BlockSize], x.k1[:])
-	subtle.XORBytes(k[aes.BlockSize:], k[aes.BlockSize:], x.k1[:])
-
-	x.c.Encrypt(k[:aes.BlockSize], k[:aes.BlockSize])
-	x.c.Encrypt(k[aes.BlockSize:], k[aes.BlockSize:])
-	return k
-}
-
-func (x *xaes256gcm) Seal(dst, nonce, plaintext, additionalData []byte) []byte {
-	if len(nonce) != XAESNonceSize {
-		panic("xaes256gcm: bad nonce length")
+	for i := byte(1); i <= 2; i++ {
+		k = append(k, 0, i, 'X', 0)
+		k = append(k, nonce[:12]...)
 	}
-
-	k, n := x.deriveKey(nonce[:12]), nonce[12:]
-	c, _ := aes.NewCipher(k)
-	a, _ := cipher.NewGCM(c)
-	return a.Seal(dst, n, plaintext, additionalData)
-}
-
-func (x *xaes256gcm) Open(dst, nonce, ciphertext, additionalData []byte) ([]byte, error) {
-	if len(nonce) != XAESNonceSize {
-		return nil, errors.New("xaes256gcm: bad nonce length")
+	defer Wipe(k)
+	for _, b := range [][]byte{k[:aes.BlockSize], k[aes.BlockSize:]} {
+		subtle.XORBytes(b, b, k1[:])
+		c.Encrypt(b, b)
 	}
-
-	k, n := x.deriveKey(nonce[:12]), nonce[12:]
-	c, _ := aes.NewCipher(k)
-	a, _ := cipher.NewGCM(c)
-	return a.Open(dst, n, ciphertext, additionalData)
+	block, err := aes.NewCipher(k)
+	if err != nil {
+		return nil, nil, err
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, nil, err
+	}
+	return gcm, nonce[12:], nil
 }

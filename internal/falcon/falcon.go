@@ -1,3 +1,5 @@
+// Package falcon is a thin wrapper over github.com/algorand/falcon
+// (Falcon-1024).
 package falcon
 
 import (
@@ -23,8 +25,9 @@ func GenerateKeyPair(seed []byte) (KeyPair, error) {
 		randomSeed := [48]byte{}
 		_, err := rand.Read(randomSeed[:])
 		if err != nil {
-			panic(fmt.Sprintf("crypto/rand should never fail: %s", err))
+			return KeyPair{}, fmt.Errorf("falcon seed: %w", err)
 		}
+		defer clear(randomSeed[:])
 		seed = randomSeed[:]
 	}
 	pk, sk, err := falcon.GenerateKey(seed[:])

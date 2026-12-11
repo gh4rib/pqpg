@@ -63,19 +63,19 @@ func (a *xaesGCMAdapter) KeySize() int   { return XAESKeySize }
 func (a *xaesGCMAdapter) NonceSize() int { return XAESNonceSize }
 
 func (a *xaesGCMAdapter) Seal(key, nonce, plaintext, ad []byte) ([]byte, error) {
-	aead, err := NewXAES256GCM(key)
+	gcm, n, err := xaesGCM(key, nonce)
 	if err != nil {
 		return nil, err
 	}
-	return aead.Seal(nil, nonce, plaintext, ad), nil
+	return gcm.Seal(nil, n, plaintext, ad), nil
 }
 
 func (a *xaesGCMAdapter) Open(key, nonce, ciphertext, ad []byte) ([]byte, error) {
-	aead, err := NewXAES256GCM(key)
+	gcm, n, err := xaesGCM(key, nonce)
 	if err != nil {
 		return nil, err
 	}
-	return aead.Open(nil, nonce, ciphertext, ad)
+	return gcm.Open(nil, n, ciphertext, ad)
 }
 
 // --- CAESAR WINNER: DEOXYS-II (MISUSE-RESISTANT) ---
@@ -147,7 +147,7 @@ func (c *xChachaAdapter) Open(key, nonce, ciphertext, ad []byte) ([]byte, error)
 	return aead.Open(nil, nonce, ciphertext, ad)
 }
 
-// --- ULTRA-SECURE ENCRYPT-THEN-MAC (EtM) WRAPPER ---
+// --- ENCRYPT-THEN-MAC (EtM) WRAPPER: CTR mode and HMAC-SHA3-512 ---
 type etmCTRAdapter struct {
 	name      string
 	newCipher func([]byte) (cipher.Block, error)
@@ -484,7 +484,7 @@ func newAEAD(name string) (AEAD, error) {
 		return &asconAdapter{variant: "Ascon-128a"}, nil
 	case "Ascon-128":
 		return &asconAdapter{variant: "Ascon-128"}, nil
-	case "Ascon-80pq": // <<< NEW ASCON-80pq INTEGRATION
+	case "Ascon-80pq":
 		return &asconAdapter{variant: "Ascon-80pq"}, nil
 	default:
 		if a, ok := newTinkAEAD(name); ok {

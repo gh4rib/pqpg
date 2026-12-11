@@ -8,7 +8,7 @@ type KEM interface {
 	PublicKeySize() int
 	PrivateKeySize() int
 	CiphertextSize() int
-	SharedKeySize() int // FIXED: Renamed to match CIRCL's API
+	SharedKeySize() int
 
 	GenerateKeyPair() (pub, priv []byte, err error)
 	Encapsulate(pubKey []byte) (ciphertext, sharedSecret []byte, err error)

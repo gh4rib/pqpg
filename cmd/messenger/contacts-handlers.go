@@ -27,7 +27,7 @@ func handleImportContact(reader *bufio.Reader) {
 		fmt.Printf("[-] Failed to add the contact: %v\n", err)
 		return
 	}
-	fmt.Printf("\n[+] SUCCESS! %s has been securely added to your Address Book.\n", prof.Name)
+	fmt.Printf("\n[+] %s was added to your address book.\n", prof.Name)
 	if added > 0 {
 		fmt.Printf("[+] %d revocation(s) of this key recorded.\n", added)
 	}

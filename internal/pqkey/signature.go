@@ -29,15 +29,7 @@ const (
 // keySigHash is the only hash key signatures use: SHA3-512 reaches the
 // 256-bit strength every NIST category needs (OpenPGP v6 picks per key;
 // PQPG fixes the strongest, so no suite can weaken its own key).
-var keySigHash = mustHash("SHA3-512")
-
-func mustHash(name string) crypto.HashAlgo {
-	h, ok := crypto.HashByName(name)
-	if !ok {
-		panic("pqkey: hash " + name + " missing from the registry")
-	}
-	return h.ID
-}
+const keySigHash = crypto.SHA3_512
 
 // randReader supplies signature salts; tests replace it to get fixed
 // output.

@@ -47,7 +47,7 @@ func (s *sha2Adapter) Derive(input []byte, outputSize int) []byte {
 	if outputSize <= len(h) {
 		copy(out, h)
 	} else {
-		// CRITICAL FIX: Securely stretch entropy to prevent zero-padding on massive keys
+		// Longer keys than the hash are its digest stretched with SHAKE256.
 		shake := sha3.NewShake256()
 		shake.Write(h)
 		shake.Read(out)
@@ -144,7 +144,7 @@ func (s *sha3StandardAdapter) Derive(input []byte, outputSize int) []byte {
 	if outputSize <= len(h) {
 		copy(out, h)
 	} else {
-		// CRITICAL FIX: Securely stretch entropy to prevent zero-padding on massive keys
+		// Longer keys than the hash are its digest stretched with SHAKE256.
 		shake := sha3.NewShake256()
 		shake.Write(h)
 		shake.Read(out)
@@ -244,7 +244,7 @@ func (s *skeinAdapter) Derive(input []byte, outputSize int) []byte {
 	if outputSize <= len(h) {
 		copy(out, h)
 	} else {
-		// Securely stretch entropy for massive keys (e.g. Threefish-1024 keys)
+		// Longer keys (Threefish-1024) are the digest stretched with SHAKE256.
 		shake := sha3.NewShake256()
 		shake.Write(h)
 		shake.Read(out)
@@ -286,9 +286,7 @@ func (b *blake3Adapter) Derive(input []byte, outputSize int) []byte {
 		_, _ = b.hasher.Write(input)
 	}
 
-	// The "Strongest" Usage: Native XOF Stream
-	// We use the Digest() reader to natively squeeze out EXACTLY outputSize bytes.
-	// This eliminates the need for the SHAKE256 entropy-stretching fallback.
+	// BLAKE3 is an XOF itself, so nothing needs stretching.
 	d := b.hasher.Digest()
 	out := make([]byte, outputSize)
 	_, _ = d.Read(out)

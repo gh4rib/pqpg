@@ -222,14 +222,14 @@ func (s *SessionStore) blindIndex(identifier []byte) []byte {
 }
 
 // ErrReplay is returned for a message ID that is already in the replay cache.
-var ErrReplay = errors.New("CRITICAL REPLAY ATTACK: This exact transaction token has already been decrypted on this machine")
+var ErrReplay = errors.New("replay refused: this identity has already opened this message")
 
 // CheckMessage returns ErrReplay if msgID is already in the replay cache. It
 // does not record msgID: call RecordMessage once the message has been
 // verified, so a forged or damaged copy cannot burn the ID of the real one.
 func (s *SessionStore) CheckMessage(msgID []byte) error {
 	if len(msgID) == 0 {
-		return errors.New("envelope is missing an anti-replay token")
+		return errors.New("the message has no ID")
 	}
 	return s.db.View(func(tx *bbolt.Tx) error {
 		if s.seen(tx.Bucket(BucketReplayCache), msgID) {
@@ -243,7 +243,7 @@ func (s *SessionStore) CheckMessage(msgID []byte) error {
 // is already there. The check and the insert are one transaction.
 func (s *SessionStore) RecordMessage(msgID []byte) error {
 	if len(msgID) == 0 {
-		return errors.New("envelope is missing an anti-replay token")
+		return errors.New("the message has no ID")
 	}
 	return s.db.Update(func(tx *bbolt.Tx) error {
 		b := tx.Bucket(BucketReplayCache)

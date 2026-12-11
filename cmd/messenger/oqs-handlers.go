@@ -16,7 +16,7 @@ func handleOQSDiagnostics() {
 
 	// 1. Verify C-FFI Bridge & Version
 	// This reaches directly into the statically linked C archive.
-	// If it returns a string without crashing, your static build is perfect.
+	// If it returns a string without crashing, the static library is linked.
 	version := oqs.LiboqsVersion()
 	fmt.Printf("[+] C-FFI Bridge Active. liboqs Version: %s\n", version)
 

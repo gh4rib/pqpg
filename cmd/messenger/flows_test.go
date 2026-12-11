@@ -146,9 +146,9 @@ func TestCoreFlows(t *testing.T) {
 
 	t.Run("import contacts", func(t *testing.T) {
 		out := runFlow(t, handleImportContact, lines("keys_Alice/private", testPass, "keys_Bob/public"))
-		mustContain(t, out, "[+] SUCCESS! Bob has been securely added")
+		mustContain(t, out, "[+] Bob was added")
 		out = runFlow(t, handleImportContact, lines("keys_Bob/private", testPass, "keys_Alice/public"))
-		mustContain(t, out, "[+] SUCCESS! Alice has been securely added")
+		mustContain(t, out, "[+] Alice was added")
 		out = runFlow(t, handleImportContact, lines("keys_Bob/private", "wrong passphrase"))
 		mustContain(t, out, "[-] Access Denied")
 	})
@@ -168,14 +168,14 @@ func TestCoreFlows(t *testing.T) {
 
 		// The same envelope again is a replay: refused, and no output is left.
 		out = runFlow(t, handleStatelessReceive, lines("keys_Bob/private", testPass, "stateless_msg.txt.asc"))
-		mustContain(t, out, "[-] CRITICAL: Verification or Decryption failed")
+		mustContain(t, out, "[-] Verification or decryption failed")
 		if _, err := os.Stat("inbox_stateless_msg (1).txt"); err == nil {
 			t.Fatal("a refused envelope left an output file")
 		}
 
 		// The sender cannot open an envelope addressed to Bob.
 		out = runFlow(t, handleStatelessReceive, lines("keys_Alice/private", testPass, "stateless_msg.txt.asc"))
-		mustContain(t, out, "[-] CRITICAL: Verification or Decryption failed")
+		mustContain(t, out, "[-] Verification or decryption failed")
 	})
 
 	t.Run("send a directory", func(t *testing.T) {
@@ -197,12 +197,12 @@ func TestCoreFlows(t *testing.T) {
 		mustContain(t, out, "saved to 'secret.txt.pq_vault'")
 		out = runFlow(t, handleVaultUnlock, lines("keys_Alice/private", testPass, "secret.txt.pq_vault"))
 		// secret.txt still exists, so the output gets a new name.
-		mustContain(t, out, "[+] VAULT OPENED", "written to: secret (1).txt")
+		mustContain(t, out, "[+] Vault opened", "written to: secret (1).txt")
 		if !bytes.Equal(mustRead(t, "secret (1).txt"), secret) {
 			t.Fatal("vault output differs")
 		}
 		out = runFlow(t, handleVaultUnlock, lines("keys_Bob/private", testPass, "secret.txt.pq_vault"))
-		mustContain(t, out, "[-] CRITICAL: Vault Authentication failed")
+		mustContain(t, out, "[-] Vault authentication failed")
 	})
 
 	t.Run("detached signature", func(t *testing.T) {
@@ -273,7 +273,7 @@ func TestCoreFlows(t *testing.T) {
 		out = runFlow(t, handleInspectKey, lines("keys_Dan/public"))
 		mustContain(t, out, "User ID:     Dan <dan@example.invalid>", "Status:      valid")
 		out = runFlow(t, handleImportContact, lines("keys_Bob/private", testPass, "keys_Dan/public"))
-		mustContain(t, out, "Dan has been securely added")
+		mustContain(t, out, "Dan was added")
 
 		// A new expiry, then never; both copies of the key change.
 		out = runFlow(t, handleSetExpiry, lines("keys_Dan/private", "soon"))
@@ -350,7 +350,7 @@ func TestCoreFlows(t *testing.T) {
 		writeFile(t, "payload.asc", payload)
 
 		out := runFlow(t, handleStegoInject, lines("payload.asc", "carrier.png", "1"))
-		mustContain(t, out, "Safely transmit 'carrier_stego.png'")
+		mustContain(t, out, "Saved to 'carrier_stego.png'")
 		out = runFlow(t, handleStegoExtract, lines("carrier_stego.png"))
 		mustContain(t, out, "Payload saved to: extracted_payload.asc")
 		if !bytes.Equal(mustRead(t, "extracted_payload.asc"), payload) {

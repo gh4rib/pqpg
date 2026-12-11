@@ -1,9 +1,11 @@
 package crypto
 
-// Wipe deterministically zeroes out a byte slice to prevent cold-boot RAM extraction.
-// The compiler cannot optimize this away because the slice header itself is mutated.
+import "runtime"
+
+// Wipe overwrites b with zeros. It is best effort: the garbage collector
+// may have left copies of b elsewhere in memory, and memory may have been
+// swapped to disk.
 func Wipe(b []byte) {
-	for i := range b {
-		b[i] = 0
-	}
+	clear(b)
+	runtime.KeepAlive(b)
 }

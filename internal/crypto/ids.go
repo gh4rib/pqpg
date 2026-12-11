@@ -235,7 +235,7 @@ type CompressionInfo struct {
 // construction around a block cipher (see sym-adapters.go); Tink- names
 // are Google Tink's AEADs (see tink-adapters.go).
 var aeadAlgos = []AEADInfo{
-	{ID: 1, Name: "AES-256-GCM", Strength: 256, Reference: "NIST SP 800-38D", Status: Active},
+	{ID: AES256GCM, Name: "AES-256-GCM", Strength: 256, Reference: "NIST SP 800-38D", Status: Active},
 	{ID: 2, Name: "XAES-256-GCM", Strength: 256, Reference: "C2SP XAES-256-GCM", Status: Active},
 	{ID: 3, Name: "AES-256-GCM-SIV", Strength: 256, Reference: "RFC 8452 (PQPG's own code; replaced by Tink-AES-256-GCM-SIV)", Status: Retired},
 	{ID: 4, Name: "AES-256-SIV-CMAC", Strength: 256, Reference: "RFC 5297 (siv-go, unmaintained; replaced by Tink-AES-256-SIV)", Status: Retired},
@@ -262,7 +262,7 @@ var hashAlgos = []HashInfo{
 	{ID: 1, Name: "SHA-512", Strength: 256, Reference: "FIPS 180-4", Status: Active},
 	{ID: 2, Name: "SHA3-256", Strength: 128, Reference: "FIPS 202", Status: Active},
 	{ID: 3, Name: "SHA3-384", Strength: 192, Reference: "FIPS 202", Status: Active},
-	{ID: 4, Name: "SHA3-512", Strength: 256, Reference: "FIPS 202", Status: Active},
+	{ID: SHA3_512, Name: "SHA3-512", Strength: 256, Reference: "FIPS 202", Status: Active},
 	{ID: 5, Name: "SHAKE128", Strength: 128, Reference: "FIPS 202", Status: Active},
 	{ID: 6, Name: "SHAKE256", Strength: 256, Reference: "FIPS 202", Status: Active},
 	{ID: 7, Name: "KangarooTwelve", Strength: 128, Reference: "RFC 9861", Status: Active},
@@ -351,3 +351,10 @@ func HashAlgos() []HashInfo { return append([]HashInfo(nil), hashAlgos...) }
 func CompressionAlgos() []CompressionInfo {
 	return append([]CompressionInfo(nil), compressionAlgos...)
 }
+
+// IDs that the formats use by themselves, whatever a key's suite: the AEAD
+// every key accepts, and the hash of key and document signatures.
+const (
+	AES256GCM AEADAlgo = 1
+	SHA3_512  HashAlgo = 4
+)

@@ -99,7 +99,7 @@ func TestCLIBigFiles(t *testing.T) {
 		damaged(t, "m.asc", "decrypt", "-k", "Bob")
 		ok(t, "decrypt", "-k", "Bob", "-o", "m.out", "m.asc")
 		same(t, "m.out")
-		refused(t, "REPLAY", "decrypt", "-k", "Bob", "-o", "m.out", "m.asc")
+		refused(t, "replay refused", "decrypt", "-k", "Bob", "-o", "m.out", "m.asc")
 		noFile(t, "m.out")
 		remove(t, "m.asc")
 	})

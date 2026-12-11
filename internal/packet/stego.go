@@ -138,7 +138,7 @@ func EmbedInImage(payload io.Reader, carrierPath, outputPath, outputFormat strin
 
 	format := strings.ToLower(outputFormat)
 	if format == "bmp" {
-		// BMP is completely uncompressed. Massive file size, but instant encoding.
+		// BMP is not compressed: a large file, encoded quickly.
 		if err := bmp.Encode(outFile, canvas); err != nil {
 			return fmt.Errorf("failed to encode BMP: %w", err)
 		}
@@ -201,7 +201,7 @@ func ExtractFromImage(carrierPath string, output io.Writer) error {
 
 					maxPossibleBytes := ((bounds.Dx() * bounds.Dy()) * 3) / 8
 					if uint64(payloadLen) > uint64(maxPossibleBytes) || payloadLen == 0 { // #nosec G115 -- a size is not negative
-						return errors.New("CRITICAL: Stated payload length exceeds image capacity. Carrier is corrupt or empty")
+						return errors.New("the stated payload length exceeds image capacity: the carrier is corrupt or empty")
 					}
 				}
 

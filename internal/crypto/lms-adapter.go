@@ -18,7 +18,6 @@ func (a *lmsAdapter) Name() string { return a.algName }
 func (a *lmsAdapter) parseParams() (common.LmsAlgorithmType, common.LmsOtsAlgorithmType, error) {
 	parts := strings.Split(a.algName, "_")
 	if len(parts) != 3 {
-		// FIX: Returning nil, nil for the interfaces
 		return nil, nil, fmt.Errorf("invalid LMS dynamic string: %s", a.algName)
 	}
 
@@ -35,7 +34,6 @@ func (a *lmsAdapter) parseParams() (common.LmsAlgorithmType, common.LmsOtsAlgori
 	case "H25":
 		lmsType = common.LMS_SHA256_M32_H25
 	default:
-		// FIX: Returning nil, nil for the interfaces
 		return nil, nil, fmt.Errorf("unsupported LMS tree height: %s", parts[1])
 	}
 
@@ -50,7 +48,6 @@ func (a *lmsAdapter) parseParams() (common.LmsAlgorithmType, common.LmsOtsAlgori
 	case "W8":
 		otsType = common.LMOTS_SHA256_N32_W8
 	default:
-		// FIX: Returning nil, nil for the interfaces
 		return nil, nil, fmt.Errorf("unsupported LM-OTS Winternitz width: %s", parts[2])
 	}
 

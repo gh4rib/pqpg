@@ -60,17 +60,14 @@ func (a *oqsKEMAdapter) GenerateKeyPair() ([]byte, []byte, error) {
 	if err := kem.Init(a.algName, nil); err != nil {
 		return nil, nil, err
 	}
-	defer kem.Clean() // CRITICAL: Safely scrubs C-memory when the function exits
+	defer kem.Clean() // zeroes the key
 
 	pubKey, err := kem.GenerateKeyPair()
 	if err != nil {
 		return nil, nil, err
 	}
 
-	// CRITICAL MEMORY FIX:
-	// kem.Clean() explicitly calls C.OQS_MEM_cleanse on the secretKey slice.
-	// If we return the raw slice, it will be zeroed out the microsecond this function returns.
-	// We MUST copy the bytes into a new, purely Go-managed slice before Clean() executes.
+	// kem.Clean() zeroes the slice ExportSecretKey returns, so return a copy.
 	rawPrivKey := kem.ExportSecretKey()
 	safePrivKey := make([]byte, len(rawPrivKey))
 	copy(safePrivKey, rawPrivKey)
@@ -150,7 +147,7 @@ func (a *oqsDSAAdapter) GenerateKeyPair() ([]byte, []byte, error) {
 		return nil, nil, err
 	}
 
-	// CRITICAL MEMORY FIX: Securely escape the C.OQS_MEM_cleanse destruction radius
+	// sig.Clean() zeroes the slice ExportSecretKey returns, so return a copy.
 	rawPrivKey := sig.ExportSecretKey()
 	safePrivKey := make([]byte, len(rawPrivKey))
 	copy(safePrivKey, rawPrivKey)

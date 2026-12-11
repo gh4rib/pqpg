@@ -104,7 +104,7 @@ func TestCLI(t *testing.T) {
 		if string(mustRead(t, "out.txt")) != plain {
 			t.Fatal("Alice decrypted something else")
 		}
-		if out := mustFail(t, 1, "REPLAY", armored, args([]string{"decrypt", "-k", "Bob"}, b...)...); out != "" {
+		if out := mustFail(t, 1, "replay refused", armored, args([]string{"decrypt", "-k", "Bob"}, b...)...); out != "" {
 			t.Fatal("a replayed message wrote output")
 		}
 

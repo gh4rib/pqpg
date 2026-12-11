@@ -77,7 +77,7 @@ func TestMessageSeveralRecipients(t *testing.T) {
 	}
 	// Alice and Bob prefer different AEADs: the message falls back to
 	// AES-256-GCM, which both accept.
-	if alicePub.AEADSuite == bobPub.AEADSuite || messageAEAD([]*identity.Profile{bobPub, alicePub}) != defaultAEAD() {
+	if alicePub.AEADSuite == bobPub.AEADSuite || messageAEAD([]*identity.Profile{bobPub, alicePub}) != defaultAEAD {
 		t.Fatal("expected the AES-256-GCM fallback")
 	}
 	if a := messageAEAD([]*identity.Profile{bobPub}); a != bobPub.Info.AEAD[0] {

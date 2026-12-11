@@ -271,3 +271,38 @@ func TestAEADShortCiphertexts(t *testing.T) {
 		})
 	}
 }
+
+// TestXAESKnownAnswers: the test vectors of c2sp.org/XAES-256-GCM, whose
+// keys take both branches of the CMAC subkey derivation.
+func TestXAESKnownAnswers(t *testing.T) {
+	aead, err := GetAEAD("XAES-256-GCM")
+	if err != nil {
+		t.Fatal(err)
+	}
+	nonce, plain := []byte("ABCDEFGHIJKLMNOPQRSTUVWX"), []byte("XAES-256-GCM")
+	for _, c := range []struct {
+		key    byte
+		ad, ct string
+	}{
+		{1, "", "ce546ef63c9cc60765923609b33a9a1974e96e52daf2fcf7075e2271"},
+		{3, "c2sp.org/XAES-256-GCM", "986ec1832593df5443a179437fd083bf3fdb41abd740a21f71eb769d"},
+	} {
+		key := bytes.Repeat([]byte{c.key}, 32)
+		ct, err := aead.Seal(key, nonce, plain, []byte(c.ad))
+		if err != nil || hex.EncodeToString(ct) != c.ct {
+			t.Errorf("key %d: %x, %v", c.key, ct, err)
+		}
+		if pt, err := aead.Open(key, nonce, ct, []byte(c.ad)); err != nil || !bytes.Equal(pt, plain) {
+			t.Errorf("key %d: open: %q, %v", c.key, pt, err)
+		}
+	}
+}
+
+func TestIDConstants(t *testing.T) {
+	if a, _ := AEADByName("AES-256-GCM"); a.ID != AES256GCM {
+		t.Error("AES256GCM", a.ID)
+	}
+	if h, _ := HashByName("SHA3-512"); h.ID != SHA3_512 {
+		t.Error("SHA3_512", h.ID)
+	}
+}

@@ -29,7 +29,7 @@ func handleStatefulDetachedSign(reader *bufio.Reader) {
 	}
 	scheme := app.StatefulScheme(prof)
 	if scheme == "" {
-		fmt.Println("[-] CRITICAL: Your identity does not use a Stateful Hash-Based Signature scheme.")
+		fmt.Println("[-] Your identity does not use a Stateful Hash-Based Signature scheme.")
 		fmt.Printf("    Please use detached signing (option %s) for Lattice/Stateless keys.\n", optSign)
 		return
 	}
@@ -73,7 +73,7 @@ func handleStatefulDetachedSign(reader *bufio.Reader) {
 		return
 	}
 
-	fmt.Printf("\n[+] SUCCESS! Artifact signed using %s.\n", res.Scheme)
+	fmt.Printf("\n[+] Artifact signed using %s.\n", res.Scheme)
 	fmt.Println("[+] The advanced key and the anti-rollback canary were committed to disk first.")
 	fmt.Printf("[+] Signature saved to: %s\n", res.Output)
 }
@@ -85,12 +85,12 @@ func handleStatefulDetachedVerify(reader *bufio.Reader) {
 	}
 	scheme := app.StatefulScheme(signer)
 	if scheme == "" {
-		fmt.Println("[-] The sender's identity is not a Stateful Release Engineer profile.")
+		fmt.Println("[-] The sender's identity is not an LMS/XMSS one.")
 		fmt.Printf("    Please use detached verification (option %s).\n", optVerify)
 		return
 	}
 
-	fmt.Print("Enter path to the massive raw file (e.g., ubuntu.iso): ")
+	fmt.Print("Enter path to the signed file (e.g., ubuntu.iso): ")
 	filePath := readInput(reader)
 	fmt.Printf("Enter path to the stateful detached signature file (e.g., ubuntu.iso.%s_sig): ", strings.ToLower(scheme))
 	sigPath := readInput(reader)
