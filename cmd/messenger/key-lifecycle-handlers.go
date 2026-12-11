@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"crypto/subtle"
 	"errors"
 	"fmt"
 	"io"
@@ -117,6 +118,33 @@ func handleSetExpiry(reader *bufio.Reader) {
 		return
 	}
 	fmt.Printf("[+] The identity now %s. Give the updated public key (public/public_key.asc) to your contacts.\n", expiryText(expires))
+}
+
+// handleChangePassphrase gives a local identity a new passphrase.
+func handleChangePassphrase(reader *bufio.Reader) {
+	fmt.Println("\nIdentity whose passphrase to change:")
+	priv, ok := pickKeyFolder(reader, useAny, "private", "YOUR")
+	if !ok {
+		return
+	}
+	fmt.Print("Enter the current passphrase: ")
+	old := readSecret(reader)
+	defer crypto.Wipe(old)
+	fmt.Print("Enter the new passphrase: ")
+	pass := readSecret(reader)
+	defer crypto.Wipe(pass)
+	fmt.Print("Confirm the new passphrase: ")
+	again := readSecret(reader)
+	defer crypto.Wipe(again)
+	if subtle.ConstantTimeCompare(pass, again) != 1 {
+		fmt.Println("[-] The new passphrases do not match. Nothing was changed.")
+		return
+	}
+	if err := app.ChangePassphrase(priv, old, pass); err != nil {
+		fmt.Printf("[-] Changing the passphrase failed: %v\n", err)
+		return
+	}
+	fmt.Printf("[+] Done: %s.\n", passphraseChanged)
 }
 
 // revocationReasons are offered in this order when revoking.

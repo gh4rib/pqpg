@@ -203,3 +203,35 @@ func TestCLIPGP(t *testing.T) {
 		}
 	})
 }
+
+// TestChangePassphrase: from the command line and the menu.
+func TestChangePassphrase(t *testing.T) {
+	t.Chdir(t.TempDir())
+	writeFile(t, "old.pw", []byte(testPass+"\n"))
+	writeFile(t, "new.pw", []byte("new one\n"))
+	writeFile(t, "empty.pw", nil)
+	mustRun(t, "", "gen-key", "--name", "Alice", "--email", "alice@example.invalid", "--passphrase-file", "old.pw")
+	vault := mustRun(t, "data", "vault-lock", "-k", "Alice", "--passphrase-file", "old.pw", "-")
+
+	change := func(old, pass string) []string {
+		return []string{"change-passphrase", "-k", "Alice", "--passphrase-file", old, "--new-passphrase-file", pass}
+	}
+	mustFail(t, 1, "wrong passphrase", "", change("new.pw", "old.pw")...)
+	mustFail(t, 1, "empty passphrase", "", change("old.pw", "empty.pw")...)
+	mustFail(t, 1, "no new-passphrase", "", "change-passphrase", "-k", "Alice", "--passphrase-file", "old.pw")
+	mustRun(t, "", change("old.pw", "new.pw")...)
+	mustFail(t, 1, "wrong passphrase", "", "contacts", "-k", "Alice", "--passphrase-file", "old.pw")
+	if out := mustRun(t, vault, "vault-unlock", "-k", "Alice", "--passphrase-file", "new.pw", "-"); out != "data" {
+		t.Fatalf("vault: %q", out)
+	}
+	// Both on stdin, one per line.
+	mustRun(t, "new one\nthird\n", "change-passphrase", "-k", "Alice", "--passphrase-fd", "0", "--new-passphrase-fd", "0")
+
+	menu := func(l ...string) string {
+		return runFlow(t, handleChangePassphrase, lines(append([]string{"keys_Alice/private"}, l...)...))
+	}
+	mustContain(t, menu("third", "a", "b"), "do not match. Nothing was changed")
+	mustContain(t, menu("wrong", "a", "a"), "[-] Changing the passphrase failed")
+	mustContain(t, menu("third", testPass, testPass), "[+] Done", "backups")
+	mustRun(t, "", "contacts", "-k", "Alice", "--passphrase-file", "old.pw")
+}

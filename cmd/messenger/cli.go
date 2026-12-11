@@ -48,6 +48,7 @@ var commands = []command{
 	{"list-keys", "[--dir DIR]", "list the identities (keys_* folders) in DIR", cmdListKeys},
 	{"export", "[-k ID]", "print an identity's public key", cmdExport},
 	{"set-expiry", "[-k ID] --lifetime 2y|0 [--accept-missing-canary]", "give your identity a new expiry, counted from now (0: never)", cmdSetExpiry},
+	{"change-passphrase", "[-k ID] [--new-passphrase-fd N | --new-passphrase-file F]", "give your identity a new passphrase", cmdChangePassphrase},
 	{"inspect", "KEY", "show a public key (file or folder) with its expiry and revocations", cmdInspect},
 	{"import", "[-k ID] KEY", "add a public key to your address book", cmdImport},
 	{"contacts", "[-k ID]", "list your address book", cmdContacts},
@@ -78,7 +79,7 @@ func printUsage(w io.Writer) {
 Identities (-k ID): a keys_<name> folder, its private folder, or a name
 (Alice -> keys_Alice). Without -k, the only keys_* folder here is used.
 Recipients (-r): a contact's fingerprint (or its last 16+ hex digits), a
-unique part of its user ID, or a public key file or folder.
+name, email address or user ID, or a public key file or folder.
 Passphrases: --passphrase-fd N or --passphrase-file F (first line), or a
 prompt on the terminal. Output files are never overwritten.`)
 }

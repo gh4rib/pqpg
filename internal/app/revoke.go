@@ -61,6 +61,16 @@ func SetIdentityExpiry(dir string, passphrase []byte, lifetime time.Duration, ac
 	return u, expires, err
 }
 
+// ChangePassphrase gives the identity in privDir a new passphrase (see
+// identity.ChangePassphrase). Backups of the key keep the old one.
+func ChangePassphrase(privDir string, oldPass, newPass []byte) error {
+	stateDir, err := StateDir()
+	if err != nil {
+		return err
+	}
+	return identity.ChangePassphrase(privDir, stateDir, string(oldPass), string(newPass))
+}
+
 // writeIdentityKey replaces both copies of an identity's public key.
 func writeIdentityKey(privDir, pubDir string, k *pqkey.Key) (KeyUpdate, error) {
 	armored, err := pqkey.Armor(k.Encode())

@@ -159,6 +159,37 @@ func cmdSetExpiry(c *cli, fs *flag.FlagSet, args []string) error {
 	return nil
 }
 
+func cmdChangePassphrase(c *cli, fs *flag.FlagSet, args []string) error {
+	key := fs.String("k", "", "your identity")
+	var src secretSource
+	src.addFlags(fs, "new-passphrase")
+	if _, err := parse(fs, args, 0, 0); err != nil {
+		return err
+	}
+	dir, err := identityDir(*key)
+	if err != nil {
+		return err
+	}
+	old, err := c.passphrase("Passphrase for "+dir+": ", false)
+	if err != nil {
+		return err
+	}
+	defer crypto.Wipe(old)
+	pass, err := c.secret(src, "new-passphrase", "New passphrase: ", true)
+	if err != nil {
+		return err
+	}
+	defer crypto.Wipe(pass)
+	if err := app.ChangePassphrase(dir, old, pass); err != nil {
+		return err
+	}
+	fmt.Fprintln(c.stderr, passphraseChanged)
+	return nil
+}
+
+// passphraseChanged is shown after a passphrase change.
+const passphraseChanged = "the passphrase is changed; older copies of the private key (backups) still open with the old one"
+
 func cmdApplyRevocation(c *cli, fs *flag.FlagSet, args []string) error {
 	pos, err := parse(fs, args, 2, 2)
 	if err != nil {

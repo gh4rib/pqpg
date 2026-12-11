@@ -335,6 +335,11 @@ func SaveKeyring(privDir string, kr *Keyring, passphrase string) error {
 	if err != nil {
 		return fmt.Errorf("re-encrypt private keys: %w", err)
 	}
+	return savePrivateKey(privDir, armored)
+}
+
+// savePrivateKey replaces privDir/private_key.asc durably.
+func savePrivateKey(privDir string, armored []byte) error {
 	if err := writeFileAtomic(filepath.Join(privDir, PrivateKeyFile), armored, 0600); err != nil {
 		return fmt.Errorf("write private key state: %w", err)
 	}

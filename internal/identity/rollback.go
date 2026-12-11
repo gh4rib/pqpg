@@ -134,7 +134,7 @@ func readCanary(path, passphrase string) (map[string]uint64, error) {
 	nonce, ct := block.Bytes[:gcm.NonceSize()], block.Bytes[gcm.NonceSize():]
 	plaintext, err := gcm.Open(nil, nonce, ct, nil)
 	if err != nil {
-		return nil, fmt.Errorf("canary %s failed authentication: tampered, or written with another passphrase", path)
+		return nil, fmt.Errorf("canary %s failed authentication: tampered, or written with another passphrase (if a passphrase change was interrupted, run it again)", path)
 	}
 	data := map[string]uint64{}
 	if err := json.Unmarshal(plaintext, &data); err != nil {

@@ -67,7 +67,7 @@ func engineLabel(e crypto.Engine, label string) string {
 func engineMenu(e crypto.Engine) menu {
 	title := "CIRCL/HPQC ENGINE"
 	if e == crypto.EngineOQS {
-		title = "OPEN QUANTUM SAFE ENGINE (liboqs 0.16.0)"
+		title = "OPEN QUANTUM SAFE ENGINE (liboqs 0.17.0)"
 	}
 	m := menu{
 		title: title,
@@ -83,6 +83,7 @@ func engineMenu(e crypto.Engine) menu {
 				{key: optImportContact, label: "Import a contact into your address book", run: handleImportContact, unavailable: needsRAMWorkspace},
 				{key: "7", label: "Revoke your identity", run: handleRevokeIdentity},
 				{key: optApplyRevocation, label: "Apply a revocation certificate", run: handleApplyRevocation},
+				{key: "19", label: "Change your identity's passphrase", run: handleChangePassphrase},
 			}},
 			{title: "FILES (ONE-SHOT, SEALED SENDER)", items: []menuItem{
 				{key: optSend, label: "Encrypt and sign a file or folder (send)", run: handleStatelessSend, unavailable: needsRAMWorkspace},

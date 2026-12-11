@@ -310,6 +310,7 @@ pqpg verify --signer alice.asc release.tar.gz.pqc_sig
 pqpg vault-lock notes.txt && pqpg vault-unlock -o notes.txt notes.txt.pq_vault
 pqpg list-keys; pqpg inspect bob.asc; pqpg contacts
 pqpg set-expiry -k Alice --lifetime 2y               # valid for two more years (0: never)
+pqpg change-passphrase -k Alice                      # asks for the old and the new passphrase
 pqpg revoke -k Alice --reason retired --yes           # or: apply-revocation KEY CERTIFICATE
 pqpg stego-hide report.pdf.asc photo.png              # writes photo_stego.png
 pqpg stego-extract -o report.pdf.asc photo_stego.png
@@ -346,6 +347,7 @@ Generate a cryptographic profile from a suite (see [Algorithm and Suite IDs](#al
 
 * **Expiry:** chosen when the identity is generated (default 3 years). A key whose lifetime has passed is refused for new messages, vaults and signatures. Signatures made before it expired still verify.
 * **Change the expiry (option 4, `pqpg set-expiry`):** the identity stays valid for a new lifetime counted from now (`2y`, `90d`, `0` for never), also after it has expired; a revoked identity stays revoked. Your private key signs a new direct-key self-signature, which takes precedence over the older ones as in OpenPGP; an LMS/XMSS key spends one one-time index on it. Both copies of the public key are updated (the old ones kept as backups). Give the updated `public/public_key.asc` to your contacts: importing it again updates the expiry in their address book, and importing an older copy never undoes it.
+* **Change the passphrase (option 19, `pqpg change-passphrase`):** encrypts your private key, and the anti-rollback records of an LMS/XMSS key, under a new passphrase. The key itself stays the same, so your contacts need nothing new. Older copies of the key folder (backups) still open with the old passphrase; if somebody may have copied your private key, revoke the identity instead. If a change is interrupted, run it again with the same passphrases.
 * **Revocation (option 7):** revoke your identity with a reason and a short text, confirmed by typing `REVOKE`. As in OpenPGP, *superseded* and *retired* are soft: signatures made before the revocation stay valid. *Compromised* and *no reason given* are hard: every signature of the key becomes invalid, whenever it was made. Revoking a LMS/XMSS key uses one of its one-time indexes (reserve-then-sign). PQPG writes the revoked key to both copies of `public_key.asc`, keeping the old file as a `.bak`; give the updated public key to your contacts.
 * **Revocation certificate (option 8):** `revocation.asc` is a hard revocation made when the identity was generated. Apply it to your identity folder if the private key or its passphrase is lost, or to a contact's key file when they send you theirs. Only revocations made by the key itself are accepted. Keep a copy somewhere safe and separate: anyone holding it can revoke your key.
 * **Contacts:** importing a key that your address book already holds adds its new revocations and expiry changes and never drops one, so importing an older copy of a revoked key leaves it revoked. A different key with the same fingerprint is refused.
