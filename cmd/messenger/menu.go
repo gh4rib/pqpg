@@ -26,21 +26,21 @@ const (
 func mainMenu() menu {
 	return menu{
 		title: "PQPG: POST-QUANTUM PRIVACY GUARD",
-		notes: []string{"Keys and files of one engine cannot be used with another."},
+		notes: []string{"OpenPGP keys and files work only with the OpenPGP engine; the other two share theirs."},
 		sections: []menuSection{
 			{title: "ENGINES", items: []menuItem{
 				{key: "1", label: engineLabel(crypto.EngineCore, "CIRCL/HPQC engine     [default]"),
-					run: func(r *bufio.Reader) { runMenu(r, engineMenu(crypto.EngineCore)) }},
+					run: func(r *bufio.Reader) { runMenu(r, engineMenu(crypto.EngineCore)) }, ownLoop: true},
 				{key: "2", label: engineLabel(crypto.EngineOQS, "Open Quantum Safe     [liboqs, Linux]"),
 					run:         func(r *bufio.Reader) { runMenu(r, engineMenu(crypto.EngineOQS)) },
-					unavailable: oqsUnavailable},
+					unavailable: oqsUnavailable, ownLoop: true},
 				{key: "3", label: "OpenPGP engine        [RFC 9580 + RFC 9980, interoperable]",
-					run: func(r *bufio.Reader) { runMenu(r, openPGPMenu()) }},
+					run: func(r *bufio.Reader) { runMenu(r, openPGPMenu()) }, ownLoop: true},
 			}},
 			{title: "REFERENCE", items: []menuItem{
-				{key: "4", label: "Browse all suites (filter by algorithm, category, standard)",
-					run: func(r *bufio.Reader) { browseSuites(r, 0) }},
-				{key: "5", label: "Cryptographic encyclopedia (algorithm standards and origins)", run: showEncyclopedia},
+				{key: "4", label: "Browse suites, or build your own",
+					run: func(r *bufio.Reader) { browseSuites(r, 0) }, ownLoop: true},
+				{key: "5", label: "Cryptographic encyclopedia (algorithm standards and origins)", run: showEncyclopedia, ownLoop: true},
 			}},
 		},
 		backKey: "99", back: "Exit",
@@ -53,7 +53,7 @@ func engineLabel(e crypto.Engine, label string) string {
 	n := 0
 	if ids, err := app.ListIdentities("."); err == nil {
 		for _, id := range ids {
-			if id.InSuite && id.Suite.Engine == e {
+			if id.Suite.Engine == e {
 				n++
 			}
 		}
@@ -79,7 +79,7 @@ func engineMenu(e crypto.Engine) menu {
 				{key: "2", label: "List local identities (expiry and revocation status)", run: func(*bufio.Reader) { handleViewKeyrings() }},
 				{key: "3", label: "Inspect a public key (fingerprint, expiry, revocations)", run: handleInspectKey},
 				{key: "4", label: "Change your identity's expiry", run: handleSetExpiry},
-				{key: "5", label: "Browse this engine's suites", run: func(r *bufio.Reader) { browseSuites(r, e) }},
+				{key: "5", label: "Browse this engine's suites, or build your own", run: func(r *bufio.Reader) { browseSuites(r, e) }, ownLoop: true},
 				{key: optImportContact, label: "Import a contact into your address book", run: handleImportContact, unavailable: needsRAMWorkspace},
 				{key: "7", label: "Revoke your identity", run: handleRevokeIdentity},
 				{key: optApplyRevocation, label: "Apply a revocation certificate", run: handleApplyRevocation},

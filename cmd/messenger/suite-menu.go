@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/gh4rib/pqpg/internal/app"
 	"github.com/gh4rib/pqpg/internal/crypto"
 )
 
@@ -37,16 +38,14 @@ func suiteBrowser(reader *bufio.Reader, engine crypto.Engine, choose bool) (cryp
 		fmt.Printf("[-] The %s engine offers no suites.\n", engine)
 		return crypto.Suite{}, false
 	}
-	shown, filterText := all, ""
-	if len(all) > overviewAbove {
-		printSuiteOverview(os.Stdout, engine, all)
-	} else {
-		printSuiteMenu(os.Stdout, engine, shown, len(all), filterText)
-	}
-	prompt := "Suite ID or profile name for details (/words to filter, ? for help, q to go back): "
+	prompt := "Suite for details (? for help, q to go back): "
 	if choose {
-		prompt = "Suite ID or profile name to use (/words to filter, ? for help, q to cancel): "
+		prompt = "Suite to use (? for help, q to cancel): "
 	}
+	shown, filterText := all, ""
+	showAll := func() { printSuiteMenu(os.Stdout, engine, shown, len(all), filterText) }
+	show := func() { printRecommended(os.Stdout, engine, len(all)) }
+	show()
 	for {
 		fmt.Print(prompt)
 		in := readInput(reader)
@@ -54,7 +53,27 @@ func suiteBrowser(reader *bufio.Reader, engine crypto.Engine, choose bool) (cryp
 		case in == "q" || in == "Q":
 			return crypto.Suite{}, false
 		case in == "?":
-			printFilterHelp(os.Stdout)
+			printSuiteHelp(os.Stdout)
+		case in == "":
+			show()
+		case strings.EqualFold(in, "all"):
+			shown, filterText, show = all, "", showAll
+			if len(all) > overviewAbove {
+				printSuiteOverview(os.Stdout, engine, all)
+			} else {
+				show()
+			}
+		case strings.EqualFold(in, "b"):
+			if suite, ok := buildSuite(reader, engine); ok && choose {
+				return suite, true
+			}
+		case strings.HasPrefix(in, "forget "):
+			name := strings.TrimPrefix(strings.TrimSpace(in[len("forget "):]), savedPrefix)
+			if err := app.ForgetSuite(name); err != nil {
+				fmt.Printf("[-] %v.\n", err)
+			} else {
+				fmt.Printf("[+] Deleted the saved suite %s. Identities made from it still work.\n", name)
+			}
 		case strings.HasPrefix(in, "/"):
 			f, err := parseSuiteFilter(in[1:])
 			if err != nil {
@@ -66,10 +85,8 @@ func suiteBrowser(reader *bufio.Reader, engine crypto.Engine, choose bool) (cryp
 				fmt.Printf("[-] No suite matches %q; the list is unchanged.\n", strings.TrimSpace(in[1:]))
 				continue
 			}
-			shown, filterText = list, strings.TrimSpace(in[1:])
-			printSuiteMenu(os.Stdout, engine, shown, len(all), filterText)
-		case in == "":
-			printSuiteMenu(os.Stdout, engine, shown, len(all), filterText)
+			shown, filterText, show = list, strings.TrimSpace(in[1:]), showAll
+			show()
 		default:
 			suite, err := parseSuiteChoice(in, engine)
 			if err != nil {
@@ -77,11 +94,76 @@ func suiteBrowser(reader *bufio.Reader, engine crypto.Engine, choose bool) (cryp
 				continue
 			}
 			printSuiteDetails(os.Stdout, suite)
-			if choose {
-				return suite, true
+			if !choose {
+				continue
 			}
+			if err := verifySuite(os.Stdout, suite); err != nil {
+				fmt.Printf("[-] This suite cannot be used: %v.\n", err)
+				continue
+			}
+			return suite, true
 		}
 	}
+}
+
+// savedPrefix marks the name of a suite the user saved.
+const savedPrefix = "my:"
+
+// suiteLabel names a suite: its ID if it has one, and its profile name.
+func suiteLabel(s crypto.Suite) string {
+	if s.IsCustom() {
+		return "custom (" + s.Name() + ")"
+	}
+	return fmt.Sprintf("%d (%s)", s.ID, s.Name())
+}
+
+// printRecommended writes the first screen of the browser: the recommended
+// suites and the user's own. total is the number of suites of the engine.
+func printRecommended(w io.Writer, engine crypto.Engine, total int) {
+	rule := strings.Repeat("=", 89)
+	fmt.Fprintln(w, "\n"+rule)
+	fmt.Fprintln(w, "   RECOMMENDED SUITES   KEM | signature | AEAD | hash")
+	fmt.Fprintln(w, rule)
+	level := ""
+	for _, r := range crypto.Recommended(engine) {
+		s, _ := crypto.SuiteByID(r.ID)
+		if r.Level != level {
+			level = r.Level
+			fmt.Fprintf(w, "\n --- %s ---\n", level)
+		}
+		mark := " "
+		if s.ID == crypto.DefaultSuite {
+			mark = "*"
+		}
+		k, sig, a, h := s.Names()
+		note := r.Note
+		if engine == 0 && s.Engine == crypto.EngineOQS {
+			note += " [OQS engine]"
+		}
+		fmt.Fprintf(w, " %3d)%s %s | %s | %s | %s\n       %s\n", s.ID, mark, k, sig, a, h, note)
+	}
+	saved, err := app.SavedSuites()
+	if err != nil {
+		fmt.Fprintf(w, "\n[!] Your saved suites cannot be read: %v\n", err)
+	}
+	title := false
+	for _, v := range saved {
+		if v.Err == nil && engine != 0 && v.Suite.Engine != engine {
+			continue
+		}
+		if !title {
+			title = true
+			fmt.Fprintf(w, "\n --- Your suites ---\n")
+		}
+		if v.Err != nil {
+			fmt.Fprintf(w, "   %s%s  [unavailable: %v]\n", savedPrefix, v.Name, v.Err)
+			continue
+		}
+		k, sig, a, h := v.Suite.Names()
+		fmt.Fprintf(w, "   %s%s  %s | %s | %s | %s\n", savedPrefix, v.Name, k, sig, a, h)
+	}
+	fmt.Fprintln(w, rule)
+	fmt.Fprintf(w, " Type a number, or:  b = build your own   all = all %d suites   /words = search\n", total)
 }
 
 // overviewAbove is the list length above which the browser opens with
@@ -171,8 +253,16 @@ func printSuiteMenu(w io.Writer, engine crypto.Engine, list []crypto.Suite, tota
 	}
 }
 
-func printFilterHelp(w io.Writer) {
+func printSuiteHelp(w io.Writer) {
 	fmt.Fprintln(w, `
+ 327                 a suite by its number; a profile name works too
+ my:name             a suite you saved
+ b                   build your own suite, step by step
+ all                 list every suite of the engine
+ forget my:name      delete a suite you saved
+ Enter               show the list again
+ q                   leave
+
  Filter with / followed by words; a suite must match all of them:
    /ml-kem-1024 sha3   words match the KEM, signature, AEAD and hash names,
                        the group and the profile name (case does not matter)
@@ -191,7 +281,7 @@ type suiteFilter struct {
 	stateful        int  // 0 = any, 1 = stateful only, -1 = stateless only
 }
 
-// parseSuiteFilter parses the words after "/" (see printFilterHelp).
+// parseSuiteFilter parses the words after "/" (see printSuiteHelp).
 func parseSuiteFilter(s string) (suiteFilter, error) {
 	var f suiteFilter
 	for _, w := range strings.Fields(strings.ToLower(s)) {
@@ -253,9 +343,19 @@ func (f suiteFilter) apply(list []crypto.Suite) []crypto.Suite {
 }
 
 // parseSuiteChoice accepts a suite ID or a profile name of the given engine
-// (any engine if engine is 0).
+// (any engine if engine is 0), or a saved suite (my:name).
 func parseSuiteChoice(choice string, engine crypto.Engine) (crypto.Suite, error) {
 	choice = strings.TrimSpace(choice)
+	if name, ok := strings.CutPrefix(choice, savedPrefix); ok {
+		suite, err := app.FindSavedSuite(name)
+		if err != nil {
+			return crypto.Suite{}, err
+		}
+		if engine != 0 && suite.Engine != engine {
+			return crypto.Suite{}, fmt.Errorf("%s belongs to the %s engine", choice, suite.Engine)
+		}
+		return suite, nil
+	}
 	var (
 		suite crypto.Suite
 		ok    bool
@@ -280,7 +380,11 @@ func printSuiteDetails(w io.Writer, s crypto.Suite) {
 	g, _ := crypto.PubKeyByID(s.Signature)
 	a, _ := crypto.AEADByID(s.AEAD)
 	h, _ := crypto.HashByID(s.Hash)
-	fmt.Fprintf(w, "\n[*] Suite %d (%s engine): %s\n", s.ID, s.Engine, s.Name())
+	if s.IsCustom() {
+		fmt.Fprintf(w, "\n[*] Custom suite (%s engine): %s\n", s.Engine, s.Name())
+	} else {
+		fmt.Fprintf(w, "\n[*] Suite %d (%s engine): %s\n", s.ID, s.Engine, s.Name())
+	}
 	fmt.Fprintf(w, "    KEM:       %s (category %d, %s, %s)\n", k.Name, k.Category, k.Standard, k.Reference)
 	fmt.Fprintf(w, "    Signature: %s (category %d, %s, %s)\n", g.Name, g.Category, g.Standard, g.Reference)
 	fmt.Fprintf(w, "    AEAD:      %s (%d-bit, %s)\n", a.Name, a.Strength, a.Reference)

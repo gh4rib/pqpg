@@ -26,6 +26,10 @@ func TestMain(m *testing.M) {
 	if err := os.Setenv("XDG_STATE_HOME", state); err != nil {
 		panic(err)
 	}
+	// Nor do they see or change the user's saved suites.
+	if err := os.Setenv("XDG_CONFIG_HOME", state); err != nil {
+		panic(err)
+	}
 	status := m.Run()
 	_ = os.RemoveAll(state)
 	os.Exit(status)

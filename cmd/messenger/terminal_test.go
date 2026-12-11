@@ -273,3 +273,29 @@ func TestSecretSources(t *testing.T) {
 		t.Error("a failed prompt was accepted")
 	}
 }
+
+// TestMenuWaitsAtTerminal: the real program waits after an action, and q
+// ends it.
+func TestMenuWaitsAtTerminal(t *testing.T) {
+	t.Chdir(t.TempDir())
+	tm := newTerminal(t)
+	cmd := tm.start()
+	typeAfter := func(prompt string, n int, text string) {
+		t.Helper()
+		tm.wait(prompt, func() bool { return strings.Count(tm.output(), prompt) >= n })
+		if _, err := io.WriteString(tm.master, text+"\n"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	typeAfter("Select an option: ", 1, "1")
+	typeAfter("Select an option: ", 2, "2") // list identities
+	typeAfter("[q] quit PQPG: ", 1, "r")
+	typeAfter("[q] quit PQPG: ", 2, "q")
+	if err := cmd.Wait(); err != nil {
+		t.Errorf("%v\n%s", err, tm.output())
+	}
+	tm.wait("message", func() bool { return strings.Contains(tm.output(), "Exiting PQPG.") })
+	if n := strings.Count(tm.output(), "No local keyrings found"); n != 2 {
+		t.Errorf("listed %d times, want 2", n)
+	}
+}

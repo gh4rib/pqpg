@@ -38,7 +38,7 @@ type command struct {
 
 // defaultSuite is the suite gen-key uses without --suite: ML-KEM-1024+X25519,
 // ML-DSA-87+Ed25519, AES-256-GCM, SHA3-512.
-const defaultSuite = 2
+const defaultSuite = int(crypto.DefaultSuite)
 
 // version is the release; keep it equal to the git tag (v2.2.1).
 const version = "2.2.1"
@@ -403,7 +403,7 @@ func cmdGenKey(c *cli, fs *flag.FlagSet, args []string) error {
 	name := fs.String("name", "", "your name")
 	email := fs.String("email", "", "your email address")
 	comment := fs.String("comment", "", "an optional comment")
-	suiteArg := fs.String("suite", strconv.Itoa(defaultSuite), "suite ID or profile name (see the interactive suite browser)")
+	suiteArg := fs.String("suite", strconv.Itoa(defaultSuite), "suite ID, profile name, or my:NAME for one you built (see the interactive suite browser)")
 	lifetime := fs.String("lifetime", "3y", "how long the key is valid: 1y, 18m, 90d, or 0 for never")
 	dir := fs.String("dir", ".", "folder that receives keys_<name>")
 	if _, err := parse(fs, args, 0, 0); err != nil {
@@ -425,7 +425,12 @@ func cmdGenKey(c *cli, fs *flag.FlagSet, args []string) error {
 	}
 	sigName, _ := crypto.PubKeyByID(suite.Signature)
 	if n := slowSuiteNote(sigName.Name); n != "" {
-		fmt.Fprintf(c.stderr, "pqpg: suite %d (%s) is slow: %s (estimated on an 8-core desktop)\n", suite.ID, sigName.Name, n)
+		fmt.Fprintf(c.stderr, "pqpg: suite %s is slow: %s (estimated on an 8-core desktop)\n", suiteLabel(suite), n)
+	}
+	if suite.IsCustom() {
+		if err := verifySuite(c.stderr, suite); err != nil {
+			return fmt.Errorf("suite %s cannot be used: %w", *suiteArg, err)
+		}
 	}
 	pass, err := c.passphrase("Passphrase for the new key: ", true)
 	if err != nil {
@@ -442,8 +447,8 @@ func cmdGenKey(c *cli, fs *flag.FlagSet, args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(c.stderr, "Generated %s\n  suite %d (%s)\n  fingerprint %s\n  folder %s\n  revocation certificate %s\n",
-		prof.UserID(), suite.ID, suite.Name(), prof.Fingerprint, out, filepath.Join(out, "private", identity.RevocationFile))
+	fmt.Fprintf(c.stderr, "Generated %s\n  suite %s\n  fingerprint %s\n  folder %s\n  revocation certificate %s\n",
+		prof.UserID(), suiteLabel(suite), prof.Fingerprint, out, filepath.Join(out, "private", identity.RevocationFile))
 	fmt.Fprintln(c.stdout, strings.ReplaceAll(prof.Fingerprint, " ", ""))
 	return nil
 }

@@ -10,6 +10,7 @@ import (
 
 	"github.com/gh4rib/pqpg/internal/crypto"
 	"github.com/gh4rib/pqpg/internal/phantom"
+	"golang.org/x/term"
 )
 
 // menuItem is one entry of a data-driven menu.
@@ -20,6 +21,9 @@ type menuItem struct {
 	// unavailable returns why the item cannot run here and now, or "".
 	// The item is still listed, marked with the reason.
 	unavailable func() string
+	// ownLoop marks an item that stays until the user leaves it, such as
+	// another menu: nothing is left to read when it returns.
+	ownLoop bool
 }
 
 // menuSection groups items under a heading. An empty title prints no
@@ -89,7 +93,8 @@ func (m menu) find(key string) (menuItem, bool) {
 }
 
 // runMenu shows the menu until the user picks backKey. Choosing an
-// unavailable item prints its reason and runs nothing.
+// unavailable item prints its reason and runs nothing. After each action it
+// waits (see afterAction), so the result stays on the screen.
 func runMenu(reader *bufio.Reader, m menu) {
 	for {
 		if m.rebuild != nil {
@@ -101,7 +106,68 @@ func runMenu(reader *bufio.Reader, m menu) {
 		if key == m.backKey {
 			return
 		}
-		dispatch(os.Stdout, reader, m, key)
+		if key == "" {
+			continue
+		}
+		it, found := m.find(key)
+		for {
+			dispatch(os.Stdout, reader, m, key)
+			runs := found && m.reason(it) == ""
+			if runs && it.ownLoop || !afterAction(reader, runs) {
+				break
+			}
+		}
+	}
+}
+
+// errQuit is the panic value that ends PQPG at the user's request, from
+// any menu. Like errInputClosed it runs every deferred cleanup.
+type errQuit struct{}
+
+// interactive reports whether a person is typing at a terminal.
+var interactive = func() bool {
+	return term.IsTerminal(int(os.Stdin.Fd())) // #nosec G115 -- a file descriptor fits in an int
+}
+
+// afterAction waits until the user has read the result and reports whether
+// to run the action again, which is offered if canRepeat. With piped input
+// it does not wait, so scripts see no change.
+func afterAction(reader *bufio.Reader, canRepeat bool) (again bool) {
+	if !interactive() {
+		return false
+	}
+	prompt := "\n[Enter] back to the menu   [q] quit PQPG: "
+	if canRepeat {
+		prompt = "\n[Enter] back to the menu   [r] run it again   [q] quit PQPG: "
+	}
+	for {
+		fmt.Print(prompt)
+		switch in := strings.ToLower(readInput(reader)); {
+		case in == "":
+			return false
+		case in == "r" && canRepeat:
+			return true
+		case in == "q":
+			panic(errQuit{})
+		}
+	}
+}
+
+// askValid asks until accept takes the answer. With piped input, or an
+// empty answer that is refused, it gives up after the first refusal.
+func askValid(reader *bufio.Reader, prompt string, accept func(string) error) bool {
+	for {
+		fmt.Print(prompt)
+		in := readInput(reader)
+		err := accept(in)
+		if err == nil {
+			return true
+		}
+		fmt.Printf("[-] %v.\n", err)
+		if !interactive() || in == "" {
+			return false
+		}
+		fmt.Println("    Try again, or press Enter to cancel.")
 	}
 }
 

@@ -218,3 +218,29 @@ func checkDetached(t *testing.T, data []byte, sig string, pub *identity.Profile)
 		t.Fatal("signature verified over a changed file")
 	}
 }
+
+// TestRecommendedSuites runs messages, a vault and detached signatures
+// through every suite the menus recommend.
+func TestRecommendedSuites(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: 20 identities")
+	}
+	alice, alicePub := loadTestIdentity(t, "alice")
+	sem := make(chan struct{}, 4) // Argon2 uses 256 MiB per key
+	t.Run("suites", func(t *testing.T) {
+		for _, r := range crypto.Recommended(0) {
+			s, _ := crypto.SuiteByID(r.ID)
+			if s.Engine == crypto.EngineOQS && !crypto.OQSAvailable {
+				continue
+			}
+			kem, sig, aead, hash := s.Names()
+			info, _ := crypto.PubKeyByName(sig)
+			t.Run(strconv.Itoa(int(s.ID)), func(t *testing.T) {
+				t.Parallel()
+				sem <- struct{}{}
+				defer func() { <-sem }()
+				checkSuite(t, [4]string{kem, sig, aead, hash}, info.Stateful, alice, alicePub)
+			})
+		}
+	})
+}

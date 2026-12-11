@@ -123,12 +123,12 @@ func TestSuiteBrowser(t *testing.T) {
 	core := crypto.Suites(crypto.EngineCore)[0]
 	oqs := crypto.Suites(crypto.EngineOQS)[0]
 	out := runFlow(t, func(r *bufio.Reader) { browseSuites(r, crypto.EngineCore) },
-		lines("/cat=5 clean", "/no-such-algorithm", "/cat=9", "?", fmt.Sprint(oqs.ID), fmt.Sprint(core.ID), "/", "q"))
+		lines("all", "/cat=5 clean", "/no-such-algorithm", "/cat=9", "?", fmt.Sprint(oqs.ID), fmt.Sprint(core.ID), "/", "q"))
 	mustContain(t, out, fmt.Sprintf("%d SUITES (core engine), by group", len(crypto.Suites(crypto.EngineCore))), "Showing ", `No suite matches "no-such-algorithm"`, "the category is a number",
 		"Filter with /", "belongs to the oqs engine", fmt.Sprintf("[*] Suite %d (core engine)", core.ID))
 
 	// Across engines, either engine's suites can be shown.
-	out = runFlow(t, func(r *bufio.Reader) { browseSuites(r, 0) }, lines("", fmt.Sprint(oqs.ID), "q"))
+	out = runFlow(t, func(r *bufio.Reader) { browseSuites(r, 0) }, lines("all", "", fmt.Sprint(oqs.ID), "q"))
 	mustContain(t, out, fmt.Sprintf("%d SUITES (all engines), by group", len(crypto.AllSuites())), "   oqs: Cross-family", "--- oqs: ", fmt.Sprintf("[*] Suite %d (oqs engine)", oqs.ID))
 
 	// Choosing returns the suite; a filter first does not abort.

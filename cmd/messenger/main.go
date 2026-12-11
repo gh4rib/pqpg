@@ -15,10 +15,14 @@ func main() {
 
 	defer func() {
 		if r := recover(); r != nil {
-			if _, ok := r.(errInputClosed); !ok {
+			switch r.(type) {
+			case errInputClosed:
+				fmt.Println("\n[*] Input closed. Exiting PQPG.")
+			case errQuit:
+				fmt.Println("[*] Exiting PQPG.")
+			default:
 				panic(r)
 			}
-			fmt.Println("\n[*] Input closed. Exiting PQPG.")
 		}
 	}()
 

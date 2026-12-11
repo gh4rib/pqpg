@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"crypto/subtle"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -23,53 +24,54 @@ func handleGenerateIdentity(reader *bufio.Reader) {
 // it asks for the user ID and passphrase, lets the user pick one of the
 // engine's suites, and generates the keys in the phantom RAM workspace.
 func generateIdentity(reader *bufio.Reader, engine crypto.Engine) {
-	fmt.Print("\nEnter Real Name (e.g., Alice Vance): ")
-	name := readInput(reader)
-	if name == "" {
+	var name, email, comment string
+	var lifetime time.Duration
+	cancelled := errors.New("cancelled")
+	if !askValid(reader, "\nEnter Real Name (e.g., Alice Vance): ", func(in string) error {
+		if in == "" {
+			return cancelled
+		}
+		dir, err := app.IdentityDir(in)
+		if err == nil {
+			err = app.CheckNewKeyDir(dir)
+		}
+		if err != nil {
+			return fmt.Errorf("%w. PQPG never overwrites keys", err)
+		}
+		name = in
+		return nil
+	}) {
 		return
 	}
-	dir, err := app.IdentityDir(name)
-	if err == nil {
-		err = app.CheckNewKeyDir(dir)
-	}
-	if err != nil {
-		fmt.Printf("[-] %v. PQPG never overwrites keys.\n", err)
+	if !askValid(reader, "Enter E-mail Address (e.g., alice@example.com): ", func(in string) error {
+		if in == "" {
+			return cancelled
+		}
+		if !strings.Contains(in, "@") {
+			return fmt.Errorf("%q is not an e-mail address", in)
+		}
+		email = in
+		return nil
+	}) {
 		return
 	}
-
-	fmt.Print("Enter E-mail Address (e.g., alice@example.com): ")
-	email := readInput(reader)
-	if email == "" || !strings.Contains(email, "@") {
-		return
-	}
-
 	fmt.Print("Enter Comment/Description (Optional): ")
-	comment := readInput(reader)
+	comment = readInput(reader)
 	if err := app.CheckUserID(name, comment, email); err != nil {
 		fmt.Printf("[-] %v\n", err)
 		return
 	}
-	fmt.Print("Key lifetime [Enter for 3y; e.g. 1y, 18m, 90d, or 0 for never]: ")
-	lifetime, err := parseLifetime(readInput(reader))
-	if err != nil {
-		fmt.Printf("[-] %v\n", err)
+	if !askValid(reader, "Key lifetime [Enter for 3y; e.g. 1y, 18m, 90d, or 0 for never]: ", func(in string) (err error) {
+		lifetime, err = parseLifetime(in)
+		return err
+	}) {
 		return
 	}
-
-	fmt.Print("Enter an Identity Protection Passphrase: ")
-	pass1 := readSecret(reader)
+	pass1, ok := newIdentityPassphrase(reader)
+	if !ok {
+		return
+	}
 	defer crypto.Wipe(pass1)
-	if len(pass1) < 4 {
-		fmt.Println("[-] Passphrase too short. Aborting.")
-		return
-	}
-	fmt.Print("Confirm Identity Protection Passphrase: ")
-	pass2 := readSecret(reader)
-	defer crypto.Wipe(pass2)
-	if subtle.ConstantTimeCompare(pass1, pass2) != 1 {
-		fmt.Println("[-] Passphrases do not match. Aborting.")
-		return
-	}
 
 	suite, ok := chooseSuite(reader, engine)
 	if !ok {
@@ -112,7 +114,7 @@ func generateIdentity(reader *bufio.Reader, engine crypto.Engine) {
 	}
 	fmt.Println("\n[+] Identity created; the private key is encrypted with your passphrase.")
 	fmt.Printf("    User ID:     %s\n", prof.UserID())
-	fmt.Printf("    Suite:       %d (%s)\n", suite.ID, suite.Name())
+	fmt.Printf("    Suite:       %s\n", suiteLabel(suite))
 	fmt.Printf("    Fingerprint: %s\n", prof.Fingerprint)
 	if prof.Info.Expires.IsZero() {
 		fmt.Println("    Expires:     never")
@@ -126,6 +128,34 @@ func generateIdentity(reader *bufio.Reader, engine crypto.Engine) {
 	fmt.Println("    the key even if the private key or its passphrase is lost, and anyone who has it")
 	fmt.Printf("    can revoke your key (option %s).\n", optApplyRevocation)
 	fmt.Println("[+] RAM workspace removed.")
+}
+
+// newIdentityPassphrase asks for a new identity's passphrase twice, again
+// after a mistake at a terminal.
+func newIdentityPassphrase(reader *bufio.Reader) (pass []byte, ok bool) {
+	for {
+		fmt.Print("Enter an Identity Protection Passphrase: ")
+		pass = readSecret(reader)
+		empty := len(pass) == 0
+		if len(pass) < 4 {
+			fmt.Println("[-] Passphrase too short: use at least 4 characters.")
+		} else {
+			fmt.Print("Confirm Identity Protection Passphrase: ")
+			again := readSecret(reader)
+			same := subtle.ConstantTimeCompare(pass, again) == 1
+			crypto.Wipe(again)
+			if same {
+				return pass, true
+			}
+			fmt.Println("[-] Passphrases do not match.")
+		}
+		crypto.Wipe(pass)
+		if !interactive() || empty {
+			fmt.Println("[-] Cancelled.")
+			return nil, false
+		}
+		fmt.Println("    Try again, or press Enter to cancel.")
+	}
 }
 
 func handleViewKeyrings() {
@@ -143,10 +173,10 @@ func handleViewKeyrings() {
 	for _, id := range ids {
 		fmt.Println(strings.Repeat("-", 75))
 		printProfile(os.Stdout, id.Profile)
-		if id.InSuite {
-			fmt.Printf("Suite:       %d (%s engine)\n", id.Suite.ID, id.Suite.Engine)
+		if id.Suite.IsCustom() {
+			fmt.Printf("Suite:       custom (%s engine)\n", id.Suite.Engine)
 		} else {
-			fmt.Println("Suite:       none (a combination outside the suite table)")
+			fmt.Printf("Suite:       %d (%s engine)\n", id.Suite.ID, id.Suite.Engine)
 		}
 		fmt.Printf("Local Path:  ./%s\n", filepath.Base(id.Dir))
 	}

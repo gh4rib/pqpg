@@ -77,8 +77,8 @@ func pickKeyFolder(reader *bufio.Reader, use keyUse, sub, whose string) (string,
 func printKeyList(w io.Writer, ids []app.LocalIdentity, use keyUse, own bool) {
 	fmt.Fprintln(w, "\n Local identities:")
 	for i, id := range ids {
-		suite := "no suite"
-		if id.InSuite {
+		suite := "custom suite, " + id.Suite.Engine.String()
+		if !id.Suite.IsCustom() {
 			suite = fmt.Sprintf("suite %d, %s", id.Suite.ID, id.Suite.Engine)
 		}
 		fp := id.Profile.Fingerprint

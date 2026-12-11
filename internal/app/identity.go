@@ -59,7 +59,7 @@ func GenerateIdentity(req NewIdentity) (*identity.Profile, string, error) {
 		return nil, "", err
 	}
 	if err := req.Suite.Check(); err != nil {
-		return nil, "", fmt.Errorf("suite %d: %w", req.Suite.ID, err)
+		return nil, "", fmt.Errorf("suite %s: %w", req.Suite.Name(), err)
 	}
 	stateDir, err := StateDir()
 	if err != nil {
@@ -204,9 +204,9 @@ func walkRoot(root *os.Root, dir string, fn func(rel string, fi os.FileInfo) err
 type LocalIdentity struct {
 	Dir     string
 	Profile *identity.Profile
-	// Suite is the profile's suite, if its algorithms form one.
-	Suite   crypto.Suite
-	InSuite bool
+	// Suite is the profile's suite; a custom one if its algorithms form
+	// none of the suite table (crypto.Suite.IsCustom).
+	Suite crypto.Suite
 }
 
 // ListIdentities returns the identities in the keys_* folders of dir whose
@@ -225,8 +225,11 @@ func ListIdentities(dir string) ([]LocalIdentity, error) {
 		if err != nil {
 			continue
 		}
-		suite, ok := crypto.SuiteFor(prof.KEMSuite, prof.DSASuite, prof.AEADSuite, prof.XOFSuite)
-		out = append(out, LocalIdentity{Dir: filepath.Join(dir, e.Name()), Profile: prof, Suite: suite, InSuite: ok})
+		suite, err := crypto.CustomSuite(prof.KEMSuite, prof.DSASuite, prof.AEADSuite, prof.XOFSuite)
+		if err != nil {
+			continue
+		}
+		out = append(out, LocalIdentity{Dir: filepath.Join(dir, e.Name()), Profile: prof, Suite: suite})
 	}
 	return out, nil
 }
