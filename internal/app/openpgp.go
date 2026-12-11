@@ -220,11 +220,26 @@ func (u *KeyUpdate) replace(path string, data []byte) error {
 	return nil
 }
 
+// lockPGPFolder takes the lock of an OpenPGP key folder, as lockIdentity
+// does, so that two PQPG processes changing the key cannot overwrite each
+// other's changes. A folder without a private key needs none.
+func lockPGPFolder(dir string) (unlock func(), err error) {
+	if !fileExists(filepath.Join(dir, PGPPrivateFile)) {
+		return func() {}, nil
+	}
+	return lockIdentity(dir)
+}
+
 // PGPRevoke revokes the key in the folder dir with its private key, for
 // reason and text, and writes the revocation into the folder's public and
 // private key files (each replaced atomically, the old one kept as a
 // backup). Publish the updated public key so others stop using the key.
 func PGPRevoke(engine *openpgp_pqc.OpenPGPEngine, dir string, passphrase []byte, reason openpgp_pqc.RevocationReason, text string) (KeyUpdate, error) {
+	unlock, err := lockPGPFolder(dir)
+	if err != nil {
+		return KeyUpdate{}, err
+	}
+	defer unlock()
 	priv, err := ReadKeyFile(filepath.Join(dir, PGPPrivateFile))
 	if err != nil {
 		return KeyUpdate{}, err
@@ -243,6 +258,11 @@ func PGPRevoke(engine *openpgp_pqc.OpenPGPEngine, dir string, passphrase []byte,
 // replaced atomically, the old ones kept as backups. Publish the updated
 // public key so others see the new expiry.
 func PGPSetExpiry(engine *openpgp_pqc.OpenPGPEngine, dir string, passphrase []byte, lifetime time.Duration) (KeyUpdate, time.Time, error) {
+	unlock, err := lockPGPFolder(dir)
+	if err != nil {
+		return KeyUpdate{}, time.Time{}, err
+	}
+	defer unlock()
 	priv, err := ReadKeyFile(filepath.Join(dir, PGPPrivateFile))
 	if err != nil {
 		return KeyUpdate{}, time.Time{}, err
@@ -314,11 +334,23 @@ func PGPApplyRevocation(keyPath, certPath string) (KeyUpdate, error) {
 	if err != nil {
 		return KeyUpdate{}, err
 	}
-	if fi, err := os.Stat(keyPath); err == nil && fi.IsDir() {
+	folder := filepath.Dir(keyPath)
+	fi, err := os.Stat(keyPath)
+	isDir := err == nil && fi.IsDir()
+	if isDir {
+		folder = keyPath
+	}
+	unlock, err := lockPGPFolder(folder)
+	if err != nil {
+		return KeyUpdate{}, err
+	}
+	defer unlock()
+	if isDir {
 		return applyToFolder(keyPath, cert)
 	}
 	var u KeyUpdate
-	return u, applyToFile(&u, keyPath, cert)
+	err = applyToFile(&u, keyPath, cert)
+	return u, err
 }
 
 // PGPCertify certifies the user ID userID (all user IDs if empty) of the
@@ -327,6 +359,11 @@ func PGPApplyRevocation(keyPath, certPath string) (KeyUpdate, error) {
 // must hold a public key: the certified key is public, and replacing a
 // private key file with it would lose the private key.
 func PGPCertify(engine *openpgp_pqc.OpenPGPEngine, targetPath, userID, signerPrivPath string, passphrase []byte) (KeyUpdate, error) {
+	unlock, err := lockPGPFolder(filepath.Dir(targetPath))
+	if err != nil {
+		return KeyUpdate{}, err
+	}
+	defer unlock()
 	target, err := ReadKeyFile(targetPath)
 	if err != nil {
 		return KeyUpdate{}, err

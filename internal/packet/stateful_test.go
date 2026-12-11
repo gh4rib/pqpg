@@ -301,7 +301,7 @@ func TestStatefulVerifyHonoursRevocation(t *testing.T) {
 	id := newStatefulID(t, statefulSuites[0])
 	msg := []byte("release 2.0")
 	sig := id.mustSign(t, msg)
-	k, err := identity.Revoke(id.privDir, testPassphrase, id.opts(), pqkey.ReasonCompromised, "")
+	k, err := identity.Revoke(id.privDir, testPassphrase, id.opts(), pqkey.ReasonCompromised, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

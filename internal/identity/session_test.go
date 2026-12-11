@@ -108,7 +108,7 @@ func revokedCopy(t *testing.T, reason pqkey.RevocationReason) (orig, revoked *Pr
 	if err != nil {
 		t.Fatal(err)
 	}
-	k, err := Revoke(privDir, testPass, SignOptions{StateDir: stateDir}, reason, "")
+	k, err := Revoke(privDir, testPass, SignOptions{StateDir: stateDir}, reason, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

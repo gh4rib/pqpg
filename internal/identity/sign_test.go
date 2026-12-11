@@ -60,7 +60,7 @@ func TestSignRefusesExpiredKey(t *testing.T) {
 		t.Fatalf("expired key: %v", err)
 	}
 	// An expired key may still revoke itself.
-	if _, err := Revoke(privDir, testPass, SignOptions{StateDir: stateDir}, pqkey.ReasonRetired, ""); err != nil {
+	if _, err := Revoke(privDir, testPass, SignOptions{StateDir: stateDir}, pqkey.ReasonRetired, "", nil); err != nil {
 		t.Fatalf("revoke an expired key: %v", err)
 	}
 }
@@ -71,10 +71,10 @@ func TestRevoke(t *testing.T) {
 			privDir, stateDir := newIdentity(t, dsa, time.Time{}, 0)
 			opts := SignOptions{StateDir: stateDir}
 			before, _ := os.ReadFile(filepath.Join(privDir, PublicKeyFile))
-			if _, err := Revoke(privDir, "wrong", opts, pqkey.ReasonSuperseded, "x"); err == nil {
+			if _, err := Revoke(privDir, "wrong", opts, pqkey.ReasonSuperseded, "x", nil); err == nil {
 				t.Fatal("revoked with a wrong passphrase")
 			}
-			k, err := Revoke(privDir, testPass, opts, pqkey.ReasonSuperseded, "new key")
+			k, err := Revoke(privDir, testPass, opts, pqkey.ReasonSuperseded, "new key", nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -119,7 +119,7 @@ func TestRevokeStatefulReservesIndex(t *testing.T) {
 		return c
 	}
 	start := counter()
-	k, err := Revoke(privDir, testPass, SignOptions{StateDir: stateDir}, pqkey.ReasonRetired, "")
+	k, err := Revoke(privDir, testPass, SignOptions{StateDir: stateDir}, pqkey.ReasonRetired, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,10 +138,10 @@ func TestSetExpiry(t *testing.T) {
 	// An expired key is renewed, and then signs again.
 	privDir, stateDir := newIdentity(t, "ML-DSA-65", time.Now().Add(-48*time.Hour), 24*time.Hour)
 	opts := SignOptions{StateDir: stateDir}
-	if _, _, err := SetExpiry(privDir, "wrong", opts, time.Hour); err == nil {
+	if _, _, err := SetExpiry(privDir, "wrong", opts, time.Hour, nil); err == nil {
 		t.Fatal("wrong passphrase accepted")
 	}
-	k, expires, err := SetExpiry(privDir, testPass, opts, 365*24*time.Hour)
+	k, expires, err := SetExpiry(privDir, testPass, opts, 365*24*time.Hour, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +160,7 @@ func TestSetExpiry(t *testing.T) {
 		t.Fatalf("the renewed key does not sign: %v", err)
 	}
 	// Never expires.
-	k, expires, err = SetExpiry(privDir, testPass, opts, 0)
+	k, expires, err = SetExpiry(privDir, testPass, opts, 0, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,13 +168,13 @@ func TestSetExpiry(t *testing.T) {
 		t.Errorf("expires %v", p.Info.Expires)
 	}
 	for _, bad := range []time.Duration{-time.Second, time.Millisecond, pqkey.MaxLifetime + time.Second} {
-		if _, _, err := SetExpiry(privDir, testPass, opts, bad); err == nil {
+		if _, _, err := SetExpiry(privDir, testPass, opts, bad, nil); err == nil {
 			t.Errorf("lifetime %v accepted", bad)
 		}
 	}
 
 	// A revoked key stays revoked.
-	rk, err := Revoke(privDir, testPass, opts, pqkey.ReasonRetired, "")
+	rk, err := Revoke(privDir, testPass, opts, pqkey.ReasonRetired, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +183,7 @@ func TestSetExpiry(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(privDir, PublicKeyFile), armored, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := SetExpiry(privDir, testPass, opts, time.Hour); !errors.Is(err, pqkey.ErrRevoked) {
+	if _, _, err := SetExpiry(privDir, testPass, opts, time.Hour, nil); !errors.Is(err, pqkey.ErrRevoked) {
 		t.Errorf("revoked key: %v", err)
 	}
 }
@@ -205,7 +205,7 @@ func TestSetExpiryStatefulReservesIndex(t *testing.T) {
 		return c
 	}
 	start := counter()
-	k, _, err := SetExpiry(privDir, testPass, SignOptions{StateDir: stateDir}, 0)
+	k, _, err := SetExpiry(privDir, testPass, SignOptions{StateDir: stateDir}, 0, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,5 +217,41 @@ func TestSetExpiryStatefulReservesIndex(t *testing.T) {
 		if data, err := readCanary(path, testPass); err != nil || data[fp] != start+1 {
 			t.Errorf("%s: %v, %v", path, data, err)
 		}
+	}
+}
+
+// TestKeyUpdateHoldsLock: Revoke and SetExpiry hold the identity lock from
+// reading the key until save returns, and report an error of save.
+func TestKeyUpdateHoldsLock(t *testing.T) {
+	privDir, stateDir := newIdentity(t, "ML-DSA-65", time.Now().Add(-time.Hour), 0)
+	opts := SignOptions{StateDir: stateDir}
+	boom := errors.New("boom")
+	calls := 0
+	save := func(*pqkey.Key) error {
+		calls++
+		if _, err := LockIdentity(privDir); !errors.Is(err, ErrIdentityLocked) {
+			t.Errorf("save runs without the lock: %v", err)
+		}
+		return boom
+	}
+	if _, err := Revoke(privDir, testPass, opts, pqkey.ReasonRetired, "", save); !errors.Is(err, boom) {
+		t.Errorf("Revoke: %v", err)
+	}
+	if _, _, err := SetExpiry(privDir, testPass, opts, time.Hour, save); !errors.Is(err, boom) {
+		t.Errorf("SetExpiry: %v", err)
+	}
+	if calls != 2 {
+		t.Errorf("save ran %d times, want 2", calls)
+	}
+	unlock, err := LockIdentity(privDir)
+	if err != nil {
+		t.Fatalf("the lock was not released: %v", err)
+	}
+	defer unlock()
+	if _, err := Revoke(privDir, testPass, opts, pqkey.ReasonRetired, "", nil); !errors.Is(err, ErrIdentityLocked) {
+		t.Errorf("Revoke of a locked identity: %v", err)
+	}
+	if _, _, err := SetExpiry(privDir, testPass, opts, time.Hour, nil); !errors.Is(err, ErrIdentityLocked) {
+		t.Errorf("SetExpiry of a locked identity: %v", err)
 	}
 }

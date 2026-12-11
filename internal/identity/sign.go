@@ -55,7 +55,11 @@ func Sign(privDir, passphrase string, opts SignOptions, message []byte) (sig []b
 		return nil, nil, err
 	}
 	defer unlock()
+	return signLocked(privDir, passphrase, opts, message)
+}
 
+// signLocked is Sign for a caller that holds the identity lock.
+func signLocked(privDir, passphrase string, opts SignOptions, message []byte) (sig []byte, prof *Profile, err error) {
 	kr, err := LoadKeyring(privDir, passphrase)
 	if err != nil {
 		return nil, nil, err
@@ -124,10 +128,19 @@ func Sign(privDir, passphrase string, opts SignOptions, message []byte) (sig []b
 }
 
 // Revoke revokes the identity in privDir: it signs a key revocation with
-// reason and text through Sign (a revoked or expired key may still revoke
-// itself) and returns the identity's key with the revocation added. The
-// caller must write the key to the identity's public_key.asc files.
-func Revoke(privDir, passphrase string, opts SignOptions, reason pqkey.RevocationReason, text string) (*pqkey.Key, error) {
+// reason and text as Sign does (a revoked or expired key may still revoke
+// itself) and returns the identity's key with the revocation added.
+//
+// save must write the key to the identity's public_key.asc files. It is
+// called with the identity lock held, which Revoke takes before it reads
+// the key, so that no other process changes the key in between. If it is
+// nil the caller does the writing, unprotected.
+func Revoke(privDir, passphrase string, opts SignOptions, reason pqkey.RevocationReason, text string, save func(*pqkey.Key) error) (*pqkey.Key, error) {
+	unlock, err := LockIdentity(privDir)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 	prof, err := LoadProfile(privDir)
 	if err != nil {
 		return nil, err
@@ -137,7 +150,7 @@ func Revoke(privDir, passphrase string, opts SignOptions, reason pqkey.Revocatio
 	k := *prof.Key
 	k.Revocations = append([]*pqkey.Signature(nil), prof.Key.Revocations...)
 	if _, err := k.Revoke(reason, text, at, func(m []byte) ([]byte, error) {
-		sig, signer, err := Sign(privDir, passphrase, opts, m)
+		sig, signer, err := signLocked(privDir, passphrase, opts, m)
 		if err == nil && signer.Fingerprint != prof.Fingerprint {
 			return nil, errors.New("the private key does not belong to this identity's public key")
 		}
@@ -148,19 +161,29 @@ func Revoke(privDir, passphrase string, opts SignOptions, reason pqkey.Revocatio
 	if _, err := ProfileFromKey(&k); err != nil {
 		return nil, err
 	}
+	if save != nil {
+		if err := save(&k); err != nil {
+			return nil, err
+		}
+	}
 	return &k, nil
 }
 
 // SetExpiry gives the identity in privDir a new expiry: valid for lifetime
 // from now, or for ever if lifetime is 0. It signs a new direct-key
-// self-signature through Sign (an expired key may renew itself; a revoked
+// self-signature as Sign does (an expired key may renew itself; a revoked
 // one may not, pqkey.ErrRevoked) and returns the identity's key with it
-// added, and the new expiry. A stateful key spends one one-time index. The
-// caller must write the key to the identity's public_key.asc files.
-func SetExpiry(privDir, passphrase string, opts SignOptions, lifetime time.Duration) (*pqkey.Key, time.Time, error) {
+// added, and the new expiry. A stateful key spends one one-time index. save
+// is as in Revoke.
+func SetExpiry(privDir, passphrase string, opts SignOptions, lifetime time.Duration, save func(*pqkey.Key) error) (*pqkey.Key, time.Time, error) {
 	if lifetime < 0 || lifetime > pqkey.MaxLifetime || (lifetime > 0 && lifetime < time.Second) {
 		return nil, time.Time{}, fmt.Errorf("key lifetime %v out of range", lifetime)
 	}
+	unlock, err := LockIdentity(privDir)
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	defer unlock()
 	prof, err := LoadProfile(privDir)
 	if err != nil {
 		return nil, time.Time{}, err
@@ -180,7 +203,7 @@ func SetExpiry(privDir, passphrase string, opts SignOptions, lifetime time.Durat
 	k := *prof.Key
 	k.DirectSigs = append([]*pqkey.Signature(nil), prof.Key.DirectSigs...)
 	if _, err := k.SetExpiry(expires, at, func(m []byte) ([]byte, error) {
-		sig, signer, err := Sign(privDir, passphrase, opts, m)
+		sig, signer, err := signLocked(privDir, passphrase, opts, m)
 		if err == nil && signer.Fingerprint != prof.Fingerprint {
 			return nil, errors.New("the private key does not belong to this identity's public key")
 		}
@@ -194,6 +217,11 @@ func SetExpiry(privDir, passphrase string, opts SignOptions, lifetime time.Durat
 	}
 	if !p.Info.Expires.Equal(expires) {
 		return nil, time.Time{}, errors.New("internal error: the new self-signature is not the one in effect")
+	}
+	if save != nil {
+		if err := save(&k); err != nil {
+			return nil, time.Time{}, err
+		}
 	}
 	return &k, expires, nil
 }

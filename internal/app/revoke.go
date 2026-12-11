@@ -28,11 +28,13 @@ func RevokeIdentity(dir string, passphrase []byte, reason pqkey.RevocationReason
 	if err != nil {
 		return KeyUpdate{}, err
 	}
-	k, err := identity.Revoke(privDir, string(passphrase), identity.SignOptions{StateDir: stateDir, AcceptMissingCanary: acceptMissingCanary}, reason, text)
-	if err != nil {
-		return KeyUpdate{}, err
-	}
-	return writeIdentityKey(privDir, pubDir, k)
+	var u KeyUpdate
+	err = waitForLock(func() error {
+		_, err := identity.Revoke(privDir, string(passphrase), identity.SignOptions{StateDir: stateDir, AcceptMissingCanary: acceptMissingCanary}, reason, text,
+			func(k *pqkey.Key) error { return u.writeIdentityKey(privDir, pubDir, k) })
+		return err
+	})
+	return u, err
 }
 
 // SetIdentityExpiry gives the identity in the folder dir (keys_<name>) a
@@ -53,11 +55,14 @@ func SetIdentityExpiry(dir string, passphrase []byte, lifetime time.Duration, ac
 	if err != nil {
 		return KeyUpdate{}, time.Time{}, err
 	}
-	k, expires, err := identity.SetExpiry(privDir, string(passphrase), identity.SignOptions{StateDir: stateDir, AcceptMissingCanary: acceptMissingCanary}, lifetime)
-	if err != nil {
-		return KeyUpdate{}, time.Time{}, err
-	}
-	u, err := writeIdentityKey(privDir, pubDir, k)
+	var u KeyUpdate
+	var expires time.Time
+	err = waitForLock(func() error {
+		var err error
+		_, expires, err = identity.SetExpiry(privDir, string(passphrase), identity.SignOptions{StateDir: stateDir, AcceptMissingCanary: acceptMissingCanary}, lifetime,
+			func(k *pqkey.Key) error { return u.writeIdentityKey(privDir, pubDir, k) })
+		return err
+	})
 	return u, expires, err
 }
 
@@ -71,19 +76,54 @@ func ChangePassphrase(privDir string, oldPass, newPass []byte) error {
 	return identity.ChangePassphrase(privDir, stateDir, string(oldPass), string(newPass))
 }
 
-// writeIdentityKey replaces both copies of an identity's public key.
-func writeIdentityKey(privDir, pubDir string, k *pqkey.Key) (KeyUpdate, error) {
+// writeIdentityKey replaces both copies of an identity's public key with k,
+// which was made from the private folder's copy. Revocations that only the
+// public folder's copy has (a certificate applied to that file alone) are
+// added to k first: replacing the copy must not undo them. The caller holds
+// the identity lock.
+func (u *KeyUpdate) writeIdentityKey(privDir, pubDir string, k *pqkey.Key) error {
+	pub, err := identity.LoadProfile(pubDir)
+	if err != nil {
+		return err
+	}
+	if _, err := k.Merge(pub.Key); err != nil {
+		return fmt.Errorf("the keys in %s and %s differ: %w", privDir, pubDir, err)
+	}
 	armored, err := pqkey.Armor(k.Encode())
 	if err != nil {
-		return KeyUpdate{}, err
+		return err
 	}
-	var u KeyUpdate
 	for _, d := range []string{privDir, pubDir} {
 		if err := u.replace(filepath.Join(d, identity.PublicKeyFile), armored); err != nil {
-			return u, err
+			return err
 		}
 	}
-	return u, nil
+	return nil
+}
+
+// waitForLock runs update, which takes an identity lock before it does
+// anything else, again for up to lockWait while another process holds it.
+func waitForLock(update func() error) error {
+	for deadline := time.Now().Add(lockWait); ; time.Sleep(50 * time.Millisecond) {
+		if err := update(); !errors.Is(err, identity.ErrIdentityLocked) || time.Now().After(deadline) {
+			return err
+		}
+	}
+}
+
+// lockKeyFile takes the identity lock (see lockIdentity) if the public key
+// file at path belongs to a local identity, i.e. is in the private or public
+// folder of one. Anybody else's key needs none.
+func lockKeyFile(path string) (unlock func(), err error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return nil, err
+	}
+	privDir := filepath.Join(filepath.Dir(abs), "..", "private")
+	if base := filepath.Base(filepath.Dir(abs)); base != "private" && base != "public" || !fileExists(filepath.Join(privDir, identity.PrivateKeyFile)) {
+		return func() {}, nil
+	}
+	return lockIdentity(privDir)
 }
 
 // ErrNotAPublicKey is returned when a file given as a key holds something
@@ -153,6 +193,11 @@ func ApplyRevocation(keyPath, certPath string) (KeyUpdate, *identity.Profile, er
 	if err != nil {
 		return KeyUpdate{}, nil, err
 	}
+	unlock, err := lockKeyFile(files[0])
+	if err != nil {
+		return KeyUpdate{}, nil, err
+	}
+	defer unlock()
 	// Check every file before replacing any.
 	revoked := make([][]byte, len(files))
 	var prof *identity.Profile
