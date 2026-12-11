@@ -262,7 +262,7 @@ Launch the interactive engine by running `./pqpg` in your terminal. The first me
 * **3: OpenPGP engine:** standard OpenPGP v6 with RFC 9980 post-quantum keys (see *OpenPGP engine* below).
 * **4: Browse suites** of both native engines or build your own, and **5: the cryptographic encyclopedia**.
 
-After each action PQPG waits: Enter goes back to the menu, `r` runs the action again and `q` quits PQPG. With piped input it does not wait. When you generate a Core or OQS identity at a terminal, a mistake (an e-mail address, lifetime or passphrase that does not fit) is asked again; Enter cancels.
+After each action PQPG waits: Enter goes back to the menu and `q` quits PQPG. With piped input it does not wait. When you generate a Core or OQS identity at a terminal, a mistake (an e-mail address, lifetime or passphrase that does not fit) is asked again; Enter cancels.
 
 Menus are built from tables: an option that cannot run here is still listed, marked `[unavailable: reason]` (for example, every operation that unpacks a private key needs a tmpfs directory). An operation has the same number in the Core and OQS menus: 1 generate an identity, 2 list identities, 3 inspect a public key, 4 change your identity's expiry, 5 browse the engine's suites, 6 import a contact, 7 revoke your identity, 8 apply a revocation certificate, 9/10 send/receive, 11/12 personal vault, 13/14 detached signatures, 15/16 stateful signatures, 17/18 steganography, 98 liboqs diagnostics (OQS only).
 

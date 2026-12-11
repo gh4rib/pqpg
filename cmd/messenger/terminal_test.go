@@ -289,7 +289,8 @@ func TestMenuWaitsAtTerminal(t *testing.T) {
 	}
 	typeAfter("Select an option: ", 1, "1")
 	typeAfter("Select an option: ", 2, "2") // list identities
-	typeAfter("[q] quit PQPG: ", 1, "r")
+	typeAfter("[q] quit PQPG: ", 1, "")
+	typeAfter("Select an option: ", 3, "2")
 	typeAfter("[q] quit PQPG: ", 2, "q")
 	if err := cmd.Wait(); err != nil {
 		t.Errorf("%v\n%s", err, tm.output())

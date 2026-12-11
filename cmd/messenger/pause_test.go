@@ -17,7 +17,7 @@ func atTerminal(t *testing.T) {
 }
 
 // TestMenuWaits: after an action the menu comes back only when the user
-// says so, and the action can be run again.
+// says so.
 func TestMenuWaits(t *testing.T) {
 	atTerminal(t)
 	n := 0
@@ -27,19 +27,19 @@ func TestMenuWaits(t *testing.T) {
 		{key: "3", label: "Sub", ownLoop: true, run: func(*bufio.Reader) { fmt.Println("SUB") }},
 	}}}}
 	out := runFlow(t, func(r *bufio.Reader) { runMenu(r, m) }, lines(
-		"1", "what", "r", "", // run, unknown answer, again, menu
+		"1", "what", "r", "", // run, two unknown answers, menu
 		"", // no option: only the menu again
 		"2", "r", "",
 		"42", "",
 		"3", // does not wait
 		"99"))
-	if n != 2 {
-		t.Errorf("ran %d times, want 2", n)
+	if n != 1 {
+		t.Errorf("ran %d times, want 1", n)
 	}
 	if got := strings.Count(out, " TITLE"); got != 6 {
 		t.Errorf("menu shown %d times, want 6:\n%s", got, out)
 	}
-	i, j := strings.Index(out, "RESULT 1"), strings.Index(out, "[Enter] back to the menu   [r]")
+	i, j := strings.Index(out, "RESULT 1"), strings.Index(out, "[Enter] back to the menu")
 	if i < 0 || j < i || strings.Contains(out[i:j], " TITLE") {
 		t.Errorf("the menu hid the result:\n%s", out)
 	}

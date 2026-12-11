@@ -110,13 +110,11 @@ func runMenu(reader *bufio.Reader, m menu) {
 			continue
 		}
 		it, found := m.find(key)
-		for {
-			dispatch(os.Stdout, reader, m, key)
-			runs := found && m.reason(it) == ""
-			if runs && it.ownLoop || !afterAction(reader, runs) {
-				break
-			}
+		dispatch(os.Stdout, reader, m, key)
+		if found && it.ownLoop && m.reason(it) == "" {
+			continue
 		}
+		afterAction(reader)
 	}
 }
 
@@ -129,25 +127,18 @@ var interactive = func() bool {
 	return term.IsTerminal(int(os.Stdin.Fd())) // #nosec G115 -- a file descriptor fits in an int
 }
 
-// afterAction waits until the user has read the result and reports whether
-// to run the action again, which is offered if canRepeat. With piped input
-// it does not wait, so scripts see no change.
-func afterAction(reader *bufio.Reader, canRepeat bool) (again bool) {
+// afterAction waits until the user has read the result. With piped input it
+// does not wait, so scripts see no change.
+func afterAction(reader *bufio.Reader) {
 	if !interactive() {
-		return false
-	}
-	prompt := "\n[Enter] back to the menu   [q] quit PQPG: "
-	if canRepeat {
-		prompt = "\n[Enter] back to the menu   [r] run it again   [q] quit PQPG: "
+		return
 	}
 	for {
-		fmt.Print(prompt)
-		switch in := strings.ToLower(readInput(reader)); {
-		case in == "":
-			return false
-		case in == "r" && canRepeat:
-			return true
-		case in == "q":
+		fmt.Print("\n[Enter] back to the menu   [q] quit PQPG: ")
+		switch strings.ToLower(readInput(reader)) {
+		case "":
+			return
+		case "q":
 			panic(errQuit{})
 		}
 	}
