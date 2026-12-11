@@ -40,8 +40,8 @@ type command struct {
 // ML-DSA-87+Ed25519, AES-256-GCM, SHA3-512.
 const defaultSuite = 2
 
-// version is the release; keep it equal to the git tag (v2.1.0).
-const version = "2.1.0"
+// version is the release; keep it equal to the git tag (v2.1.1).
+const version = "2.1.1"
 
 var commands = []command{
 	{"gen-key", "--name NAME --email EMAIL [--comment C] [--suite ID] [--lifetime 3y] [--dir DIR]", "generate an identity in DIR/keys_<name>", cmdGenKey},
