@@ -70,7 +70,7 @@ func TestCLI(t *testing.T) {
 			t.Fatalf("help: status %d\n%s", s, out)
 		}
 		for _, v := range []string{"version", "--version"} {
-			if s, out, _ := pqpg(t, "", v); s != 0 || out != "pqpg 2.1.1\n" {
+			if s, out, _ := pqpg(t, "", v); s != 0 || out != "pqpg 2.2.0\n" {
 				t.Fatalf("%s: status %d, %q", v, s, out)
 			}
 		}
