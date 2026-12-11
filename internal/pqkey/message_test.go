@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/gh4rib/pqpg/internal/crypto"
+	"github.com/klauspost/compress/zstd"
 )
 
 // party is a test identity with its KEM private key.
@@ -450,7 +451,7 @@ func testChunkOrder(t *testing.T, aeadName string) {
 
 // innerPackets decrypts msg as to and returns the packets inside the
 // encrypted data, as a recipient can.
-func innerPackets(t *testing.T, msg []byte, to party) []byte {
+func innerPackets(t testing.TB, msg []byte, to party) []byte {
 	t.Helper()
 	br, err := openInput(bytes.NewReader(msg))
 	if err != nil {
@@ -489,7 +490,7 @@ func innerPackets(t *testing.T, msg []byte, to party) []byte {
 
 // reencrypt encrypts inner packets to to under a new session key, as
 // anyone holding to's public key can.
-func reencrypt(t *testing.T, inner []byte, to party) []byte {
+func reencrypt(t testing.TB, inner []byte, to party) []byte {
 	t.Helper()
 	key := randomBytes(t, SessionKeySize)
 	pk, err := NewPKESK(to.key.Subkey, key)
@@ -615,5 +616,54 @@ func TestDecryptRefusesUnacceptedAEAD(t *testing.T) {
 	w.Close()
 	if err := OpenVault(bytes.NewReader(v.Bytes()), io.Discard, owner, alice.secret, []crypto.AEADAlgo{aeadID(t, "AES-256-GCM")}, 0); err == nil {
 		t.Fatal("vault with an AEAD the key does not accept opened")
+	}
+}
+
+// nested wraps the literal data packet of a message's inner packets in
+// layers of compression. The signature covers the content only, so it
+// stays valid.
+func nested(t testing.TB, inner []byte, layers int) []byte {
+	t.Helper()
+	split := func(b []byte) (body, rest []byte) {
+		br := bufio.NewReader(bytes.NewReader(b))
+		_, r, err := readHeader(br)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.ReadAll(r); err != nil {
+			t.Fatal(err)
+		}
+		rest, err = io.ReadAll(br)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b[:len(b)-len(rest)], rest
+	}
+	onePass, rest := split(inner)
+	lit, sig := split(rest)
+	zw, err := zstd.NewWriter(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range layers {
+		lit = appendPacket(nil, tagCompressed, zw.EncodeAll(lit, []byte{byte(compID(t, "Zstd"))}))
+	}
+	return append(append(bytes.Clone(onePass), lit...), sig...)
+}
+
+// TestNestedCompression: one layer of compression opens, more are refused.
+// Each would cost memory before the signature is checked.
+func TestNestedCompression(t *testing.T) {
+	alice := newParty(t, "ML-DSA-65", "ML-KEM-768")
+	inner := innerPackets(t, encryptTo(t, alice, []byte("hello"), "AES-256-GCM", "None", false, alice), alice)
+	for _, layers := range []int{0, 1, 2, 3, 500} {
+		out, _, err := decryptAs(alice, []party{alice}, reencrypt(t, nested(t, inner, layers), alice))
+		if layers <= 1 {
+			if err != nil || string(out) != "hello" {
+				t.Errorf("%d layers: %q, %v", layers, out, err)
+			}
+		} else if err == nil || !strings.Contains(err.Error(), "compressed data inside compressed data") {
+			t.Errorf("%d layers: %v", layers, err)
+		}
 	}
 }

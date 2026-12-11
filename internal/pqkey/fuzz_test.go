@@ -124,6 +124,9 @@ func FuzzDecrypt(f *testing.F) {
 		f.Fatal(err)
 	}
 	seeds := [][]byte{plain.Bytes(), armored.Bytes(), zst.Bytes(), vault.Bytes()}
+	inner := innerPackets(f, plain.Bytes(), alice)
+	seeds = append(seeds, reencrypt(f, nested(f, inner, 1), alice))
+	f.Add(reencrypt(f, nested(f, inner, 3), alice))
 	for _, s := range seeds {
 		f.Add(s)
 		f.Add(s[:len(s)/2])

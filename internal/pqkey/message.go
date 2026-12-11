@@ -345,8 +345,10 @@ func (l *limitWriter) Write(p []byte) (int, error) {
 }
 
 // readLiteral reads the literal data (compressed or not) from r and writes
-// its content to w, at most limit octets.
-func readLiteral(r *bufio.Reader, w io.Writer, limit int64) error {
+// its content to w, at most limit octets. Data may be compressed once only
+// (compressed): each layer holds a decompressor in memory, and this runs
+// before the signature is checked.
+func readLiteral(r *bufio.Reader, w io.Writer, limit int64, compressed bool) error {
 	tag, body, err := readHeader(r)
 	if err != nil {
 		if errors.Is(err, ErrDecrypt) {
@@ -355,6 +357,9 @@ func readLiteral(r *bufio.Reader, w io.Writer, limit int64) error {
 		return malformed("missing literal data")
 	}
 	if tag == tagCompressed {
+		if !compressed {
+			return malformed("compressed data inside compressed data")
+		}
 		var id [1]byte
 		if _, err := io.ReadFull(body, id[:]); err != nil {
 			return malformed("truncated compressed data")
@@ -383,7 +388,7 @@ func readLiteral(r *bufio.Reader, w io.Writer, limit int64) error {
 			return malformed("compressed data packet with %s", name)
 		}
 		inner := bufio.NewReader(dr)
-		if err := readLiteral(inner, w, limit); err != nil {
+		if err := readLiteral(inner, w, limit, false); err != nil {
 			return err
 		}
 		if _, _, err := readHeader(inner); err != io.EOF {
@@ -517,7 +522,7 @@ func Decrypt(r io.Reader, w io.Writer, p DecryptParams) (*MessageInfo, error) {
 	}
 	h := sha3.New512()
 	h.Write(ops.salt) // #nosec G104 -- hash.Hash.Write never returns an error
-	if err := readLiteral(inner, io.MultiWriter(w, h), maxSize(p.MaxSize)); err != nil {
+	if err := readLiteral(inner, io.MultiWriter(w, h), maxSize(p.MaxSize), true); err != nil {
 		return nil, err
 	}
 	tag, raw, err = readSmallPacket(inner)
@@ -703,7 +708,7 @@ func OpenVault(r io.Reader, w io.Writer, owner Fingerprint, secret []byte, aeads
 	}
 	defer er.Close()
 	inner := bufio.NewReaderSize(er, 64<<10)
-	if err := readLiteral(inner, w, maxSize(limit)); err != nil {
+	if err := readLiteral(inner, w, maxSize(limit), true); err != nil {
 		return err
 	}
 	if err := endOfPackets(inner); err != nil {
