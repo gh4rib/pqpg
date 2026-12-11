@@ -275,3 +275,27 @@ func TestParseDocumentSignatureRefusesKeySignatures(t *testing.T) {
 		}
 	}
 }
+
+// TestMessageSignatureIsNotDetached: a recipient who takes the signature
+// out of a message cannot pass it off as a detached signature.
+func TestMessageSignatureIsNotDetached(t *testing.T) {
+	k, sign := build(t, "ML-DSA-65", "ML-KEM-768")
+	d, err := newDocumentSigner(k.Primary, t0.Add(time.Hour), []Fingerprint{k.Primary.Fingerprint()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.Write(testDocument)
+	sig, err := d.Sign(sign)
+	if err != nil {
+		t.Fatal(err)
+	}
+	armored, err := ArmorDocumentSignature(sig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range [][]byte{armored, EncodeDocumentSignature(sig)} {
+		if _, err := ParseDocumentSignature(b); !errors.Is(err, ErrMessageSignature) {
+			t.Errorf("a message's signature parsed as a detached one: %v", err)
+		}
+	}
+}

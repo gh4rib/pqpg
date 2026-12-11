@@ -28,6 +28,11 @@ const MaxClockSkew = 10 * time.Minute
 // verify over the data.
 var ErrBadDocumentSignature = errors.New("bad signature: the file or the signature was changed, or another key made it")
 
+// ErrMessageSignature is returned for a signature that names intended
+// recipients: it was taken from an encrypted message, and its signer made
+// it for those recipients, not as a detached signature to show to others.
+var ErrMessageSignature = errors.New("this signature belongs to an encrypted message; it is not a detached signature")
+
 // DocumentSigner hashes a document into a new document signature by the
 // primary key (RFC 9580 section 5.2.4): SHA3-512 over a random 32-octet
 // salt, the document, and the signature's trailer, which covers its
@@ -131,6 +136,9 @@ func ParseDocumentSignature(data []byte) (*Signature, error) {
 	}
 	if sig.hasFlags || sig.Lifetime != 0 || sig.hasReason || sig.PrefAEAD != nil || sig.PrefHash != nil || sig.PrefCompress != nil {
 		return nil, malformed("document signature carries key subpackets")
+	}
+	if len(sig.Recipients) > 0 {
+		return nil, ErrMessageSignature
 	}
 	return sig, nil
 }
