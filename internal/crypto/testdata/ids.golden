@@ -264,3 +264,10 @@ pubkey 230 Hybrid-Oqs-mqom3_cat5_gf16_fast_ct+Ed448
 pubkey 231 Hybrid-Oqs-mqom3_cat5_gf16_fast_ot+Ed448
 pubkey 232 Hybrid-Oqs-mqom3_cat5_gf16_short_ct+Ed448
 pubkey 233 Hybrid-Oqs-mqom3_cat5_gf16_short_ot+Ed448
+pubkey 234 Hybrid-ML-KEM-768+ECDH-P-256
+pubkey 235 Hybrid-ML-KEM-1024+ECDH-P-384
+pubkey 236 Hybrid-ML-DSA-44+ECDSA-P-256
+pubkey 237 Hybrid-ML-DSA-65+ECDSA-P-256
+pubkey 238 Hybrid-ML-DSA-65+ECDSA-P-384
+pubkey 239 Hybrid-ML-DSA-87+ECDSA-P-384
+pubkey 240 Hybrid-ML-DSA-87+ECDSA-P-521

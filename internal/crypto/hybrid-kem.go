@@ -1,11 +1,8 @@
 package crypto
 
 import (
-	"crypto/rand"
 	"errors"
 
-	"github.com/cloudflare/circl/dh/x25519"
-	"github.com/cloudflare/circl/dh/x448"
 	"golang.org/x/crypto/sha3"
 )
 
@@ -13,16 +10,27 @@ import (
 // is a low-order point, which would make the ECDH shared secret all zeros.
 var errLowOrderPoint = errors.New("hybrid KEM: X25519/X448 point has low order")
 
+// hybridKEMAdapter combines a post-quantum KEM with a classical
+// Diffie-Hellman half (classical.go). Keys and ciphertexts are the classical
+// part followed by the post-quantum part; the shared secret is
+// SHA3-512(ss_ecc || ss_pq || ciphertext), and message format v4 binds it
+// further with CombineKEM (algorithm ID, ciphertext, public key).
 type hybridKEMAdapter struct {
 	pqKEM    KEM
-	eccCurve string // "X25519" or "X448"
+	eccCurve string // the name after "+", a key of classicalKEMs
+	ecc      classicalKEM
+}
+
+func newHybridKEM(pq KEM, curve string) (*hybridKEMAdapter, bool) {
+	ecc, ok := classicalKEMs[curve]
+	if !ok {
+		return nil, false
+	}
+	return &hybridKEMAdapter{pqKEM: pq, eccCurve: curve, ecc: ecc}, true
 }
 
 func (h *hybridKEMAdapter) getECCLengths() (pubLen, privLen, ctLen int) {
-	if h.eccCurve == "X25519" {
-		return 32, 32, 32
-	}
-	return 56, 56, 56
+	return h.ecc.sizes()
 }
 
 func (h *hybridKEMAdapter) GenerateKeyPair() ([]byte, []byte, error) {
@@ -30,24 +38,10 @@ func (h *hybridKEMAdapter) GenerateKeyPair() ([]byte, []byte, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-
-	var eccPub, eccPriv []byte
-	if h.eccCurve == "X25519" {
-		var secret, public x25519.Key
-		if _, err := rand.Read(secret[:]); err != nil {
-			return nil, nil, err
-		}
-		x25519.KeyGen(&public, &secret)
-		eccPub, eccPriv = public[:], secret[:]
-	} else {
-		var secret, public x448.Key
-		if _, err := rand.Read(secret[:]); err != nil {
-			return nil, nil, err
-		}
-		x448.KeyGen(&public, &secret)
-		eccPub, eccPriv = public[:], secret[:]
+	eccPub, eccPriv, err := h.ecc.generate()
+	if err != nil {
+		return nil, nil, err
 	}
-
 	return append(eccPub, pqPub...), append(eccPriv, pqPriv...), nil
 }
 
@@ -57,99 +51,49 @@ func (h *hybridKEMAdapter) Encapsulate(pubKey []byte) ([]byte, []byte, error) {
 		return nil, nil, errors.New("invalid hybrid public key length")
 	}
 
-	peerEccPub := pubKey[:eccPubLen]
-	peerPqPub := pubKey[eccPubLen:]
-
-	// 1. Encapsulate Post-Quantum
-	pqCT, pqSS, err := h.pqKEM.Encapsulate(peerPqPub)
+	// 1. Post-quantum half
+	pqCT, pqSS, err := h.pqKEM.Encapsulate(pubKey[eccPubLen:])
 	if err != nil {
 		return nil, nil, err
 	}
 
-	// 2. Diffie-Hellman Ephemeral Exchange
-	var eccCT, eccSS []byte
-	if h.eccCurve == "X25519" {
-		var ephemPriv, ephemPub, peerPub, shared x25519.Key
-		if _, err := rand.Read(ephemPriv[:]); err != nil {
-			return nil, nil, err
-		}
-		x25519.KeyGen(&ephemPub, &ephemPriv)
-		copy(peerPub[:], peerEccPub)
-		if !x25519.Shared(&shared, &ephemPriv, &peerPub) {
-			return nil, nil, errLowOrderPoint
-		}
-		eccCT, eccSS = ephemPub[:], shared[:]
-	} else {
-		var ephemPriv, ephemPub, peerPub, shared x448.Key
-		if _, err := rand.Read(ephemPriv[:]); err != nil {
-			return nil, nil, err
-		}
-		x448.KeyGen(&ephemPub, &ephemPriv)
-		copy(peerPub[:], peerEccPub)
-		if !x448.Shared(&shared, &ephemPriv, &peerPub) {
-			return nil, nil, errLowOrderPoint
-		}
-		eccCT, eccSS = ephemPub[:], shared[:]
+	// 2. Ephemeral Diffie-Hellman
+	eccCT, eccSS, err := h.ecc.encapsulate(pubKey[:eccPubLen])
+	if err != nil {
+		return nil, nil, err
 	}
 
 	finalCT := append(eccCT, pqCT...)
-
-	// 3. Cryptographic Combiner: SHA3-512( ECC_SS || PQ_SS || CT )
-	combiner := sha3.New512()
-	combiner.Write(eccSS)
-	combiner.Write(pqSS)
-	combiner.Write(finalCT)
-	finalSS := combiner.Sum(nil)
-
-	return finalCT, finalSS, nil
+	return finalCT, combineHybrid(eccSS, pqSS, finalCT), nil
 }
 
 func (h *hybridKEMAdapter) Decapsulate(ciphertext, privKey []byte) ([]byte, error) {
 	_, eccPrivLen, eccCTLen := h.getECCLengths()
-
 	if len(ciphertext) < eccCTLen || len(privKey) < eccPrivLen {
 		return nil, errors.New("invalid hybrid ciphertext or private key length")
 	}
 
-	eccCT := ciphertext[:eccCTLen]
-	pqCT := ciphertext[eccCTLen:]
-	myEccPriv := privKey[:eccPrivLen]
-	myPqPriv := privKey[eccPrivLen:]
-
-	// 1. Decapsulate Post-Quantum
-	pqSS, err := h.pqKEM.Decapsulate(pqCT, myPqPriv)
+	// 1. Post-quantum half
+	pqSS, err := h.pqKEM.Decapsulate(ciphertext[eccCTLen:], privKey[eccPrivLen:])
 	if err != nil {
 		return nil, err
 	}
 
-	// 2. Diffie-Hellman Resolution
-	var eccSS []byte
-	if h.eccCurve == "X25519" {
-		var myPriv, peerPub, shared x25519.Key
-		copy(myPriv[:], myEccPriv)
-		copy(peerPub[:], eccCT)
-		if !x25519.Shared(&shared, &myPriv, &peerPub) {
-			return nil, errLowOrderPoint
-		}
-		eccSS = shared[:]
-	} else {
-		var myPriv, peerPub, shared x448.Key
-		copy(myPriv[:], myEccPriv)
-		copy(peerPub[:], eccCT)
-		if !x448.Shared(&shared, &myPriv, &peerPub) {
-			return nil, errLowOrderPoint
-		}
-		eccSS = shared[:]
+	// 2. Diffie-Hellman
+	eccSS, err := h.ecc.decapsulate(privKey[:eccPrivLen], ciphertext[:eccCTLen])
+	if err != nil {
+		return nil, err
 	}
+	return combineHybrid(eccSS, pqSS, ciphertext), nil
+}
 
-	// 3. Cryptographic Combiner
+// combineHybrid is SHA3-512(ss_ecc || ss_pq || ct).
+func combineHybrid(eccSS, pqSS, ct []byte) []byte {
 	combiner := sha3.New512()
 	combiner.Write(eccSS)
 	combiner.Write(pqSS)
-	combiner.Write(ciphertext)
-	finalSS := combiner.Sum(nil)
-
-	return finalSS, nil
+	combiner.Write(ct)
+	return combiner.Sum(nil)
 }
 
 func (h *hybridKEMAdapter) Name() string {

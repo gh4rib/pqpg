@@ -111,11 +111,25 @@ func pubKeyNote(p crypto.PubKeyInfo) string {
 	} else if f, _ := familyOf(p.Name, signatureFamilies); f.match != "slh" && !hasClassicalHalf(p.Name) {
 		note += ", no classical algorithm as a second line of defence"
 	}
+	if c := nistCurve(p.Name); c != "" {
+		note += ", classical half NIST " + c
+	}
 	return note
 }
 
 func hasClassicalHalf(name string) bool {
-	return name == "X-Wing" || strings.Contains(name, "25519") || strings.Contains(name, "X448") || strings.Contains(name, "Ed448")
+	return name == "X-Wing" || strings.Contains(name, "25519") || strings.Contains(name, "X448") || strings.Contains(name, "Ed448") || nistCurve(name) != ""
+}
+
+// nistCurve returns "P-256", "P-384" or "P-521" for a hybrid with a NIST
+// P-curve half, else "".
+func nistCurve(name string) string {
+	for _, half := range []string{"+ECDH-", "+ECDSA-"} {
+		if i := strings.LastIndex(name, half); i >= 0 {
+			return name[i+len(half):]
+		}
+	}
+	return ""
 }
 
 // bestOf returns the index of the suggested algorithm of a list: one of

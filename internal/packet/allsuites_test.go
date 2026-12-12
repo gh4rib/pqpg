@@ -244,3 +244,21 @@ func TestRecommendedSuites(t *testing.T) {
 		}
 	})
 }
+
+// TestPCurveSuites: custom suites with the NIST P-curve hybrids (added
+// 2026-12-12 for the suite builder) work end to end: messages both ways, a
+// vault and detached signatures, with tamper checks.
+func TestPCurveSuites(t *testing.T) {
+	alice, alicePub := loadTestIdentity(t, "alice")
+	for _, s := range [][4]string{
+		{"Hybrid-ML-KEM-768+ECDH-P-256", "Hybrid-ML-DSA-65+ECDSA-P-256", "AES-256-GCM", "SHA3-512"},
+		{"Hybrid-ML-KEM-1024+ECDH-P-384", "Hybrid-ML-DSA-87+ECDSA-P-521", "ChaCha20-Poly1305", "SHA-512"},
+	} {
+		t.Run(s[0]+"_"+s[1], func(t *testing.T) {
+			if _, err := crypto.CustomSuite(s[0], s[1], s[2], s[3]); err != nil {
+				t.Fatal(err)
+			}
+			checkSuite(t, s, false, alice, alicePub)
+		})
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/cloudflare/circl/sign"
+	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
 	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
 	"github.com/cloudflare/circl/sign/mldsa/mldsa87"
 	"github.com/cloudflare/circl/sign/slhdsa"
@@ -56,7 +57,9 @@ func (a *genericDSAAdapter) Verify(pubKeyBytes, message, signature []byte) bool 
 
 func GetDSA(name string) (DSA, error) {
 	switch name {
-	// NIST FIPS 204 Standard
+	// NIST FIPS 204 Standard (ML-DSA-44 only inside a hybrid: no ID of its own)
+	case "ML-DSA-44":
+		return &genericDSAAdapter{name: name, scheme: mldsa44.Scheme()}, nil
 	case "ML-DSA-65":
 		return &genericDSAAdapter{name: name, scheme: mldsa65.Scheme()}, nil
 	case "ML-DSA-87":

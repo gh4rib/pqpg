@@ -211,3 +211,36 @@ func TestRecommendedScreen(t *testing.T) {
 		t.Errorf("built suite %d", got.ID)
 	}
 }
+
+// TestBuilderPCurves: the NIST P-curve hybrids are offered in the Core
+// engine, under ML-KEM and ML-DSA, with their curve named.
+func TestBuilderPCurves(t *testing.T) {
+	want := map[string]string{
+		"Hybrid-ML-KEM-768+ECDH-P-256": "P-256", "Hybrid-ML-KEM-1024+ECDH-P-384": "P-384",
+		"Hybrid-ML-DSA-44+ECDSA-P-256": "P-256", "Hybrid-ML-DSA-65+ECDSA-P-256": "P-256", "Hybrid-ML-DSA-65+ECDSA-P-384": "P-384",
+		"Hybrid-ML-DSA-87+ECDSA-P-384": "P-384", "Hybrid-ML-DSA-87+ECDSA-P-521": "P-521",
+	}
+	found := 0
+	for kind, families := range map[crypto.Kind][]algoFamily{crypto.KindKEM: kemFamilies, crypto.KindSignature: signatureFamilies} {
+		for _, p := range engineAlgorithms(kind, crypto.EngineCore) {
+			curve, ok := want[p.Name]
+			if !ok {
+				if nistCurve(p.Name) != "" {
+					t.Errorf("%s: unexpected curve", p.Name)
+				}
+				continue
+			}
+			found++
+			if f, _ := familyOf(p.Name, families); f.match != "ml-kem" && f.match != "ml-dsa" {
+				t.Errorf("%s in family %q", p.Name, f.label)
+			}
+			note := pubKeyNote(p)
+			if !strings.Contains(note, "classical half NIST "+curve) || strings.Contains(note, "no classical") {
+				t.Errorf("%s: note %q", p.Name, note)
+			}
+		}
+	}
+	if found != len(want) {
+		t.Errorf("found %d of %d", found, len(want))
+	}
+}

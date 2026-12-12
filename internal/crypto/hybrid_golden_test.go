@@ -22,20 +22,36 @@ type hybridVector struct {
 	Sig  string `json:"sig,omitempty"`
 }
 
-var (
-	hybridGoldenKEMs = []string{"Hybrid-ML-KEM-768+X25519", "Hybrid-ML-KEM-1024+X448"}
-	hybridGoldenDSAs = []string{"Hybrid-ML-DSA-65+Ed25519", "Hybrid-ML-DSA-87+Ed448"}
-)
+// hybridGolden is one file of stored vectors and the algorithms in it.
+type hybridGolden struct {
+	file       string
+	kems, dsas []string
+}
 
-const hybridGoldenFile = "testdata/hybrid-vectors.golden.json"
+var hybridGoldens = []hybridGolden{
+	{"testdata/hybrid-vectors.golden.json",
+		[]string{"Hybrid-ML-KEM-768+X25519", "Hybrid-ML-KEM-1024+X448"},
+		[]string{"Hybrid-ML-DSA-65+Ed25519", "Hybrid-ML-DSA-87+Ed448"}},
+	// The NIST P-curve hybrids (2026-12-12). Their ECDH secrets and ECDSA
+	// halves were checked once with Python cryptography 51.
+	{"testdata/pcurve-vectors.golden.json",
+		[]string{"Hybrid-ML-KEM-768+ECDH-P-256", "Hybrid-ML-KEM-1024+ECDH-P-384"},
+		[]string{"Hybrid-ML-DSA-44+ECDSA-P-256", "Hybrid-ML-DSA-65+ECDSA-P-256", "Hybrid-ML-DSA-65+ECDSA-P-384", "Hybrid-ML-DSA-87+ECDSA-P-384", "Hybrid-ML-DSA-87+ECDSA-P-521"}},
+}
 
 // TestHybridGolden: the stored vectors still decapsulate to the same shared
-// secret and still verify. PQPG_WRITE_HYBRID_GOLDEN=1 writes new vectors
-// (only ever when the file does not exist yet).
+// secret and still verify. PQPG_WRITE_HYBRID_GOLDEN=1 writes the files that
+// do not exist yet; an existing file is never rewritten.
 func TestHybridGolden(t *testing.T) {
-	path := filepath.FromSlash(hybridGoldenFile)
-	if os.Getenv("PQPG_WRITE_HYBRID_GOLDEN") == "1" {
-		writeHybridGolden(t, path)
+	for _, g := range hybridGoldens {
+		t.Run(filepath.Base(g.file), func(t *testing.T) { checkHybridGolden(t, g) })
+	}
+}
+
+func checkHybridGolden(t *testing.T, g hybridGolden) {
+	path := filepath.FromSlash(g.file)
+	if _, err := os.Stat(path); err != nil && os.Getenv("PQPG_WRITE_HYBRID_GOLDEN") == "1" {
+		writeHybridGolden(t, path, g)
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -45,7 +61,7 @@ func TestHybridGolden(t *testing.T) {
 	if err := json.Unmarshal(data, &vs); err != nil {
 		t.Fatal(err)
 	}
-	if len(vs) != len(hybridGoldenKEMs)+len(hybridGoldenDSAs) {
+	if len(vs) != len(g.kems)+len(g.dsas) {
 		t.Fatalf("%d vectors", len(vs))
 	}
 	r := NewRegistry()
@@ -93,13 +109,13 @@ func unhex(t *testing.T, s string) []byte {
 	return b
 }
 
-func writeHybridGolden(t *testing.T, path string) {
+func writeHybridGolden(t *testing.T, path string, g hybridGolden) {
 	if _, err := os.Stat(path); err == nil {
 		t.Fatalf("%s exists; it is never rewritten", path)
 	}
 	r := NewRegistry()
 	var vs []hybridVector
-	for _, name := range hybridGoldenKEMs {
+	for _, name := range g.kems {
 		kem, err := r.GetKEM(name)
 		if err != nil {
 			t.Fatal(err)
@@ -114,7 +130,7 @@ func writeHybridGolden(t *testing.T, path string) {
 		}
 		vs = append(vs, hybridVector{Name: name, Pub: hex.EncodeToString(pub), Priv: hex.EncodeToString(priv), CT: hex.EncodeToString(ct), SS: hex.EncodeToString(ss)})
 	}
-	for _, name := range hybridGoldenDSAs {
+	for _, name := range g.dsas {
 		dsa, err := r.GetDSA(name)
 		if err != nil {
 			t.Fatal(err)

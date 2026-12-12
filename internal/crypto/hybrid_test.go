@@ -53,7 +53,7 @@ func TestHybridKEMRejectsLowOrderPoints(t *testing.T) {
 }
 
 func TestHybridDSADomainSeparation(t *testing.T) {
-	for _, name := range []string{"Hybrid-ML-DSA-65+Ed25519", "Hybrid-ML-DSA-87+Ed448"} {
+	for _, name := range append([]string{"Hybrid-ML-DSA-65+Ed25519", "Hybrid-ML-DSA-87+Ed448"}, pCurveDSAs...) {
 		t.Run(name, func(t *testing.T) {
 			skipWithoutOQS(t, name)
 			dsa, err := NewRegistry().GetDSA(name)

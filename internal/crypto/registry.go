@@ -53,7 +53,7 @@ func (r *Registry) GetKEM(name string) (KEM, error) {
 		if len(parts) == 2 {
 			pqName := parts[0]
 			curve := parts[1]
-			if curve != "X25519" && curve != "X448" {
+			if _, ok := classicalKEMs[curve]; !ok {
 				return nil, fmt.Errorf("hybrid KEM %s: unsupported curve %q", name, curve)
 			}
 
@@ -61,7 +61,8 @@ func (r *Registry) GetKEM(name string) (KEM, error) {
 			if err != nil {
 				return nil, err
 			}
-			return &hybridKEMAdapter{pqKEM: pqKEM, eccCurve: curve}, nil
+			h, _ := newHybridKEM(pqKEM, curve)
+			return h, nil
 		}
 	}
 
@@ -93,7 +94,7 @@ func (r *Registry) GetDSA(name string) (DSA, error) {
 		if len(parts) == 2 {
 			pqName := parts[0]
 			curve := parts[1]
-			if curve != "Ed25519" && curve != "Ed448" {
+			if _, ok := classicalSigners[curve]; !ok {
 				return nil, fmt.Errorf("hybrid signature %s: unsupported curve %q", name, curve)
 			}
 
@@ -101,7 +102,8 @@ func (r *Registry) GetDSA(name string) (DSA, error) {
 			if err != nil {
 				return nil, err
 			}
-			return &hybridDSAAdapter{pqDSA: pqDSA, eccCurve: curve}, nil
+			h, _ := newHybridDSA(pqDSA, curve)
+			return h, nil
 		}
 	}
 

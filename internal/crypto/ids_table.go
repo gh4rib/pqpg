@@ -246,4 +246,15 @@ var pubKeyAlgos = []PubKeyInfo{
 	{ID: 231, Name: "Hybrid-Oqs-mqom3_cat5_gf16_fast_ot+Ed448", Kind: KindSignature, Library: LibOQS, Category: 5, Standard: StdCandidate, Reference: "MQOM v3, NIST additional signatures round 3 + Ed448", Status: Active},
 	{ID: 232, Name: "Hybrid-Oqs-mqom3_cat5_gf16_short_ct+Ed448", Kind: KindSignature, Library: LibOQS, Category: 5, Standard: StdCandidate, Reference: "MQOM v3, NIST additional signatures round 3 + Ed448", Status: Active},
 	{ID: 233, Name: "Hybrid-Oqs-mqom3_cat5_gf16_short_ot+Ed448", Kind: KindSignature, Library: LibOQS, Category: 5, Standard: StdCandidate, Reference: "MQOM v3, NIST additional signatures round 3 + Ed448", Status: Active},
+	// Added 2026-12-12 (owner's request) for custom suites only: hybrids with
+	// a NIST P-curve half from Go's standard library (crypto/ecdh, crypto/ecdsa),
+	// the pairings of the IETF composite drafts. ECDSA hashes with SHA-256,
+	// SHA-384 and SHA-512 for P-256, P-384 and P-521.
+	{ID: 234, Name: "Hybrid-ML-KEM-768+ECDH-P-256", Kind: KindKEM, Library: LibCIRCL, Category: 3, Standard: StdStandard, Reference: "FIPS 203 + ECDH P-256 (SP 800-56A)", Status: Active},
+	{ID: 235, Name: "Hybrid-ML-KEM-1024+ECDH-P-384", Kind: KindKEM, Library: LibCIRCL, Category: 5, Standard: StdStandard, Reference: "FIPS 203 + ECDH P-384 (SP 800-56A)", Status: Active},
+	{ID: 236, Name: "Hybrid-ML-DSA-44+ECDSA-P-256", Kind: KindSignature, Library: LibCIRCL, Category: 2, Standard: StdStandard, Reference: "FIPS 204 + ECDSA P-256 with SHA-256 (FIPS 186-5)", Status: Active},
+	{ID: 237, Name: "Hybrid-ML-DSA-65+ECDSA-P-256", Kind: KindSignature, Library: LibCIRCL, Category: 3, Standard: StdStandard, Reference: "FIPS 204 + ECDSA P-256 with SHA-256 (FIPS 186-5)", Status: Active},
+	{ID: 238, Name: "Hybrid-ML-DSA-65+ECDSA-P-384", Kind: KindSignature, Library: LibCIRCL, Category: 3, Standard: StdStandard, Reference: "FIPS 204 + ECDSA P-384 with SHA-384 (FIPS 186-5)", Status: Active},
+	{ID: 239, Name: "Hybrid-ML-DSA-87+ECDSA-P-384", Kind: KindSignature, Library: LibCIRCL, Category: 5, Standard: StdStandard, Reference: "FIPS 204 + ECDSA P-384 with SHA-384 (FIPS 186-5)", Status: Active},
+	{ID: 240, Name: "Hybrid-ML-DSA-87+ECDSA-P-521", Kind: KindSignature, Library: LibCIRCL, Category: 5, Standard: StdStandard, Reference: "FIPS 204 + ECDSA P-521 with SHA-512 (FIPS 186-5)", Status: Active},
 }

@@ -1,23 +1,28 @@
 package crypto
 
 import (
-	"crypto/rand"
 	"errors"
-
-	"github.com/cloudflare/circl/sign/ed25519"
-	"github.com/cloudflare/circl/sign/ed448"
 )
 
+// hybridDSAAdapter combines a post-quantum signature scheme with a classical
+// one (classical.go). Keys and signatures are the classical part followed by
+// the post-quantum part, and both halves sign boundMessage.
 type hybridDSAAdapter struct {
 	pqDSA    DSA
-	eccCurve string // "Ed25519" or "Ed448"
+	eccCurve string // the name after "+", a key of classicalSigners
+	ecc      classicalSigner
+}
+
+func newHybridDSA(pq DSA, curve string) (*hybridDSAAdapter, bool) {
+	ecc, ok := classicalSigners[curve]
+	if !ok {
+		return nil, false
+	}
+	return &hybridDSAAdapter{pqDSA: pq, eccCurve: curve, ecc: ecc}, true
 }
 
 func (h *hybridDSAAdapter) getECCLengths() (pubLen, privLen, sigLen int) {
-	if h.eccCurve == "Ed25519" {
-		return ed25519.PublicKeySize, ed25519.PrivateKeySize, ed25519.SignatureSize
-	}
-	return ed448.PublicKeySize, ed448.PrivateKeySize, ed448.SignatureSize
+	return h.ecc.sizes()
 }
 
 func (h *hybridDSAAdapter) GenerateKeyPair() ([]byte, []byte, error) {
@@ -25,21 +30,13 @@ func (h *hybridDSAAdapter) GenerateKeyPair() ([]byte, []byte, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-
-	var eccPub, eccPriv []byte
-	if h.eccCurve == "Ed25519" {
-		eccPub, eccPriv, err = ed25519.GenerateKey(rand.Reader)
-	} else {
-		eccPub, eccPriv, err = ed448.GenerateKey(rand.Reader)
-	}
+	eccPub, eccPriv, err := h.ecc.generate()
 	if err != nil {
 		return nil, nil, err
 	}
 
 	// Combiner Layout: [ECC Key] || [PQ Key]
-	pub := append(eccPub, pqPub...)
-	priv := append(eccPriv, pqPriv...)
-	return pub, priv, nil
+	return append(eccPub, pqPub...), append(eccPriv, pqPriv...), nil
 }
 
 // domainHybridSignature starts the message both halves of a hybrid signature
@@ -80,50 +77,26 @@ func (h *hybridDSAAdapter) sign(privKey, message []byte) ([]byte, error) {
 	if len(privKey) < eccPrivLen {
 		return nil, errors.New("invalid hybrid private key length")
 	}
-
-	eccPriv := privKey[:eccPrivLen]
-	pqPriv := privKey[eccPrivLen:]
-
-	var eccSig []byte
-	if h.eccCurve == "Ed25519" {
-		eccSig = ed25519.Sign(eccPriv, message)
-	} else {
-		// Ed448 takes a context string (RFC 8032); PQPG uses the empty one.
-		eccSig = ed448.Sign(eccPriv, message, "")
-	}
-
-	pqSig, err := h.pqDSA.Sign(pqPriv, message)
+	eccSig, err := h.ecc.sign(privKey[:eccPrivLen], message)
 	if err != nil {
 		return nil, err
 	}
-
+	pqSig, err := h.pqDSA.Sign(privKey[eccPrivLen:], message)
+	if err != nil {
+		return nil, err
+	}
 	return append(eccSig, pqSig...), nil
 }
 
 func (h *hybridDSAAdapter) verify(pubKey, message, signature []byte) bool {
 	eccPubLen, _, eccSigLen := h.getECCLengths()
-
 	if len(pubKey) < eccPubLen || len(signature) < eccSigLen {
 		return false
 	}
-
-	eccPub := pubKey[:eccPubLen]
-	pqPub := pubKey[eccPubLen:]
-	eccSig := signature[:eccSigLen]
-	pqSig := signature[eccSigLen:]
-
-	var classicalValid bool
-	if h.eccCurve == "Ed25519" {
-		classicalValid = ed25519.Verify(eccPub, message, eccSig)
-	} else {
-		classicalValid = ed448.Verify(eccPub, message, eccSig, "")
-	}
-
-	if !classicalValid {
+	if !h.ecc.verify(pubKey[:eccPubLen], message, signature[:eccSigLen]) {
 		return false
 	}
-
-	return h.pqDSA.Verify(pqPub, message, pqSig)
+	return h.pqDSA.Verify(pubKey[eccPubLen:], message, signature[eccSigLen:])
 }
 
 func (h *hybridDSAAdapter) Name() string {
