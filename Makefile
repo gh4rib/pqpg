@@ -6,6 +6,18 @@
 
 GO          ?= go
 BIN         ?= pqpg-linux-amd64
+BIN_ARM64   ?= pqpg-linux-arm64
+ARM64_CC    ?= aarch64-linux-gnu-gcc
+# Cache of the arm64 liboqs build (a dot folder, which Go skips).
+ARM64_DIR   := .build/arm64
+ARM64_OQS   := $(ARM64_DIR)/oqs_static_env
+# liboqs options: without the STFL ones LMS/XMSS signing disappears; McEliece
+# is off by default upstream; the =OFF families are in no suite.
+LIBOQS_OPTS := -DBUILD_SHARED_LIBS=OFF -DOQS_USE_OPENSSL=OFF -DOQS_BUILD_ONLY_LIB=ON \
+  -DOQS_ENABLE_SIG_STFL_LMS=ON -DOQS_ENABLE_SIG_STFL_XMSS=ON \
+  -DOQS_HAZARDOUS_EXPERIMENTAL_ENABLE_SIG_STFL_KEY_SIG_GEN=ON \
+  -DOQS_ENABLE_KEM_CLASSIC_MCELIECE=ON -DOQS_ENABLE_SIG_FAEST=OFF -DOQS_ENABLE_SIG_QRUOV=OFF \
+  -DOQS_ENABLE_SIG_SDITH=OFF -DOQS_ENABLE_SIG_SQISIGN=OFF
 PKGS        := ./cmd/... ./internal/...
 # Our own packages: not the copied liboqs-go bindings in internal/oqs.
 OURS        := $(addsuffix /...,$(addprefix ./internal/,app bigtest crypto identity openpgp-pqc packet phantom pqkey ramdir spool)) ./cmd/...
@@ -41,13 +53,36 @@ endef
 
 .PHONY: help
 help: ## list the targets
-	@awk -F ':.*## ' '/^[a-z-]+:.*## /{printf "  make %-16s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+	@awk -F ':.*## ' '/^[a-z0-9-]+:.*## /{printf "  make %-16s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
 ##### Build
 
 .PHONY: build
 build: ## build the program for linux/amd64
 	CGO_ENABLED=1 GOOS=linux GOARCH=amd64 $(GO) build -trimpath -o $(BIN) ./cmd/messenger
+
+.PHONY: build-arm64
+build-arm64: $(ARM64_OQS)/lib/liboqs.a ## cross-build for linux/arm64 (needs aarch64-linux-gnu-gcc, CMake, Ninja)
+	@set -e; d=$$(mktemp -d); trap 'rm -rf "$$d"' EXIT; trap 'exit 130' INT TERM; \
+	tar -cf - go.mod go.sum cmd internal | tar -C "$$d" -xf -; \
+	mkdir -p "$$d/liboqs"; cp -R $(ARM64_OQS) "$$d/liboqs/oqs_static_env"; \
+	cd "$$d" && CGO_ENABLED=1 GOOS=linux GOARCH=arm64 CC=$(ARM64_CC) \
+	  $(GO) build -trimpath -o $(CURDIR)/$(BIN_ARM64) ./cmd/messenger
+	@echo "wrote $(BIN_ARM64)"
+
+.PHONY: build-all
+build-all: build build-arm64 ## build for linux/amd64 and linux/arm64
+
+# The arm64 liboqs goes to an ignored cache, never to liboqs/oqs_static_env,
+# which holds the committed amd64 archive. Same options as in CLAUDE.md.
+$(ARM64_OQS)/lib/liboqs.a:
+	rm -rf $(ARM64_DIR)
+	cmake -S liboqs -B $(ARM64_DIR)/build -GNinja \
+	  -DCMAKE_TOOLCHAIN_FILE=$(CURDIR)/liboqs/.CMake/toolchain_arm64.cmake \
+	  -DCMAKE_C_COMPILER=$(ARM64_CC) -DCMAKE_BUILD_TYPE=Release \
+	  -DCMAKE_INSTALL_PREFIX=$(CURDIR)/$(ARM64_OQS) \
+	  $(LIBOQS_OPTS)
+	ninja -C $(ARM64_DIR)/build install
 
 .PHONY: build-nooqs
 build-nooqs: ## check that it builds without liboqs (writes no file)
@@ -134,9 +169,10 @@ test-big-cli: ## large files: the command line, files and pipes
 check: lint test-race ## before a commit: lint and the race tests
 
 .PHONY: release-check
-release-check: lint build-nooqs gosec vulncheck test-race test-suites fuzz test-big build ## before a release: everything above
+release-check: lint build-nooqs gosec vulncheck test-race test-suites fuzz test-big build-all ## before a release: everything above (tests run on amd64; arm64 is only built)
 
 .PHONY: clean
-clean: ## remove the built program and the test cache
-	rm -f $(BIN)
+clean: ## remove the built programs, the arm64 liboqs cache and the test cache
+	rm -f $(BIN) $(BIN_ARM64)
+	rm -rf .build
 	$(GO) clean -testcache

@@ -222,7 +222,8 @@ go build -trimpath -o pqpg-linux-amd64 ./cmd/messenger
 # Without liboqs (no OQS engine; no liboqs archive needed)
 CGO_ENABLED=1 go build -trimpath -tags nooqs -o pqpg-linux-nooqs ./cmd/messenger
 
-# ARM64 (needs the arm64 liboqs archive from Phase 1 and a cross compiler)
+# ARM64 by hand (needs the arm64 liboqs archive from Phase 1 and a cross compiler;
+# `make build-arm64` does both without replacing the amd64 archive)
 CGO_ENABLED=1 \
 CC=aarch64-linux-gnu-gcc \
 GOOS=linux \
@@ -242,12 +243,16 @@ install -Dm755 pqpg-linux-amd64 ~/.local/bin/pqpg
 
 ```bash
 make build          # build pqpg-linux-amd64
+make build-arm64    # build pqpg-linux-arm64 (all engines; needs aarch64-linux-gnu-gcc, CMake, Ninja)
+make build-all      # both
 make test           # quick tests
 make check          # gofmt, vet, staticcheck and the race detector
 make fuzz           # fuzz every parser, 15 s each
 make test-suites    # random suites that use every algorithm once
 make test-big       # 1 GiB files through every engine and the command line
 ```
+
+`make build-arm64` builds the arm64 liboqs once into `.build/arm64/` and builds PQPG in a temporary copy of the sources, so the committed amd64 archive in `liboqs/oqs_static_env/` is never replaced and no Phase 1 rebuild is needed. The tests run on amd64; the arm64 binary is built but not tested by the project.
 
 `make test-big` writes to `/var/tmp` and needs about 6 GiB free there: `BIG_TMP=/path` uses another disk, and `BIG_MIB=100` a smaller file.
 

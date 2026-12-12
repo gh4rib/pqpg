@@ -35,6 +35,8 @@ messenger
 
 # PQPG build outputs (README build guide)
 pqpg-linux-*
+# arm64 liboqs cache of `make build-arm64`
+.build/
 plan.md
 # Release notes (kept local)
 RELEASE_NOTES_*.md

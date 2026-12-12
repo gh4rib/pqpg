@@ -30,7 +30,9 @@ internal/openpgp-pqc/ OpenPGP engine (RFC 9580 + RFC 9980) over gopenpgp v3; pos
 internal/oqs/         liboqs CGO bindings: liboqs-go v0.17.0 `oqs` package (keep its version equal to liboqs/)
 internal/aesgcmsiv-noasm/  Pure-stdlib AES-GCM-SIV (RFC 8452); not used for encryption since 2026-12-10, kept as the reference the Tink tests check against
 internal/falcon/      Thin wrapper over github.com/algorand/falcon
-liboqs/               liboqs source tree + oqs_static_env/ (prebuilt static lib + headers)
+liboqs/               liboqs source tree + oqs_static_env/ (prebuilt linux/amd64 static lib + headers)
+Makefile              Builds (amd64, arm64) and every local check; `make` lists the targets
+.build/               Git-ignored cache of `make build-arm64` (the arm64 liboqs)
 ```
 
 **Our code** is everything under `cmd/` and `internal/`.
@@ -39,12 +41,23 @@ liboqs/               liboqs source tree + oqs_static_env/ (prebuilt static lib 
 ## Toolchain
 
 - Go 1.27.4 or newer (the minimum in `go.mod`). CGO is required (`CGO_ENABLED=1`).
-- gcc or clang, CMake and Ninja are needed only to rebuild liboqs.
+- gcc or clang, CMake and Ninja are needed only to rebuild liboqs (and so for `make build-arm64`).
+- For arm64: the cross compiler `aarch64-linux-gnu-gcc` (with the aarch64 glibc headers). The arm64 binary links glibc dynamically, so the target needs a glibc at least as new as the cross toolchain's.
 - The network is filtered. Go and Git traffic goes through a local proxy, so export `HTTPS_PROXY`/`HTTP_PROXY` before `go mod download`, `go get` or `govulncheck`. There is no `vendor/`: dependencies live in the module cache and `go.sum` pins them. Run `go mod download` once, then builds work offline. (Do not reintroduce `go mod vendor` without checking that every cgo dependency's prebuilt archives survive it.)
 
 ## Build
 
 `internal/oqs` links the prebuilt liboqs 0.17.0 archive in `liboqs/oqs_static_env/` (linux/amd64, committed) through `${SRCDIR}/../../liboqs/oqs_static_env` in its `#cgo` directives. Never put absolute paths in `#cgo` directives.
+
+**Platforms (owner's decision, 2026-12-12):** PQPG is built for linux/amd64 and linux/arm64, both with all engines. Only amd64 is tested, on the owner's machine: every check and test in "Test and check" runs on amd64. arm64 is built but not tested: do not run tests or smoke tests for arm64 (no qemu, no `go test -exec`) unless the owner asks, and do not describe arm64 as tested. A change that only builds for arm64 is fine to report as "builds for arm64".
+
+```bash
+make build          # pqpg-linux-amd64 (all engines)
+make build-arm64    # pqpg-linux-arm64 (all engines; cross compiler aarch64-linux-gnu-gcc, CMake, Ninja)
+make build-all      # both
+```
+
+`make build-arm64` never touches `liboqs/oqs_static_env/`: it builds the arm64 liboqs (same options as below) once into `.build/arm64/` (git-ignored, reused afterwards; `make clean` removes it), then builds PQPG in a temporary copy of `go.mod`, `go.sum`, `cmd/` and `internal/` whose `liboqs/oqs_static_env` is the arm64 one. `ARM64_CC=...` picks another cross compiler. After updating liboqs, run `make clean` so the arm64 cache is rebuilt. The equivalent commands by hand:
 
 ```bash
 # Full build (amd64, all engines)
@@ -62,11 +75,11 @@ cmake -S liboqs -B liboqs/build -GNinja -DCMAKE_INSTALL_PREFIX=$PWD/liboqs/oqs_s
   && ninja -C liboqs/build install
 ```
 
-An arm64 liboqs build (`-DCMAKE_TOOLCHAIN_FILE=liboqs/.CMake/toolchain_arm64.cmake`) overwrites the committed amd64 archive. Never commit it.
+Running that cmake by hand with `-DCMAKE_TOOLCHAIN_FILE=liboqs/.CMake/toolchain_arm64.cmake` overwrites the committed amd64 archive: use `make build-arm64` instead, and never commit an arm64 archive. If it happened, `git checkout -- liboqs/oqs_static_env` restores amd64.
 
 ## Test and check
 
-`make` lists the local checks (`make check`: lint and the short race tests; `make release-check`: everything). Run these after every change, and before saying a task is done:
+Everything here runs on linux/amd64 only (see "Platforms"). `make` lists the local checks (`make check`: lint and the short race tests; `make release-check`: everything, including `make build-all`, so a release also checks that arm64 still builds). Run these after every change, and before saying a task is done:
 
 ```bash
 go vet ./cmd/... ./internal/app/... ./internal/crypto/... ./internal/identity/... ./internal/packet/... ./internal/phantom/... ./internal/spool/... ./internal/openpgp-pqc/...
@@ -158,3 +171,4 @@ Dependencies are tested upstream. After a dependency bump, also run its own test
 35. Done 2026-12-11: the rest of the inspection. (a) Folders are streamed into the message or vault as a tar.gz (`app.openInput`) without the local user and group names, and nothing unencrypted is written to disk. (b) `identity.ChangePassphrase` changes a Core/OQS identity's passphrase (canaries first, key file last, so an interrupted run can be repeated); CLI `change-passphrase`, menu option 19; OpenPGP keys are not covered. (c) Older code returns errors instead of ignoring them or panicking (`xaes256gcm.go`, `falcon`, the constants `crypto.AES256GCM` and `crypto.SHA3_512`), and wording claims no more than the code does. (d) Tests for the failure paths (`failure_test.go` in app, identity and pqkey, `adapters_test.go`, `stego_errors_test.go`, `terminal_test.go`, `menu_flows_test.go`): statement coverage of our packages, without `internal/oqs`, went from 82.7% to 88.7% (short tests).
 36. Done 2026-12-11: changes of a key file hold the identity lock from reading the key to replacing both copies, so simultaneous ones cannot undo each other. `identity.Revoke`/`SetExpiry` take the lock and call `save` under it (signing through `signLocked`); `app.ApplyRevocation` locks when the file belongs to a local identity (`lockKeyFile`); the OpenPGP key changes lock the key folder (`lockPGPFolder`). A second process waits up to `lockWait`. `writeIdentityKey` also merges the public folder's copy, so a certificate applied to that copy alone is kept. Tests: `app/keyupdate_test.go`, `TestKeyUpdateHoldsLock`.
 37. Done 2026-12-11: menu changes asked for by the owner. (a) 20 recommended suites shown first (`crypto/recommended.go`, 18 of them new: IDs 327-344, 230 suites in all), covering every algorithm family; the full list is `all` in the browser. (b) The suite builder (`cmd/messenger/suite-builder.go`): KEM, signature, AEAD, hash, then `Suite.SelfTest`. A suite of one's own has ID 0 (`Suite.IsCustom`), is saved in `~/.config/pqpg/suites.json` (`app/suites.go`, checked again on every read) and is named `my:<name>`; keys store component IDs, so no format changed. (c) `runMenu` waits after each action (`afterAction`, only when stdin is a terminal) except for items marked `ownLoop`; identity generation asks again after a mistake. Tests: `crypto/recommended_test.go`, `packet.TestRecommendedSuites`, `app/suites_test.go`, `suite_builder_test.go`, `pause_test.go`.
+38. Done 2026-12-12: arm64 builds (owner's decision: build linux/amd64 and linux/arm64 with all engines, test amd64 only). `make build-arm64` / `make build-all` (see "Build"); the arm64 liboqs is cached in `.build/arm64/` and the committed amd64 archive is never replaced. `make release-check` builds both. Once, before this decision, the arm64 binary of v2.3.0 was run under qemu (unit tests of crypto, pqkey and openpgp-pqc; the 20 recommended suites, an OQS McEliece suite, LMS and both OpenPGP key types end to end): all passed. That is not repeated.
